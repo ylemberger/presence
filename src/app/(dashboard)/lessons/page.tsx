@@ -487,6 +487,17 @@ export default async function LessonsPage({ searchParams }: Props) {
         .filter(Boolean)
         .join(" · "),
       rangeName: rangeById.get(l.activity_range_id) ?? "",
+      classNames: audience.class_ids
+        .map((id) => classById.get(id))
+        .filter((name): name is string => Boolean(name)),
+      weekdays: (() => {
+        const days = [
+          ...new Set(
+            (weeklySlotsByLesson.get(l.id) ?? []).map((slot) => slot.dayOfWeek)
+          ),
+        ];
+        return days.length > 0 ? days : [l.day_of_week];
+      })(),
       studentCount: studentCountByLesson.get(l.id) ?? 0,
       attendanceLocked: markedByLesson.has(l.id),
       markedMeetings: markedByLesson.get(l.id) ?? [],
@@ -819,6 +830,7 @@ export default async function LessonsPage({ searchParams }: Props) {
         students={yearStudents}
         editingId={editingDraft?.id}
         rosters={lessonPrintRosters}
+        selectedDate={selectedDate}
       />
 
       <div className="print:hidden">

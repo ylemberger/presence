@@ -6,7 +6,7 @@
 2. **היסטוריה (`student_assignments`)** — כל שיבוץ עם `start_date`/`end_date`. העברה/קידום = סגירת שיבוץ ישן (יום לפני) + פתיחת חדש. כיתה/מסלול/התמחות תמיד לפי השיבוץ של השנה שנבחרה.
 3. **שנים אקדמיות** — עצמאיות. החלפת שנה פעילה (`is_active`) לא משנה נתונים היסטוריים.
 4. **קידום שנה** — א→ב (כיתה יג→יד), ב→ג (כולן לכיתה `שנה ג`), ג→ארכיון. פירוט: [`.cursor/rules/year-promotion.mdc`](.cursor/rules/year-promotion.mdc).
-5. **שיעורים** — `lessons` = תבנית, `lesson_occurrences` = מופע. ביטול רק ברמת מופע.
+5. **שיעורים** — `lessons` = תבנית, `lesson_occurrences` = מופע. ביטול רק ברמת מופע. מחיקה מרוכזת: [`.cursor/rules/bulk-lesson-delete.mdc`](.cursor/rules/bulk-lesson-delete.mdc).
 6. **סנכרון מורות** — ממערכת השכר **קריאה בלבד** (ראי [`.cursor/rules/salary-system-read-only.mdc`](.cursor/rules/salary-system-read-only.mdc)). כתיבה רק ל-`teachers` / `teacher_source_records` בנוכחות. לא לדרוס `teachers.is_local = true` או שדות מקומיים.
    **כל שנה מחדש מהשכר** — לא מעתיקים מורות/שיבוצי שכר/שיבוצי הוראה מהשנה שעברה. קידום שנה מקדם רק תלמידות.
 

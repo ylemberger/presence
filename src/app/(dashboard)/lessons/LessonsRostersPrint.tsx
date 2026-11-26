@@ -89,12 +89,14 @@ export function LessonsTemplatesWithPrint({
   students,
   editingId,
   rosters,
+  selectedDate,
 }: {
   lessons: LessonTemplateCard[];
   monthQuery: string;
   students: { id: string; full_name: string }[];
   editingId?: string;
   rosters: LessonRosterPrintData[];
+  selectedDate?: string;
 }) {
   const [printTarget, setPrintTarget] = useState<"all" | string>("all");
   const rosterById = new Map(rosters.map((r) => [r.id, r]));
@@ -128,6 +130,7 @@ export function LessonsTemplatesWithPrint({
         editingId={editingId}
         onPrintRoster={rosters.length > 0 ? printOne : undefined}
         canPrintRoster={(lessonId) => (rosterById.get(lessonId)?.students.length ?? 0) > 0}
+        selectedDate={selectedDate}
       />
 
       {rosters.map((roster, index) => (

@@ -2987,6 +2987,183 @@ export async function deleteLessonAction(id: string) {
   return { success: true };
 }
 
+const MAX_BULK_LESSONS = 400;
+
+function uniqueLessonIds(ids: string[]): { ids: string[] } | { error: string } {
+  if (!Array.isArray(ids) || ids.length === 0) return { error: "לא נבחרו שיעורים" };
+  if (ids.length > MAX_BULK_LESSONS) {
+    return { error: `אפשר לבחור עד ${MAX_BULK_LESSONS} שיעורים בבת אחת` };
+  }
+  const unique: string[] = [];
+  const seen = new Set<string>();
+  for (const raw of ids) {
+    const parsed = requireUuid(typeof raw === "string" ? raw : "", "שיעור");
+    if (isError(parsed)) return { error: "אחד השיעורים שנבחרו אינו תקין" };
+    if (seen.has(parsed)) continue;
+    seen.add(parsed);
+    unique.push(parsed);
+  }
+  if (unique.length === 0) return { error: "לא נבחרו שיעורים" };
+  return { ids: unique };
+}
+
+/** Delete lesson templates. Occurrences and their attendance go with them. Students stay. */
+export async function deleteLessonsAction(ids: string[]) {
+  const parsed = uniqueLessonIds(ids);
+  if ("error" in parsed) return parsed;
+
+  const actionAuth = await createActionClient();
+  if ("error" in actionAuth) return { error: actionAuth.error };
+  const supabase = actionAuth.supabase;
+
+  const existing: {
+    id: string;
+    teacher_teaching_assignment_id: string | null;
+    activity_range_id: string | null;
+  }[] = [];
+  for (const chunk of chunkIds(parsed.ids, 40)) {
+    const { data, error } = await supabase
+      .from("lessons")
+      .select("id, teacher_teaching_assignment_id, activity_range_id")
+      .in("id", chunk);
+    if (error) return { error: "טעינת השיעורים נכשלה. לא נמחק כלום." };
+    existing.push(...(data ?? []));
+  }
+  if (existing.length !== parsed.ids.length) {
+    return { error: "חלק מהשיעורים לא נמצאו. לא נמחק כלום." };
+  }
+
+  let deleted = 0;
+  for (const chunk of chunkIds(existing.map((row) => row.id), 40)) {
+    const { data, error } = await supabase.from("lessons").delete().in("id", chunk).select("id");
+    if (error || (data?.length ?? 0) !== chunk.length) {
+      deleted += data?.length ?? 0;
+      return {
+        error:
+          deleted === 0
+            ? "מחיקת השיעורים נכשלה. לא נמחק כלום."
+            : `נמחקו ${deleted} מתוך ${existing.length} שיעורים, ואז המחיקה נעצרה. רענני את הרשימה לפני ניסיון נוסף.`,
+      };
+    }
+    deleted += data?.length ?? 0;
+  }
+
+  const rangeIds = [
+    ...new Set(existing.map((row) => row.activity_range_id).filter((id): id is string => Boolean(id))),
+  ];
+  for (const rangeId of rangeIds) {
+    await maybeDeleteUnusedFlexibleRange(supabase, rangeId);
+  }
+
+  const teachingIds = [
+    ...new Set(
+      existing
+        .map((row) => row.teacher_teaching_assignment_id)
+        .filter((id): id is string => Boolean(id))
+    ),
+  ];
+  for (const teachingId of teachingIds) {
+    const { count, error } = await supabase
+      .from("lessons")
+      .select("id", { count: "exact", head: true })
+      .eq("teacher_teaching_assignment_id", teachingId);
+    if (error) {
+      return {
+        error: `השיעורים נמחקו (${deleted}), אבל ניקוי שיבוץ הוראה ריק נכשל. רענני את הרשימה.`,
+      };
+    }
+    if ((count ?? 0) === 0) {
+      const { error: deleteError } = await supabase
+        .from("teacher_teaching_assignments")
+        .delete()
+        .eq("id", teachingId);
+      if (deleteError) {
+        return {
+          error: `השיעורים נמחקו (${deleted}), אבל ניקוי שיבוץ הוראה ריק נכשל. רענני את הרשימה.`,
+        };
+      }
+    }
+  }
+
+  revalidateLessonPaths();
+  revalidatePath("/");
+  return { success: true as const, deleted };
+}
+
+/** Cancel every meeting of the chosen lessons on one calendar date. Templates and marks stay. */
+export async function cancelLessonMeetingsOnDateAction(ids: string[], dateRaw: string) {
+  const parsed = uniqueLessonIds(ids);
+  if ("error" in parsed) return parsed;
+  const date = requireIsoDate(dateRaw, "תאריך");
+  if (isError(date)) return date;
+
+  const actionAuth = await createActionClient();
+  if ("error" in actionAuth) return { error: actionAuth.error };
+  const supabase = actionAuth.supabase;
+
+  const rows: { id: string; lesson_id: string; status: string }[] = [];
+  for (const chunk of chunkIds(parsed.ids, 40)) {
+    for (let from = 0; from < 50000; from += 1000) {
+      const { data, error } = await supabase
+        .from("lesson_occurrences")
+        .select("id, lesson_id, status")
+        .in("lesson_id", chunk)
+        .eq("occurrence_date", date)
+        .order("id")
+        .range(from, from + 999);
+      if (error) return { error: "טעינת המפגשים נכשלה. לא בוטל כלום." };
+      const batch = data ?? [];
+      rows.push(...batch);
+      if (batch.length < 1000) break;
+    }
+  }
+
+  const lessonsWithMeeting = new Set(rows.map((row) => row.lesson_id));
+  const lessonsWithoutMeeting = parsed.ids.filter((id) => !lessonsWithMeeting.has(id)).length;
+  const alreadyCancelled = rows.filter((row) => row.status === "cancelled").length;
+  const openIds = rows.filter((row) => row.status !== "cancelled").map((row) => row.id);
+
+  if (openIds.length === 0) {
+    if (alreadyCancelled > 0 && lessonsWithoutMeeting === 0) {
+      return {
+        success: true as const,
+        cancelled: 0,
+        alreadyCancelled,
+        lessonsWithoutMeeting: 0,
+      };
+    }
+    return { error: "אין מפגשים פתוחים בתאריך הזה לשיעורים שסומנו." };
+  }
+
+  let cancelled = 0;
+  for (const chunk of chunkIds(openIds, 80)) {
+    const { data, error } = await supabase
+      .from("lesson_occurrences")
+      .update({ status: "cancelled", gap_handling: null })
+      .in("id", chunk)
+      .select("id");
+    if (error || (data?.length ?? 0) !== chunk.length) {
+      cancelled += data?.length ?? 0;
+      return {
+        error:
+          cancelled === 0
+            ? "ביטול המפגשים נכשל. לא בוטל כלום."
+            : `בוטלו ${cancelled} מתוך ${openIds.length} מפגשים, ואז הפעולה נעצרה. רענני לפני ניסיון נוסף.`,
+      };
+    }
+    cancelled += data?.length ?? 0;
+  }
+
+  revalidateLessonPaths();
+  revalidatePath("/");
+  return {
+    success: true as const,
+    cancelled,
+    alreadyCancelled,
+    lessonsWithoutMeeting,
+  };
+}
+
 export async function generateOccurrencesAction(academicYearId: string) {
   const actionAuth = await createActionClient();
   if ("error" in actionAuth) return { error: actionAuth.error };

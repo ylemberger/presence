@@ -12,6 +12,7 @@ import { AssignStudentToLesson } from "./AssignStudentToLesson";
 import { ResetLessonAttendanceButton } from "./ResetLessonAttendanceButton";
 import { AddOccurrenceDate } from "../attendance/AddOccurrenceDate";
 import { DeleteButton } from "@/components/ui/DeleteButton";
+import { BulkDeleteLessons } from "./BulkDeleteLessons";
 import Link from "next/link";
 
 export type LessonTemplateCard = Lesson & {
@@ -24,6 +25,8 @@ export type LessonTemplateCard = Lesson & {
   subjectParentName?: string;
   attendanceLocked?: boolean;
   markedMeetings?: { id: string; date: string }[];
+  classNames?: string[];
+  weekdays?: number[];
 };
 
 interface LessonsCalendarProps {
@@ -34,6 +37,8 @@ interface LessonsCalendarProps {
   /** Print one lesson roster (secretary / read-only friendly). */
   onPrintRoster?: (lessonId: string) => void;
   canPrintRoster?: (lessonId: string) => boolean;
+  /** Calendar day currently open above the list. Used to cancel that day only. */
+  selectedDate?: string;
 }
 
 export function LessonsCalendar({
@@ -43,6 +48,7 @@ export function LessonsCalendar({
   editingId,
   onPrintRoster,
   canPrintRoster,
+  selectedDate,
 }: LessonsCalendarProps) {
   const { canWrite } = useAccess();
   const router = useRouter();
@@ -54,9 +60,12 @@ export function LessonsCalendar({
           <Icon name="view_agenda" className="text-secondary" />
           תבניות שיעור
         </h3>
-        <span className="rounded-full bg-surface-container-high px-3 py-1 font-label-md text-label-md text-on-surface-variant">
-          {lessons.length} לפי הסינון
-        </span>
+        <div className="flex flex-wrap items-center gap-2">
+          <BulkDeleteLessons lessons={lessons} selectedDate={selectedDate} />
+          <span className="rounded-full bg-surface-container-high px-3 py-1 font-label-md text-label-md text-on-surface-variant">
+            {lessons.length} לפי הסינון
+          </span>
+        </div>
       </div>
       {lessons.length === 0 ? (
         <p className="font-body-md text-body-md text-on-surface-variant">
