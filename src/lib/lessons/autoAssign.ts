@@ -731,7 +731,55 @@ type RepairPlacement = {
   secondary_specialization_id: string | null;
   grade_id: string;
   is_psychology: boolean | null;
+  start_date: string;
+  end_date: string | null;
 };
+
+function rangesOverlap(
+  aStart: string,
+  aEnd: string | null,
+  bStart: string,
+  bEnd: string | null
+): boolean {
+  const aE = aEnd ? aEnd.slice(0, 10) : "9999-12-31";
+  const bE = bEnd ? bEnd.slice(0, 10) : "9999-12-31";
+  return aStart.slice(0, 10) <= bE && bStart.slice(0, 10) <= aE;
+}
+
+/** Students who already have a mark on the lesson. Their link stays so the mark still has a roster row. */
+async function markedStudentLessonPairs(
+  supabase: Supabase,
+  pairs: Array<{ student_id: string; lesson_id: string }>
+): Promise<Set<string>> {
+  const marked = new Set<string>();
+  const lessonIds = [...new Set(pairs.map((row) => row.lesson_id))];
+  const studentIds = [...new Set(pairs.map((row) => row.student_id))];
+  if (lessonIds.length === 0 || studentIds.length === 0) return marked;
+  for (const lessonChunk of chunkIds(lessonIds)) {
+    for (const studentChunk of chunkIds(studentIds)) {
+      const rows = await loadAllRows<{
+        student_id: string;
+        lesson_occurrences: { lesson_id: string } | { lesson_id: string }[] | null;
+      }>((from, to) =>
+        supabase
+          .from("attendance")
+          .select("student_id, lesson_occurrences!inner(lesson_id)")
+          .in("student_id", studentChunk)
+          .in("lesson_occurrences.lesson_id", lessonChunk)
+          .order("id")
+          .range(from, to)
+      );
+      for (const row of rows) {
+        const occ = Array.isArray(row.lesson_occurrences)
+          ? row.lesson_occurrences[0]
+          : row.lesson_occurrences;
+        if (!occ?.lesson_id) continue;
+        marked.add(`${row.student_id}|${occ.lesson_id}`);
+      }
+    }
+  }
+  return marked;
+}
 
 async function loadChunks<T>(
   ids: string[],
@@ -750,9 +798,11 @@ async function loadChunks<T>(
 }
 
 /**
- * One read of the year's lessons, audience, open automatic links, and placements.
- * Then the same closes as the separate year-ג / outside-audience / title-class passes.
- * Does not delete attendance or students, and does not add links.
+ * One read of the year's lessons, audience, automatic links, and placements.
+ * Closes the same mismatches as the year-ג / outside-audience / title-class passes.
+ * A girl who was never in the lesson's class, track, or specialization, and has no attendance mark,
+ * is removed from that lesson so past meetings do not keep listing her.
+ * Does not delete attendance marks or students, and does not add links.
  */
 export async function repairOpenLessonRosters(
   supabase: Supabase,
@@ -783,10 +833,9 @@ export async function repairOpenLessonRosters(
         supabase
           .from("student_assignments")
           .select(
-            "student_id, class_id, track_id, specialization_id, secondary_specialization_id, grade_id, is_psychology"
+            "student_id, class_id, track_id, specialization_id, secondary_specialization_id, grade_id, is_psychology, start_date, end_date"
           )
           .eq("academic_year_id", academicYearId)
-          .is("end_date", null)
           .order("student_id")
           .range(from, to)
       ),
@@ -808,13 +857,14 @@ export async function repairOpenLessonRosters(
         student_id: string;
         lesson_id: string;
         start_date: string;
+        end_date: string | null;
       }>(lessonIds, (chunk, from, to) =>
         supabase
           .from("student_lesson_assignments")
-          .select("id, student_id, lesson_id, start_date")
+          .select("id, student_id, lesson_id, start_date, end_date")
           .in("lesson_id", chunk)
           .eq("assignment_type", "automatic")
-          .is("end_date", null)
+          .or(`end_date.is.null,end_date.gte.${addDays(todayIso(), -1)}`)
           .order("id")
           .range(from, to)
       ),
@@ -921,37 +971,149 @@ export async function repairOpenLessonRosters(
       }
     }
 
-    const byStudent = new Map(placements.map((row) => [row.student_id, row]));
+    const classById = new Map(classes.map((row) => [row.id, row]));
+    const missingClassRows: Array<{ lessonId: string; classId: string }> = [];
+    for (const lesson of lessons) {
+      if (!lesson.class_id || lesson.for_psychology) continue;
+      const mapped = audienceByLesson.get(lesson.id);
+      if (mapped && mapped.class_ids.length > 0) continue;
+      const classRow = classById.get(lesson.class_id);
+      if (!classRow) continue;
+      const gradeIds =
+        mapped && mapped.grade_ids.length > 0
+          ? mapped.grade_ids
+          : lesson.grade_id
+            ? [lesson.grade_id]
+            : [];
+      if (gradeIds.length > 0 && !gradeIds.includes(classRow.grade_id)) continue;
+      missingClassRows.push({ lessonId: lesson.id, classId: lesson.class_id });
+    }
+    if (missingClassRows.length > 0) {
+      for (const chunk of chunkIds(missingClassRows.map((row) => row.lessonId))) {
+        const group = missingClassRows.filter((row) => chunk.includes(row.lessonId));
+        const { data, error } = await supabase
+          .from("lesson_audience")
+          .insert(
+            group.map((row) => ({
+              lesson_id: row.lessonId,
+              grade_id: null,
+              class_id: row.classId,
+              track_id: null,
+              specialization_id: null,
+            }))
+          )
+          .select("lesson_id");
+        if (error || (data?.length ?? 0) !== group.length) {
+          narrowError = "שמירת הכיתה על השיעור נכשלה. לא כל השיעורים נשמרו.";
+          continue;
+        }
+        const written = new Set((data ?? []).map((row) => row.lesson_id));
+        for (const row of group) {
+          if (!written.has(row.lessonId)) continue;
+          const audience = audienceByLesson.get(row.lessonId) ?? {
+            grade_ids: [],
+            class_ids: [],
+            track_ids: [],
+            specialization_ids: [],
+          };
+          audience.class_ids.push(row.classId);
+          audienceByLesson.set(row.lessonId, audience);
+        }
+      }
+    }
+
+    const openByStudent = new Map<string, RepairPlacement>();
+    const historyByStudent = new Map<string, RepairPlacement[]>();
+    for (const row of placements) {
+      const list = historyByStudent.get(row.student_id) ?? [];
+      list.push(row);
+      historyByStudent.set(row.student_id, list);
+      if (!row.end_date) openByStudent.set(row.student_id, row);
+    }
     const lessonById = new Map(
-      lessons.map((lesson) => [
-        lesson.id,
-        withAudience(
+      lessons.map((lesson) => {
+        const audience = audienceForLesson(
+          {
+            id: lesson.id,
+            grade_id: lesson.grade_id,
+            class_id: lesson.class_id,
+            track_id: lesson.track_id,
+            specialization_id: lesson.specialization_id,
+          },
+          audienceByLesson
+        );
+        return [
+          lesson.id,
           {
             ...lesson,
             grade_id: lesson.grade_id ?? "",
             for_psychology: Boolean(lesson.for_psychology),
-          },
-          audienceRows
-        ),
-      ])
+            audience,
+          } as LessonScope,
+        ];
+      })
     );
-    for (const [lessonId, audience] of audienceByLesson) {
-      const lesson = lessonById.get(lessonId);
+
+    const toEnd: Array<{ id: string; start_date: string }> = [];
+    const neverBelonged: Array<{
+      id: string;
+      student_id: string;
+      lesson_id: string;
+      start_date: string;
+      end_date: string | null;
+    }> = [];
+    for (const link of links) {
+      const lesson = lessonById.get(link.lesson_id);
       if (!lesson) continue;
-      lesson.audience = audience;
-      const source = lessons.find((item) => item.id === lessonId);
-      if (source?.class_id) lesson.class_id = source.class_id;
+      const current = openByStudent.get(link.student_id);
+      if (current && studentMatchesLesson(placementFromRow(current, gradeG), lesson)) continue;
+      const history = historyByStudent.get(link.student_id) ?? [];
+      const belonged = history.some(
+        (row) =>
+          rangesOverlap(row.start_date, row.end_date, link.start_date, link.end_date) &&
+          studentMatchesLesson(placementFromRow(row, gradeG), lesson)
+      );
+      if (belonged) {
+        if (!link.end_date) toEnd.push({ id: link.id, start_date: link.start_date });
+        continue;
+      }
+      neverBelonged.push(link);
     }
 
-    const toClose: Array<{ id: string; start_date: string }> = [];
-    for (const link of links) {
-      const placement = byStudent.get(link.student_id);
-      const lesson = lessonById.get(link.lesson_id);
-      if (!placement || !lesson) continue;
-      if (studentMatchesLesson(placementFromRow(placement, gradeG), lesson)) continue;
-      toClose.push({ id: link.id, start_date: link.start_date });
+    const marked = await markedStudentLessonPairs(supabase, neverBelonged);
+    const deleteIds: string[] = [];
+    for (const link of neverBelonged) {
+      if (marked.has(`${link.student_id}|${link.lesson_id}`)) {
+        if (!link.end_date) toEnd.push({ id: link.id, start_date: link.start_date });
+        continue;
+      }
+      deleteIds.push(link.id);
     }
-    const closed = await closeAutomaticLinksByIds(supabase, toClose);
+    let deleted = 0;
+    for (const chunk of chunkIds(deleteIds)) {
+      const { data, error } = await supabase
+        .from("student_lesson_assignments")
+        .delete()
+        .in("id", chunk)
+        .select("id");
+      if (error) {
+        return {
+          closed: deleted,
+          narrowed,
+          error: hebrewDbError(error, "הסרת שיוך אוטומטי של מי שלא בכיתה נכשלה"),
+        };
+      }
+      if ((data?.length ?? 0) !== chunk.length) {
+        return {
+          closed: deleted + (data?.length ?? 0),
+          narrowed,
+          error: "לא כל הבנות שאינן בכיתה הוסרו מהשיעור. רענני ונסי שוב.",
+        };
+      }
+      deleted += chunk.length;
+    }
+    const closed = await closeAutomaticLinksByIds(supabase, toEnd);
+    closed.closed += deleted;
     if (closed.error || narrowError) {
       return { closed: closed.closed, narrowed, error: closed.error ?? narrowError };
     }
