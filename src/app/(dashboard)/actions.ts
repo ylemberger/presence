@@ -35,6 +35,7 @@ import {
   closeOpenAutomaticAssignmentsForLesson,
   lessonMismatchMessage,
   refreshAutomaticLessonAssignmentsForStudent,
+  narrowWholeGradeLessonToClass,
   refreshAutomaticAssignmentsForLesson,
 } from "@/lib/lessons/autoAssign";
 import { deleteStudentAttendanceOnLessons } from "@/lib/attendance/scrub-student";
@@ -2699,6 +2700,23 @@ async function requestedRangeBounds(
     .maybeSingle();
   if (error || !data?.start_date || !data.end_date) return { error: "טווח הפעילות לא נמצא" };
   return { start: data.start_date.slice(0, 10), end: data.end_date.slice(0, 10) };
+}
+
+export async function narrowLessonToClassAction(lessonId: string, classId: string) {
+  const lid = requireId(lessonId, "שיעור");
+  if (isError(lid)) return lid;
+  const cid = requireId(classId, "כיתה");
+  if (isError(cid)) return cid;
+
+  const actionAuth = await createActionClient();
+  if ("error" in actionAuth) return { error: actionAuth.error };
+
+  const result = await narrowWholeGradeLessonToClass(actionAuth.supabase, lid, cid);
+  if (result.error) return { error: result.error };
+
+  revalidateLessonPaths();
+  revalidatePath("/");
+  return { success: true as const, closed: result.closed };
 }
 
 export async function updateLessonAction(formData: FormData) {

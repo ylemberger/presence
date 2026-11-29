@@ -1,11 +1,12 @@
 "use client";
 
+import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { BILLING_TYPE_LABELS, DAY_OF_WEEK_LABELS } from "@/lib/constants";
 import { formatHebrewDate } from "@/lib/dates/hebrew";
 import { formatLessonHours } from "@/lib/lessons/hours";
 import { useAccess } from "@/components/auth/AccessProvider";
-import { deleteLessonAction } from "../actions";
+import { deleteLessonAction, narrowLessonToClassAction } from "../actions";
 import type { Lesson } from "@/types/database";
 import { Icon } from "@/components/ui/Icon";
 import { AssignStudentToLesson } from "./AssignStudentToLesson";
@@ -27,6 +28,9 @@ export type LessonTemplateCard = Lesson & {
   markedMeetings?: { id: string; date: string }[];
   classNames?: string[];
   weekdays?: number[];
+  /** Saved for every girl in the grades, with no class. */
+  wholeGrade?: boolean;
+  narrowClasses?: { id: string; name: string }[];
 };
 
 interface LessonsCalendarProps {
@@ -39,6 +43,66 @@ interface LessonsCalendarProps {
   canPrintRoster?: (lessonId: string) => boolean;
   /** Calendar day currently open above the list. Used to cancel that day only. */
   selectedDate?: string;
+}
+
+function NarrowLessonClass({
+  lessonId,
+  studentCount,
+  classes,
+}: {
+  lessonId: string;
+  studentCount: number;
+  classes: { id: string; name: string }[];
+}) {
+  const router = useRouter();
+  const [classId, setClassId] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  async function save() {
+    if (!classId || busy) return;
+    const chosen = classes.find((row) => row.id === classId);
+    const ok = window.confirm(
+      `השיעור כולל עכשיו ${studentCount} תלמידות מכל השכבות. אחרי השמירה יישארו רק בנות כיתה ${chosen?.name ?? ""}. סימוני נוכחות נשארים. להמשיך?`
+    );
+    if (!ok) return;
+    setBusy(true);
+    setError(null);
+    const result = await narrowLessonToClassAction(lessonId, classId);
+    setBusy(false);
+    if (result && "error" in result && result.error) {
+      setError(result.error);
+      return;
+    }
+    router.refresh();
+  }
+
+  if (classes.length === 0) return null;
+  return (
+    <div className="mt-2 flex flex-wrap items-center gap-2">
+      <select
+        value={classId}
+        onChange={(event) => setClassId(event.target.value)}
+        className="min-w-0 flex-1 rounded-lg border border-outline-variant bg-surface-container-lowest px-3 py-1.5 font-body-md text-body-md text-on-surface"
+      >
+        <option value="">בחרי כיתה</option>
+        {classes.map((row) => (
+          <option key={row.id} value={row.id}>
+            {row.name}
+          </option>
+        ))}
+      </select>
+      <button
+        type="button"
+        disabled={!classId || busy}
+        onClick={() => void save()}
+        className="rounded-lg border border-primary bg-primary px-3 py-1.5 font-semibold text-caption text-on-primary disabled:opacity-50"
+      >
+        {busy ? "שומרת…" : "השאירי רק את הכיתה"}
+      </button>
+      {error ? <p className="w-full font-caption text-caption text-error">{error}</p> : null}
+    </div>
+  );
 }
 
 export function LessonsCalendar({
@@ -115,7 +179,9 @@ export function LessonsCalendar({
                     <p className="mt-0.5 font-caption text-caption text-on-surface-variant">
                       {l.studentCount === 0
                         ? "אין תלמידות משויכות"
-                        : `${l.studentCount} תלמידות משויכות`}
+                        : l.wholeGrade
+                          ? `${l.studentCount} תלמידות — כל השכבות, בלי כיתה`
+                          : `${l.studentCount} תלמידות משויכות`}
                     </p>
                   </div>
                   <div className="flex shrink-0 flex-col items-stretch gap-1">
@@ -167,7 +233,19 @@ export function LessonsCalendar({
                     ) : null}
                   </div>
                 </div>
-                {canWrite && l.attendanceLocked ? (
+                {canWrite && l.wholeGrade ? (
+                  <div className="mt-2 rounded-lg border border-primary/30 bg-primary/5 px-3 py-2">
+                    <p className="font-caption text-caption text-on-surface">
+                      השיעור נפתח לכל הבנות בשכבות שנבחרו, בלי כיתה. בחרי כיתה — הרשימה תצטמצם אליה. הסימונים נשארים.
+                    </p>
+                    <NarrowLessonClass
+                      lessonId={l.id}
+                      studentCount={l.studentCount}
+                      classes={l.narrowClasses ?? []}
+                    />
+                  </div>
+                ) : null}
+                {canWrite && l.attendanceLocked && !l.wholeGrade ? (
                   <div className="mt-2 rounded-lg border border-outline-variant/40 bg-surface-container-lowest px-3 py-2">
                     <p className="font-caption text-caption text-on-surface">
                       יש נוכחות בחלק מהמפגשים. אפשר לערוך שם, מורה, כלל וטווח. קהל יעד, יום ושעה נעולים עד שאין נוכחות. העריכה לא מוחקת סימונים.

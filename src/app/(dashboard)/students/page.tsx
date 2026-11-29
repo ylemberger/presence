@@ -2,8 +2,7 @@ import { PageHeader } from "@/components/ui/PageHeader";
 import {
   audienceForLesson,
   audienceMapFromRows,
-  closeAutomaticLinksOutsideAudience,
-  closeYearGTrackAndSpecializationLinks,
+  repairOpenLessonRosters,
   studentMatchesLesson,
 } from "@/lib/lessons/autoAssign";
 import { formatLessonOptionLabel } from "@/lib/lessons/hours";
@@ -85,12 +84,8 @@ export default async function StudentsPage() {
   const placedStudentIds = new Set<string>();
 
   if (activeYear) {
-    const yearGLinks = await closeYearGTrackAndSpecializationLinks(supabase, activeYear.id);
-    if (yearGLinks.error) console.error("year g track and specialization links were not closed");
-    const outsideAudience = await closeAutomaticLinksOutsideAudience(supabase, activeYear.id);
-    if (outsideAudience.error) {
-      console.error("automatic links outside the lesson audience were not closed");
-    }
+    const rosterRepair = await repairOpenLessonRosters(supabase, activeYear.id);
+    if (rosterRepair.error) console.error("open lesson rosters were not repaired");
     const [
       yearAssignments,
       { data: grades },

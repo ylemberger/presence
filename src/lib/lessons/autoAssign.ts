@@ -476,6 +476,505 @@ export async function closeAutomaticLinksOutsideAudience(
   }
 }
 
+/** One class name written in the lesson title, and no longer name that contains it. */
+export function soleClassNamedInText(
+  text: string,
+  classes: Array<{ id: string; name: string; grade_id: string }>,
+  gradeIds: string[]
+): string | null {
+  const hay = text.replace(/\s+/g, " ").trim();
+  if (!hay) return null;
+  const allowed = classes.filter((row) => {
+    const name = row.name.trim().replace(/\s+/g, " ");
+    return gradeIds.includes(row.grade_id) && name.length >= 3;
+  });
+  const hits = allowed.filter((row) => {
+    const name = row.name.trim().replace(/\s+/g, " ");
+    if (!hay.includes(name)) return false;
+    return !allowed.some((other) => {
+      if (other.id === row.id) return false;
+      const otherName = other.name.trim().replace(/\s+/g, " ");
+      return otherName.length > name.length && otherName.includes(name) && hay.includes(otherName);
+    });
+  });
+  const ids = [...new Set(hits.map((row) => row.id))];
+  return ids.length === 1 ? ids[0] : null;
+}
+
+/**
+ * A whole-grade lesson becomes one class. Automatic links outside that class close.
+ * Attendance marks and the students themselves stay.
+ */
+export async function narrowWholeGradeLessonToClass(
+  supabase: Supabase,
+  lessonId: string,
+  classId: string
+): Promise<{ closed: number; error?: string }> {
+  const { data: lesson, error: lessonError } = await supabase
+    .from("lessons")
+    .select(
+      "id, academic_year_id, subject, grade_id, class_id, track_id, specialization_id, billing_type, for_psychology"
+    )
+    .eq("id", lessonId)
+    .maybeSingle();
+  if (lessonError || !lesson) return { closed: 0, error: "השיעור לא נמצא" };
+
+  const { data: classRow, error: classError } = await supabase
+    .from("classes")
+    .select("id, grade_id, academic_year_id")
+    .eq("id", classId)
+    .maybeSingle();
+  if (classError || !classRow || classRow.academic_year_id !== lesson.academic_year_id) {
+    return { closed: 0, error: "הכיתה לא נמצאה בשנה של השיעור" };
+  }
+
+  const { data: audienceRows, error: audienceError } = await supabase
+    .from("lesson_audience")
+    .select("grade_id, class_id, track_id, specialization_id")
+    .eq("lesson_id", lessonId);
+  if (audienceError) return { closed: 0, error: "לא ניתן לקרוא את קהל השיעור" };
+
+  const gradeIds = [
+    ...new Set(
+      [lesson.grade_id, ...(audienceRows ?? []).map((row) => row.grade_id)].filter(
+        (id): id is string => Boolean(id)
+      )
+    ),
+  ];
+  const classIds = [
+    ...new Set(
+      [lesson.class_id, ...(audienceRows ?? []).map((row) => row.class_id)].filter(
+        (id): id is string => Boolean(id)
+      )
+    ),
+  ];
+  const trackIds = [
+    ...new Set(
+      [lesson.track_id, ...(audienceRows ?? []).map((row) => row.track_id)].filter(
+        (id): id is string => Boolean(id)
+      )
+    ),
+  ];
+  const specIds = [
+    ...new Set(
+      [lesson.specialization_id, ...(audienceRows ?? []).map((row) => row.specialization_id)].filter(
+        (id): id is string => Boolean(id)
+      )
+    ),
+  ];
+  if (lesson.for_psychology || lesson.billing_type !== "mandatory") {
+    return { closed: 0, error: "אפשר לצמצם כך רק שיעור חובה שנפתח לכל השכבות" };
+  }
+  if (trackIds.length > 0 || specIds.length > 0) {
+    return { closed: 0, error: "לשיעור כבר יש מסלול או התמחות" };
+  }
+  if (classIds.length > 0 && !(classIds.length === 1 && classIds[0] === classId)) {
+    return { closed: 0, error: "לשיעור כבר יש כיתה" };
+  }
+  if (!gradeIds.includes(classRow.grade_id)) {
+    return { closed: 0, error: "הכיתה לא שייכת לשכבות של השיעור" };
+  }
+
+  if (!classIds.includes(classId)) {
+    const { error: updateError } = await supabase
+      .from("lessons")
+      .update({ class_id: classId })
+      .eq("id", lessonId);
+    if (updateError) {
+      return { closed: 0, error: hebrewDbError(updateError, "צמצום השיעור לכיתה נכשל. לא נשמר.") };
+    }
+    const { error: insertError } = await supabase.from("lesson_audience").insert({
+      lesson_id: lessonId,
+      grade_id: null,
+      class_id: classId,
+      track_id: null,
+      specialization_id: null,
+    });
+    if (insertError) {
+      return { closed: 0, error: hebrewDbError(insertError, "שמירת הכיתה על השיעור נכשלה. לא נשמר.") };
+    }
+  }
+
+  try {
+    const refreshed = await refreshAutomaticAssignmentsForLesson(
+      lessonId,
+      lesson.academic_year_id,
+      supabase
+    );
+    return { closed: refreshed.closed };
+  } catch (error) {
+    const message = error instanceof Error ? error.message : "";
+    return {
+      closed: 0,
+      error: /[\u0590-\u05FF]/.test(message)
+        ? message
+        : "צמצום רשימת הבנות נכשל. הכיתה נשמרה — רענני את הדף.",
+    };
+  }
+}
+
+/** If a whole-grade lesson title names exactly one class, keep only that class. */
+export async function narrowWholeGradeLessonsNamedByClass(
+  supabase: Supabase,
+  academicYearId: string
+): Promise<{ narrowed: number; error?: string }> {
+  try {
+    const [lessons, classes] = await Promise.all([
+      loadAllRows<{
+        id: string;
+        subject: string;
+        grade_id: string | null;
+        class_id: string | null;
+        track_id: string | null;
+        specialization_id: string | null;
+        billing_type: string;
+        for_psychology: boolean | null;
+      }>((from, to) =>
+        supabase
+          .from("lessons")
+          .select(
+            "id, subject, grade_id, class_id, track_id, specialization_id, billing_type, for_psychology"
+          )
+          .eq("academic_year_id", academicYearId)
+          .order("id")
+          .range(from, to)
+      ),
+      loadAllRows<{ id: string; name: string; grade_id: string }>((from, to) =>
+        supabase
+          .from("classes")
+          .select("id, name, grade_id")
+          .eq("academic_year_id", academicYearId)
+          .order("id")
+          .range(from, to)
+      ),
+    ]);
+    if (lessons.length === 0 || classes.length === 0) return { narrowed: 0 };
+
+    const audienceRows: AudienceRow[] = [];
+    for (const chunk of chunkIds(
+      lessons.map((lesson) => lesson.id),
+      40
+    )) {
+      audienceRows.push(
+        ...(await loadAllRows<AudienceRow>((from, to) =>
+          supabase
+            .from("lesson_audience")
+            .select("lesson_id, grade_id, class_id, track_id, specialization_id")
+            .in("lesson_id", chunk)
+            .order("lesson_id")
+            .range(from, to)
+        ))
+      );
+    }
+    const audienceByLesson = audienceMapFromRows(audienceRows);
+    let narrowed = 0;
+    for (const lesson of lessons) {
+      if (lesson.for_psychology || lesson.billing_type !== "mandatory") continue;
+      if (lesson.class_id || lesson.track_id || lesson.specialization_id) continue;
+      const audience = audienceForLesson(
+        {
+          id: lesson.id,
+          grade_id: lesson.grade_id,
+          class_id: lesson.class_id,
+          track_id: lesson.track_id,
+          specialization_id: lesson.specialization_id,
+        },
+        audienceByLesson
+      );
+      if (
+        audience.class_ids.length > 0 ||
+        audience.track_ids.length > 0 ||
+        audience.specialization_ids.length > 0
+      ) {
+        continue;
+      }
+      const gradeIds =
+        audience.grade_ids.length > 0
+          ? audience.grade_ids
+          : lesson.grade_id
+            ? [lesson.grade_id]
+            : [];
+      const classId = soleClassNamedInText(lesson.subject ?? "", classes, gradeIds);
+      if (!classId) continue;
+      const result = await narrowWholeGradeLessonToClass(supabase, lesson.id, classId);
+      if (result.error) return { narrowed, error: result.error };
+      narrowed += 1;
+    }
+    return { narrowed };
+  } catch (error) {
+    const message = error instanceof Error ? error.message : "";
+    return {
+      narrowed: 0,
+      error: /[\u0590-\u05FF]/.test(message)
+        ? message
+        : "צמצום שיעור לפי שם הכיתה נכשל",
+    };
+  }
+}
+
+type RepairLesson = {
+  id: string;
+  subject: string;
+  grade_id: string | null;
+  class_id: string | null;
+  track_id: string | null;
+  specialization_id: string | null;
+  billing_type: string;
+  for_psychology: boolean | null;
+};
+
+type RepairPlacement = {
+  student_id: string;
+  class_id: string;
+  track_id: string;
+  specialization_id: string | null;
+  secondary_specialization_id: string | null;
+  grade_id: string;
+  is_psychology: boolean | null;
+};
+
+async function loadChunks<T>(
+  ids: string[],
+  load: (chunk: string[], from: number, to: number) => PromiseLike<{
+    data: T[] | null;
+    error: { message?: string; code?: string } | null;
+  }>
+): Promise<T[]> {
+  if (ids.length === 0) return [];
+  const parts = await Promise.all(
+    chunkIds(ids).map((chunk) =>
+      loadAllRows<T>((from, to) => load(chunk, from, to))
+    )
+  );
+  return parts.flat();
+}
+
+/**
+ * One read of the year's lessons, audience, open automatic links, and placements.
+ * Then the same closes as the separate year-ג / outside-audience / title-class passes.
+ * Does not delete attendance or students, and does not add links.
+ */
+export async function repairOpenLessonRosters(
+  supabase: Supabase,
+  academicYearId: string
+): Promise<{ closed: number; narrowed: number; error?: string }> {
+  try {
+    const [gradeG, classes, lessons, placements] = await Promise.all([
+      yearGGradeIds(supabase, academicYearId),
+      loadAllRows<{ id: string; name: string; grade_id: string }>((from, to) =>
+        supabase
+          .from("classes")
+          .select("id, name, grade_id")
+          .eq("academic_year_id", academicYearId)
+          .order("id")
+          .range(from, to)
+      ),
+      loadAllRows<RepairLesson>((from, to) =>
+        supabase
+          .from("lessons")
+          .select(
+            "id, subject, grade_id, class_id, track_id, specialization_id, billing_type, for_psychology"
+          )
+          .eq("academic_year_id", academicYearId)
+          .order("id")
+          .range(from, to)
+      ),
+      loadAllRows<RepairPlacement>((from, to) =>
+        supabase
+          .from("student_assignments")
+          .select(
+            "student_id, class_id, track_id, specialization_id, secondary_specialization_id, grade_id, is_psychology"
+          )
+          .eq("academic_year_id", academicYearId)
+          .is("end_date", null)
+          .order("student_id")
+          .range(from, to)
+      ),
+    ]);
+    if (lessons.length === 0) return { closed: 0, narrowed: 0 };
+
+    const lessonIds = lessons.map((lesson) => lesson.id);
+    const [audienceRows, links] = await Promise.all([
+      loadChunks<AudienceRow>(lessonIds, (chunk, from, to) =>
+        supabase
+          .from("lesson_audience")
+          .select("lesson_id, grade_id, class_id, track_id, specialization_id")
+          .in("lesson_id", chunk)
+          .order("lesson_id")
+          .range(from, to)
+      ),
+      loadChunks<{
+        id: string;
+        student_id: string;
+        lesson_id: string;
+        start_date: string;
+      }>(lessonIds, (chunk, from, to) =>
+        supabase
+          .from("student_lesson_assignments")
+          .select("id, student_id, lesson_id, start_date")
+          .in("lesson_id", chunk)
+          .eq("assignment_type", "automatic")
+          .is("end_date", null)
+          .order("id")
+          .range(from, to)
+      ),
+    ]);
+
+    const audienceByLesson = audienceMapFromRows(audienceRows);
+    const narrows: Array<{ lessonId: string; classId: string }> = [];
+    for (const lesson of lessons) {
+      if (lesson.for_psychology || lesson.billing_type !== "mandatory") continue;
+      if (lesson.class_id || lesson.track_id || lesson.specialization_id) continue;
+      const audience = audienceForLesson(
+        {
+          id: lesson.id,
+          grade_id: lesson.grade_id,
+          class_id: lesson.class_id,
+          track_id: lesson.track_id,
+          specialization_id: lesson.specialization_id,
+        },
+        audienceByLesson
+      );
+      if (
+        audience.class_ids.length > 0 ||
+        audience.track_ids.length > 0 ||
+        audience.specialization_ids.length > 0
+      ) {
+        continue;
+      }
+      const gradeIds =
+        audience.grade_ids.length > 0
+          ? audience.grade_ids
+          : lesson.grade_id
+            ? [lesson.grade_id]
+            : [];
+      const classId = soleClassNamedInText(lesson.subject ?? "", classes, gradeIds);
+      if (!classId) continue;
+      narrows.push({ lessonId: lesson.id, classId });
+    }
+
+    let narrowed = 0;
+    let narrowError: string | undefined;
+    if (narrows.length > 0) {
+      const saved: Array<{ lessonId: string; classId: string }> = [];
+      for (const chunk of chunkIds(narrows.map((row) => row.lessonId))) {
+        const group = narrows.filter((row) => chunk.includes(row.lessonId));
+        const results = await Promise.all(
+          group.map(async (row) => {
+            const { data, error } = await supabase
+              .from("lessons")
+              .update({ class_id: row.classId })
+              .eq("id", row.lessonId)
+              .select("id");
+            if (error || (data?.length ?? 0) !== 1) return null;
+            return row;
+          })
+        );
+        for (const row of results) {
+          if (row) saved.push(row);
+          else narrowError = "צמצום שיעור לכיתה שבשמו נכשל. לא כל השיעורים נשמרו.";
+        }
+      }
+      if (saved.length > 0) {
+        const { data, error } = await supabase
+          .from("lesson_audience")
+          .insert(
+            saved.map((row) => ({
+              lesson_id: row.lessonId,
+              grade_id: null,
+              class_id: row.classId,
+              track_id: null,
+              specialization_id: null,
+            }))
+          )
+          .select("lesson_id");
+        if (error || (data?.length ?? 0) !== saved.length) {
+          narrowError = "שמירת הכיתה על השיעור נכשלה. לא כל השיעורים נשמרו.";
+        }
+        const written = new Set((data ?? []).map((row) => row.lesson_id));
+        for (const row of saved) {
+          if (!written.has(row.lessonId)) continue;
+          const lesson = lessons.find((item) => item.id === row.lessonId);
+          if (lesson) lesson.class_id = row.classId;
+          const audience = audienceByLesson.get(row.lessonId) ?? {
+            grade_ids: [],
+            class_ids: [],
+            track_ids: [],
+            specialization_ids: [],
+          };
+          audience.class_ids.push(row.classId);
+          audienceByLesson.set(row.lessonId, audience);
+          narrowed += 1;
+          try {
+            await refreshAutomaticAssignmentsForLesson(
+              row.lessonId,
+              academicYearId,
+              supabase
+            );
+          } catch (error) {
+            const message = error instanceof Error ? error.message : "";
+            narrowError = /[\u0590-\u05FF]/.test(message)
+              ? message
+              : "עדכון שיוכי הכיתה נכשל. הכיתה נשמרה.";
+          }
+        }
+      }
+    }
+
+    const byStudent = new Map(placements.map((row) => [row.student_id, row]));
+    const lessonById = new Map(
+      lessons.map((lesson) => [
+        lesson.id,
+        withAudience(
+          {
+            ...lesson,
+            grade_id: lesson.grade_id ?? "",
+            for_psychology: Boolean(lesson.for_psychology),
+          },
+          audienceRows
+        ),
+      ])
+    );
+    for (const [lessonId, audience] of audienceByLesson) {
+      const lesson = lessonById.get(lessonId);
+      if (!lesson) continue;
+      lesson.audience = audience;
+      const source = lessons.find((item) => item.id === lessonId);
+      if (source?.class_id) lesson.class_id = source.class_id;
+    }
+
+    const toClose: Array<{ id: string; start_date: string }> = [];
+    for (const link of links) {
+      const placement = byStudent.get(link.student_id);
+      const lesson = lessonById.get(link.lesson_id);
+      if (!placement || !lesson) continue;
+      if (studentMatchesLesson(placementFromRow(placement, gradeG), lesson)) continue;
+      toClose.push({ id: link.id, start_date: link.start_date });
+    }
+    const closed = await closeAutomaticLinksByIds(supabase, toClose);
+    if (closed.error || narrowError) {
+      return { closed: closed.closed, narrowed, error: closed.error ?? narrowError };
+    }
+    if (narrowed !== narrows.length && narrows.length > 0) {
+      return {
+        closed: closed.closed,
+        narrowed,
+        error: "צמצום שיעור לכיתה שבשמו נכשל. לא כל השיעורים נשמרו.",
+      };
+    }
+    return { closed: closed.closed, narrowed };
+  } catch (error) {
+    const message = error instanceof Error ? error.message : "";
+    return {
+      closed: 0,
+      narrowed: 0,
+      error: /[\u0590-\u05FF]/.test(message)
+        ? message
+        : "בדיקת שיוכי השיעורים נכשלה",
+    };
+  }
+}
+
 export type AudienceRow = {
   lesson_id: string;
   grade_id: string | null;

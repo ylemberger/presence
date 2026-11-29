@@ -11,9 +11,7 @@ import type { Lesson } from "@/types/database";
 import {
   audienceForLesson,
   audienceMapFromRows,
-  closeOpenAutomaticAssignmentsForLesson,
-  closeAutomaticLinksOutsideAudience,
-  closeYearGTrackAndSpecializationLinks,
+  repairOpenLessonRosters,
   isNamedOnlyLesson,
   lessonMatchesAudienceFilter,
 } from "@/lib/lessons/autoAssign";
@@ -121,12 +119,8 @@ export default async function LessonsPage({ searchParams }: Props) {
     );
   }
 
-  const yearGLinks = await closeYearGTrackAndSpecializationLinks(supabase, activeYear.id);
-  if (yearGLinks.error) console.error("year g track and specialization links were not closed");
-  const outsideAudience = await closeAutomaticLinksOutsideAudience(supabase, activeYear.id);
-  if (outsideAudience.error) {
-    console.error("automatic links outside the lesson audience were not closed");
-  }
+  const rosterRepair = await repairOpenLessonRosters(supabase, activeYear.id);
+  if (rosterRepair.error) console.error("open lesson rosters were not repaired");
 
   const [lessonsRes, teachers, sourceRows, grades, classes, tracks, specializations, subjectsRes, ranges, rules, audienceRes, yearStudentsRes, weeklySlotsRes] =
     await Promise.all([
@@ -250,18 +244,6 @@ export default async function LessonsPage({ searchParams }: Props) {
       })
       .map((l) => l.id)
   );
-  // Repair: named-only must not keep whole-grade automatic links from an earlier sync.
-  if (namedLessonIds.size > 0) {
-    await Promise.all(
-      [...namedLessonIds].map(async (id) => {
-        try {
-          await closeOpenAutomaticAssignmentsForLesson(id, supabase);
-        } catch {
-          /* count/print still ignore automatic rows below */
-        }
-      })
-    );
-  }
   const [slaRows, exclusionRows, schoolBounds] = await Promise.all([
     fetchAssignmentsByLessons<SlaPrintRow>(
       supabase,
@@ -496,6 +478,24 @@ export default async function LessonsPage({ searchParams }: Props) {
         .filter(Boolean)
         .join(" · "),
       rangeName: rangeById.get(l.activity_range_id) ?? "",
+      wholeGrade:
+        !namedOnly &&
+        !l.for_psychology &&
+        l.billing_type === "mandatory" &&
+        audience.class_ids.length === 0 &&
+        audience.track_ids.length === 0 &&
+        audience.specialization_ids.length === 0,
+      narrowClasses: (classes.data ?? [])
+        .filter((row) => {
+          const gradeIds =
+            audience.grade_ids.length > 0
+              ? audience.grade_ids
+              : l.grade_id
+                ? [l.grade_id]
+                : [];
+          return gradeIds.includes(row.grade_id);
+        })
+        .map((row) => ({ id: row.id, name: row.name })),
       classNames: audience.class_ids
         .map((id) => classById.get(id))
         .filter((name): name is string => Boolean(name)),

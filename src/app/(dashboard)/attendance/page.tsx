@@ -20,8 +20,7 @@ import { holidayDatesByKind } from "@/lib/lessons/holidays";
 import {
   audienceForLesson,
   closeAutomaticLinksByIds,
-  closeAutomaticLinksOutsideAudience,
-  closeYearGTrackAndSpecializationLinks,
+  repairOpenLessonRosters,
   isNamedOnlyLesson,
   lessonMatchesAudienceFilter,
 } from "@/lib/lessons/autoAssign";
@@ -74,12 +73,9 @@ export default async function AttendancePage({ searchParams }: Props) {
     );
   }
 
-  const yearGLinks = await closeYearGTrackAndSpecializationLinks(supabase, activeYear.id);
-  if (yearGLinks.error) console.error("year g track and specialization links were not closed");
-  const outsideAudience = await closeAutomaticLinksOutsideAudience(supabase, activeYear.id);
-  if (outsideAudience.error) {
-    console.error("automatic links outside the lesson audience were not closed");
-  }
+  const rosterRepair = await repairOpenLessonRosters(supabase, activeYear.id);
+  if (rosterRepair.error) console.error("open lesson rosters were not repaired");
+  if (rosterRepair.narrowed > 0) bustAttendanceShellCache();
 
   const mode: AttendanceMode = params.mode === "single" ? "single" : "group";
   const selectedDate = params.date || todayIso();
