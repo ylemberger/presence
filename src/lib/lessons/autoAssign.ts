@@ -2,6 +2,7 @@ import { createClient } from "@/lib/supabase/server";
 import { addDays, todayIso, toIsoDay } from "@/lib/dates/hebrew";
 import { chunkIds, fetchAllPages } from "@/lib/supabase/paged";
 import { hebrewDbError } from "@/lib/db/hebrew-error";
+import { isYearGGradeName } from "@/lib/years/grades";
 
 type Supabase = Awaited<ReturnType<typeof createClient>>;
 
@@ -34,6 +35,8 @@ export type Placement = {
   secondary_specialization_id?: string | null;
   grade_id: string;
   is_psychology?: boolean;
+  /** Year ג is not enrolled in a track or specialization. */
+  omitTrackAndSpecialization?: boolean;
 };
 
 function audienceOf(lesson: LessonScope): LessonAudienceIds {
@@ -142,6 +145,10 @@ export function studentMatchesLesson(placement: Placement, lesson: LessonScope):
     return true;
   }
 
+  if (placement.omitTrackAndSpecialization && (hasTrack || hasSpec)) {
+    return false;
+  }
+
   if (hasClass && !audience.class_ids.includes(placement.class_id)) {
     return false;
   }
@@ -167,14 +174,17 @@ export function lessonMismatchMessage(placement: Placement, lesson: LessonScope)
   return "התלמידה לא שייכת לשכבה/כיתה/מסלול/התמחות של השיעור. אם תאשרי, השיעור ייספר כחיוב נוכחות שלה בדוחות.";
 }
 
-function placementFromRow(p: {
-  class_id: string;
-  track_id: string;
-  specialization_id: string | null;
-  secondary_specialization_id?: string | null;
-  grade_id: string;
-  is_psychology?: boolean | null;
-}): Placement {
+function placementFromRow(
+  p: {
+    class_id: string;
+    track_id: string;
+    specialization_id: string | null;
+    secondary_specialization_id?: string | null;
+    grade_id: string;
+    is_psychology?: boolean | null;
+  },
+  yearGGradeIds?: Set<string>
+): Placement {
   return {
     class_id: p.class_id,
     track_id: p.track_id,
@@ -182,7 +192,288 @@ function placementFromRow(p: {
     secondary_specialization_id: p.secondary_specialization_id ?? null,
     grade_id: p.grade_id,
     is_psychology: Boolean(p.is_psychology),
+    omitTrackAndSpecialization: yearGGradeIds?.has(p.grade_id) ?? false,
   };
+}
+
+async function yearGGradeIds(supabase: Supabase, academicYearId: string): Promise<Set<string>> {
+  const { data, error } = await supabase
+    .from("grades")
+    .select("id, name")
+    .eq("academic_year_id", academicYearId);
+  if (error) throw new Error(hebrewDbError(error, "לא ניתן לקרוא את השכבות"));
+  return new Set((data ?? []).filter((grade) => isYearGGradeName(grade.name)).map((grade) => grade.id));
+}
+
+/**
+ * Year ג does not study a track or specialization. Close open automatic links
+ * that only exist because those fields were still on the placement.
+ * Manual links and attendance rows stay.
+ */
+export async function closeYearGTrackAndSpecializationLinks(
+  supabase: Supabase,
+  academicYearId: string
+): Promise<{ closed: number; error?: string }> {
+  try {
+    const gradeG = await yearGGradeIds(supabase, academicYearId);
+    if (gradeG.size === 0) return { closed: 0 };
+
+    const placements = await loadAllRows<{
+      student_id: string;
+      class_id: string;
+      track_id: string;
+      specialization_id: string | null;
+      secondary_specialization_id: string | null;
+      grade_id: string;
+      is_psychology: boolean | null;
+    }>((from, to) =>
+      supabase
+        .from("student_assignments")
+        .select(
+          "student_id, class_id, track_id, specialization_id, secondary_specialization_id, grade_id, is_psychology"
+        )
+        .eq("academic_year_id", academicYearId)
+        .is("end_date", null)
+        .in("grade_id", [...gradeG])
+        .order("id")
+        .range(from, to)
+    );
+    if (placements.length === 0) return { closed: 0 };
+
+    const byStudent = new Map(placements.map((row) => [row.student_id, row]));
+    const links: Array<{
+      id: string;
+      student_id: string;
+      lesson_id: string;
+      start_date: string;
+    }> = [];
+    for (const chunk of chunkIds([...byStudent.keys()], 40)) {
+      const batch = await loadAllRows<{
+        id: string;
+        student_id: string;
+        lesson_id: string;
+        start_date: string;
+      }>((from, to) =>
+        supabase
+          .from("student_lesson_assignments")
+          .select("id, student_id, lesson_id, start_date, lessons!inner(academic_year_id)")
+          .in("student_id", chunk)
+          .eq("assignment_type", "automatic")
+          .is("end_date", null)
+          .eq("lessons.academic_year_id", academicYearId)
+          .order("id")
+          .range(from, to)
+      );
+      links.push(...batch);
+    }
+    if (links.length === 0) return { closed: 0 };
+
+    const lessonIds = [...new Set(links.map((link) => link.lesson_id))];
+    const lessonRows: Array<{
+      id: string;
+      class_id: string | null;
+      track_id: string | null;
+      specialization_id: string | null;
+      billing_type: string;
+      grade_id: string;
+      for_psychology: boolean | null;
+    }> = [];
+    const audienceRows: AudienceRow[] = [];
+    for (const chunk of chunkIds(lessonIds, 40)) {
+      const { data, error } = await supabase
+        .from("lessons")
+        .select("id, class_id, track_id, specialization_id, billing_type, grade_id, for_psychology")
+        .in("id", chunk);
+      if (error) return { closed: 0, error: "לא ניתן לקרוא את השיעורים. השיוכים לא נסגרו." };
+      lessonRows.push(...(data ?? []));
+      audienceRows.push(
+        ...(await loadAllRows<AudienceRow>((from, to) =>
+          supabase
+            .from("lesson_audience")
+            .select("lesson_id, grade_id, class_id, track_id, specialization_id")
+            .in("lesson_id", chunk)
+            .order("lesson_id")
+            .range(from, to)
+        ))
+      );
+    }
+
+    const lessonById = new Map(
+      lessonRows.map((lesson) => [
+        lesson.id,
+        withAudience(
+          { ...lesson, for_psychology: Boolean(lesson.for_psychology) },
+          audienceRows
+        ),
+      ])
+    );
+    const toClose: Array<{ id: string; start_date: string }> = [];
+    for (const link of links) {
+      const placement = byStudent.get(link.student_id);
+      const lesson = lessonById.get(link.lesson_id);
+      if (!placement || !lesson) continue;
+      if (studentMatchesLesson(placementFromRow(placement, gradeG), lesson)) continue;
+      toClose.push({ id: link.id, start_date: link.start_date });
+    }
+    return await closeAutomaticLinksByIds(supabase, toClose);
+  } catch (error) {
+    const message = error instanceof Error ? error.message : "";
+    return {
+      closed: 0,
+      error: /[\u0590-\u05FF]/.test(message)
+        ? message
+        : "סגירת שיוכי שנה ג למסלול ולהתמחות נכשלה",
+    };
+  }
+}
+
+/**
+ * Close open automatic links that no longer match the lesson audience.
+ * Does not add students and does not delete attendance marks.
+ */
+export async function closeAutomaticLinksOutsideAudience(
+  supabase: Supabase,
+  academicYearId: string
+): Promise<{ closed: number; error?: string }> {
+  try {
+    const gradeG = await yearGGradeIds(supabase, academicYearId);
+    const lessons = await loadAllRows<{
+      id: string;
+      class_id: string | null;
+      track_id: string | null;
+      specialization_id: string | null;
+      billing_type: string;
+      grade_id: string | null;
+      for_psychology: boolean | null;
+    }>((from, to) =>
+      supabase
+        .from("lessons")
+        .select(
+          "id, class_id, track_id, specialization_id, billing_type, grade_id, for_psychology"
+        )
+        .eq("academic_year_id", academicYearId)
+        .order("id")
+        .range(from, to)
+    );
+    if (lessons.length === 0) return { closed: 0 };
+
+    const audienceRows: AudienceRow[] = [];
+    for (const chunk of chunkIds(
+      lessons.map((lesson) => lesson.id),
+      40
+    )) {
+      audienceRows.push(
+        ...(await loadAllRows<AudienceRow>((from, to) =>
+          supabase
+            .from("lesson_audience")
+            .select("lesson_id, grade_id, class_id, track_id, specialization_id")
+            .in("lesson_id", chunk)
+            .order("lesson_id")
+            .range(from, to)
+        ))
+      );
+    }
+
+    const lessonById = new Map(
+      lessons.map((lesson) => [
+        lesson.id,
+        withAudience(
+          {
+            ...lesson,
+            grade_id: lesson.grade_id ?? "",
+            for_psychology: Boolean(lesson.for_psychology),
+          },
+          audienceRows
+        ),
+      ])
+    );
+
+    const links: Array<{
+      id: string;
+      student_id: string;
+      lesson_id: string;
+      start_date: string;
+    }> = [];
+    for (const chunk of chunkIds(
+      lessons.map((lesson) => lesson.id),
+      40
+    )) {
+      links.push(
+        ...(await loadAllRows<{
+          id: string;
+          student_id: string;
+          lesson_id: string;
+          start_date: string;
+        }>((from, to) =>
+          supabase
+            .from("student_lesson_assignments")
+            .select("id, student_id, lesson_id, start_date")
+            .in("lesson_id", chunk)
+            .eq("assignment_type", "automatic")
+            .is("end_date", null)
+            .order("id")
+            .range(from, to)
+        ))
+      );
+    }
+    if (links.length === 0) return { closed: 0 };
+
+    const placements = new Map<
+      string,
+      {
+        class_id: string;
+        track_id: string;
+        specialization_id: string | null;
+        secondary_specialization_id: string | null;
+        grade_id: string;
+        is_psychology: boolean | null;
+      }
+    >();
+    for (const chunk of chunkIds(
+      [...new Set(links.map((link) => link.student_id))],
+      40
+    )) {
+      const rows = await loadAllRows<{
+        student_id: string;
+        class_id: string;
+        track_id: string;
+        specialization_id: string | null;
+        secondary_specialization_id: string | null;
+        grade_id: string;
+        is_psychology: boolean | null;
+      }>((from, to) =>
+        supabase
+          .from("student_assignments")
+          .select(
+            "student_id, class_id, track_id, specialization_id, secondary_specialization_id, grade_id, is_psychology"
+          )
+          .eq("academic_year_id", academicYearId)
+          .is("end_date", null)
+          .in("student_id", chunk)
+          .order("student_id")
+          .range(from, to)
+      );
+      for (const row of rows) placements.set(row.student_id, row);
+    }
+
+    const toClose: Array<{ id: string; start_date: string }> = [];
+    for (const link of links) {
+      const placement = placements.get(link.student_id);
+      const lesson = lessonById.get(link.lesson_id);
+      if (!placement || !lesson) continue;
+      if (studentMatchesLesson(placementFromRow(placement, gradeG), lesson)) continue;
+      toClose.push({ id: link.id, start_date: link.start_date });
+    }
+    return await closeAutomaticLinksByIds(supabase, toClose);
+  } catch (error) {
+    const message = error instanceof Error ? error.message : "";
+    return {
+      closed: 0,
+      error: /[\u0590-\u05FF]/.test(message)
+        ? message
+        : "סגירת שיוכים שלא תואמים לקהל השיעור נכשלה",
+    };
+  }
 }
 
 export type AudienceRow = {
@@ -251,20 +542,19 @@ export function audienceForLesson(
   return { grade_ids, class_ids, track_ids, specialization_ids };
 }
 
-/** Filter: empty audience on a dimension means "no restriction" (whole grade / other groups). */
+/** A chosen class, track, or specialization must be on the lesson. A whole-grade lesson does not match a class filter. */
 export function lessonMatchesAudienceFilter(
   audience: LessonAudienceIds,
   filter: { classId?: string; trackId?: string; specializationId?: string }
 ): boolean {
-  if (filter.classId && audience.class_ids.length > 0 && !audience.class_ids.includes(filter.classId)) {
+  if (filter.classId && !audience.class_ids.includes(filter.classId)) {
     return false;
   }
-  if (filter.trackId && audience.track_ids.length > 0 && !audience.track_ids.includes(filter.trackId)) {
+  if (filter.trackId && !audience.track_ids.includes(filter.trackId)) {
     return false;
   }
   if (
     filter.specializationId &&
-    audience.specialization_ids.length > 0 &&
     !audience.specialization_ids.includes(filter.specializationId)
   ) {
     return false;
@@ -469,9 +759,10 @@ export async function autoAssignStudentsToLesson(
   const effectiveFrom =
     toIsoDay(startDate || range?.start_date) || todayIso();
 
+  const gradeG = await yearGGradeIds(supabase, academicYearId);
   const already = new Set(existingLinks.map((r) => r.student_id));
   const rows = placements
-    .filter((p) => studentMatchesLesson(placementFromRow(p), scoped))
+    .filter((p) => studentMatchesLesson(placementFromRow(p, gradeG), scoped))
     .filter((p) => !already.has(p.student_id))
     .filter((p) => !excludedStudents.has(p.student_id))
     .map((p) => ({
@@ -567,9 +858,10 @@ export async function refreshAutomaticAssignmentsForLesson(
     { ...lesson, for_psychology: Boolean(lesson.for_psychology) },
     audience ?? []
   );
+  const gradeG = await yearGGradeIds(supabase, academicYearId);
   const matching = new Set(
     placements
-      .filter((p) => studentMatchesLesson(placementFromRow(p), scoped))
+      .filter((p) => studentMatchesLesson(placementFromRow(p, gradeG), scoped))
       .map((p) => p.student_id)
   );
 
@@ -667,11 +959,22 @@ export async function refreshAutomaticLessonAssignmentsForStudent(
     ),
   ]);
 
+  const { data: gradeRow, error: gradeError } = await supabase
+    .from("grades")
+    .select("name")
+    .eq("id", placement.grade_id)
+    .maybeSingle();
+  if (gradeError) throw new Error(hebrewDbError(gradeError, "לא ניתן לקרוא את השכבה"));
+  const placementForMatch: Placement = {
+    ...placement,
+    omitTrackAndSpecialization: isYearGGradeName(gradeRow?.name),
+  };
+
   const matchIds = lessons
     .map((lesson) =>
       withAudience({ ...lesson, for_psychology: Boolean(lesson.for_psychology) }, audience)
     )
-    .filter((lesson) => studentMatchesLesson(placement, lesson))
+    .filter((lesson) => studentMatchesLesson(placementForMatch, lesson))
     .map((lesson) => lesson.id);
 
   // On transfer: drop exclusions for lessons that now match so specialization

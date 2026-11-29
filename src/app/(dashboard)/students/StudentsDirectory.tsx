@@ -1075,15 +1075,19 @@ export function StudentsDirectory({
                       {s.gradeName}
                       {s.className && s.className !== "—" ? ` · ${s.className}` : ""}
                     </div>
-                    <div className="mt-0.5 break-words text-on-surface-variant">
-                      {s.trackName}
-                      {s.specializationName !== "—"
-                        ? ` · ${s.specializationName}`
-                        : ""}
-                      {s.secondarySpecializationName !== "—"
-                        ? ` + ${s.secondarySpecializationName}`
-                        : ""}
-                    </div>
+                    {s.trackName !== "—" ||
+                    s.specializationName !== "—" ||
+                    s.secondarySpecializationName !== "—" ? (
+                      <div className="mt-0.5 break-words text-on-surface-variant">
+                        {s.trackName !== "—" ? s.trackName : ""}
+                        {s.specializationName !== "—"
+                          ? `${s.trackName !== "—" ? " · " : ""}${s.specializationName}`
+                          : ""}
+                        {s.secondarySpecializationName !== "—"
+                          ? ` + ${s.secondarySpecializationName}`
+                          : ""}
+                      </div>
+                    ) : null}
                   </td>
                   <td className="px-3 py-2 font-caption text-caption text-on-surface-variant">
                     <div className="break-words">{s.city ?? "—"}</div>

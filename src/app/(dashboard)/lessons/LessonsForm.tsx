@@ -299,6 +299,19 @@ export function LessonsForm({
         setError("יש לבחור לפחות שכבה אחת");
         setLoading(false);
         return;
+      } else if (
+        audienceKind === "catalog" &&
+        billingType === "mandatory" &&
+        !wholeGrade &&
+        classIds.length === 0 &&
+        trackIds.length === 0 &&
+        specializationIds.length === 0
+      ) {
+        setError(
+          "בחרי כיתה או מסלול, או סמני «כל התלמידות בשכבות שנבחרו». בלי זה השיעור נפתח לכל הבנות בשכבות."
+        );
+        setLoading(false);
+        return;
       }
       if (gradeIds[0]) fd.set("grade_id", gradeIds[0]);
       else fd.set("grade_id", "");
@@ -326,7 +339,9 @@ export function LessonsForm({
         "slot_period_count",
         weeklySlots.map((slot) => String(slot.periodCount))
       );
-      if (audienceKind === "catalog" && wholeGrade) fd.set("whole_grade", "1");
+      const classWins =
+        classIds.length > 0 || trackIds.length > 0 || specializationIds.length > 0;
+      if (audienceKind === "catalog" && wholeGrade && !classWins) fd.set("whole_grade", "1");
       if (audienceKind === "psychology" || (audienceKind === "catalog" && forPsychology)) {
         fd.set("for_psychology", "1");
         fd.set("class_id", "");
@@ -513,10 +528,15 @@ export function LessonsForm({
         <p className="mb-3 font-headline-md text-headline-md text-primary">קהל יעד</p>
         {attendanceRecorded ? (
           <p className="mb-3 rounded-lg bg-surface-container-low px-4 py-3 font-body-md text-body-md text-on-surface-variant">
-            קהל היעד נעול כי כבר סומנה נוכחות. אפשר עדיין לשנות שם, מורה, כלל נוכחות וטווח פעילות.
+            {initial?.wholeGrade
+              ? "השיעור כולל כרגע את כל התלמידות בשכבות שנבחרו, בלי כיתה. אפשר לבחור כיתה ולצמצם. הסימונים נשארים, ובנות שלא בכיתה יורדות מהרשימה. אי אפשר להרחיב את השכבות כל עוד יש נוכחות."
+              : "קהל היעד נעול כי כבר סומנה נוכחות. אפשר עדיין לשנות שם, מורה, כלל נוכחות וטווח פעילות."}
           </p>
         ) : null}
-        <fieldset disabled={attendanceRecorded} className="min-w-0 border-0 p-0 disabled:opacity-70">
+        <fieldset
+          disabled={attendanceRecorded && !initial?.wholeGrade}
+          className="min-w-0 border-0 p-0 disabled:opacity-70"
+        >
         <div
           className="mb-4 grid grid-cols-1 gap-2 sm:grid-cols-3"
           role="radiogroup"
@@ -664,7 +684,7 @@ export function LessonsForm({
                       }}
                       className="h-5 w-5 rounded border-outline-variant"
                     />
-                    כל השכבות שנבחרו
+                    כל התלמידות בשכבות שנבחרו (בלי כיתה)
                   </label>
                   {!wholeGrade && (
                     <>

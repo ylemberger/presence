@@ -33,6 +33,7 @@ import {
   startOfWeekSunday,
 } from "@/lib/dates/hebrew";
 import { formatLessonHours } from "@/lib/lessons/hours";
+import { teacherIdsSharingName } from "@/lib/teachers/name-group";
 import { DAY_OF_WEEK_LABELS } from "@/lib/constants";
 import { ABSENCE_REASONS, type AbsenceReason } from "@/lib/attendance/reasons";
 import { Icon } from "@/components/ui/Icon";
@@ -72,6 +73,7 @@ export interface DayLessonRow {
   status?: string;
   subject: string;
   teacherName: string;
+  teacherId?: string;
   lessonId: string;
   lessonNumber?: number;
   periodCount?: number;
@@ -119,8 +121,11 @@ interface Props {
     teacherId?: string;
     teacherName?: string;
     classId?: string | null;
+    classIds?: string[];
     trackId?: string | null;
+    trackIds?: string[];
     specializationId?: string | null;
+    specializationIds?: string[];
     groupLabel?: string;
     day_of_week?: number;
     lesson_number?: number;
@@ -289,7 +294,24 @@ export function AttendanceBoard({
   const [draft, setDraft] = useState<Record<DraftKey, AttendanceStatus | null>>({});
   const [reasons, setReasons] = useState<Record<DraftKey, AbsenceReason | null>>({});
   const [cellPhase, setCellPhase] = useState<Record<DraftKey, AttendancePickerPhase>>({});
-  const [dayOccurrences, setDayOccurrences] = useState(dayOccurrencesProp);
+  const teacherScope = useMemo(() => {
+    if (!teacherId) return null;
+    return teacherIdsSharingName(
+      teachers.map((teacher) => ({ id: teacher.id, full_name: teacher.name })),
+      teacherId
+    );
+  }, [teacherId, teachers]);
+  const forThisTeacher = useCallback(
+    (rows: DayLessonRow[]) => {
+      if (!teacherScope || lessonId) return rows;
+      return rows.filter((row) => {
+        if (!row.teacherId) return false;
+        return teacherScope.has(row.teacherId);
+      });
+    },
+    [teacherScope, lessonId]
+  );
+  const [dayOccurrences, setDayOccurrences] = useState(() => forThisTeacher(dayOccurrencesProp));
   const [bulkSaving, setBulkSaving] = useState(false);
   const [syncing, setSyncing] = useState(false);
   const [copying, setCopying] = useState(false);
@@ -352,8 +374,8 @@ export function AttendanceBoard({
   const autoSyncedLesson = useRef<string | null>(null);
 
   useEffect(() => {
-    setDayOccurrences(dayOccurrencesProp);
-  }, [dayOccurrencesProp]);
+    setDayOccurrences(forThisTeacher(dayOccurrencesProp));
+  }, [dayOccurrencesProp, forThisTeacher]);
 
   useEffect(() => {
     if (pinnedOccurrenceId && selectedOccurrenceId === pinnedOccurrenceId) {
@@ -554,24 +576,35 @@ export function AttendanceBoard({
   }, [selectedDate, partialDates]);
 
   const scopedLessons = useMemo(() => {
+    const teacherIds = teacherId
+      ? teacherIdsSharingName(
+          teachers.map((teacher) => ({ id: teacher.id, full_name: teacher.name })),
+          teacherId
+        )
+      : null;
     return lessons.filter((l) => {
       if (studentId && !studentLessonIdSet.has(l.id)) {
-        const sameTeacher = Boolean(teacherId && l.teacherId === teacherId);
+        const sameTeacher = Boolean(teacherIds && l.teacherId && teacherIds.has(l.teacherId));
         const sameLesson = Boolean(lessonId && l.id === lessonId);
         if (!sameTeacher && !sameLesson) return false;
       }
-      if (teacherId && l.teacherId && l.teacherId !== teacherId) return false;
+      if (teacherIds && (!l.teacherId || !teacherIds.has(l.teacherId))) return false;
       if (subject && l.subjectKey && l.subjectKey !== subject && !l.subject.startsWith(`${subject} ·`)) {
         return false;
       }
-      if (classId && l.classId && l.classId !== classId) return false;
-      if (trackId && l.trackId && l.trackId !== trackId) return false;
-      if (specializationId && l.specializationId && l.specializationId !== specializationId) {
-        return false;
-      }
+      const classIds = l.classIds?.length ? l.classIds : l.classId ? [l.classId] : [];
+      const trackIds = l.trackIds?.length ? l.trackIds : l.trackId ? [l.trackId] : [];
+      const specializationIds = l.specializationIds?.length
+        ? l.specializationIds
+        : l.specializationId
+          ? [l.specializationId]
+          : [];
+      if (classId && !classIds.includes(classId)) return false;
+      if (trackId && !trackIds.includes(trackId)) return false;
+      if (specializationId && !specializationIds.includes(specializationId)) return false;
       return true;
     });
-  }, [lessons, studentId, studentLessonIdSet, teacherId, subject, classId, trackId, specializationId]);
+  }, [lessons, studentId, studentLessonIdSet, teacherId, teachers, subject, classId, trackId, specializationId]);
 
   const teacherLessonOptions = useMemo(() => {
     const lessonOpts = scopedLessons
@@ -1547,9 +1580,11 @@ export function AttendanceBoard({
             loading={isPending}
           />
           <p className="mt-2 font-caption text-caption text-on-surface-variant">
-            {studentId || (teacherId && !lessonId)
-              ? "אחרי הסינון — בחרי תאריך בלוח השנה משמאל/למטה. יוצגו כל השיעורים של אותו יום."
-              : "בחירת מורה בלבד = כל השיעורים שלה ביום שנבחר בלוח. שורה של שיעור = שיעור ספציפי."}
+            {studentId
+              ? "אחרי הסינון — בחרי תאריך בלוח. יוצגו רק השיעורים של התלמידה ביום הזה."
+              : teacherId && !lessonId
+                ? "אחרי הסינון — בחרי תאריך בלוח. יוצגו רק השיעורים של המורה ביום הזה."
+                : "בחירת מורה בלבד = כל השיעורים שלה ביום שנבחר בלוח. שורה של שיעור = שיעור ספציפי."}
           </p>
 
           <div className="mt-4">

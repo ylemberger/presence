@@ -3,6 +3,7 @@ import { PageHeader, StatusPill } from "@/components/ui/PageHeader";
 import { Section } from "@/components/ui/Section";
 import { createClient } from "@/lib/supabase/server";
 import { getActiveAcademicYear } from "@/lib/utils";
+import { isYearGGradeName } from "@/lib/years/grades";
 import { isDateInRange, formatHebrewDate, formatGregorianDate } from "@/lib/dates/hebrew";
 import {
   summarizeAttendance,
@@ -216,15 +217,16 @@ export default async function ReportsPage({ searchParams }: Props) {
     );
     if (!s?.is_active || seenStudents.has(s.id)) continue;
     seenStudents.add(s.id);
+    const yearG = isYearGGradeName(grades?.find((grade) => grade.id === row.grade_id)?.name);
     filterStudents.push({
       id: s.id,
       full_name: s.full_name,
       gradeId: row.grade_id,
       classId: row.class_id,
-      trackId: row.track_id,
-      specId: row.specialization_id,
-      secondarySpecId: row.secondary_specialization_id,
-      chetz: Boolean(s.chetz_program),
+      trackId: yearG ? null : row.track_id,
+      specId: yearG ? null : row.specialization_id,
+      secondarySpecId: yearG ? null : row.secondary_specialization_id,
+      chetz: yearG ? false : Boolean(s.chetz_program),
     });
   }
   filterStudents.sort(compareByFamilyName);
@@ -378,9 +380,12 @@ export default async function ReportsPage({ searchParams }: Props) {
         if (!picked || picked.chetz !== chetzOnly) studentIds = [];
       }
     } else {
+      const yearGGradeIds = new Set(
+        (grades ?? []).filter((grade) => isYearGGradeName(grade.name)).map((grade) => grade.id)
+      );
       let q = supabase
         .from("student_assignments")
-        .select("student_id, students!inner(chetz_program)")
+        .select("student_id, grade_id, students!inner(chetz_program)")
         .eq("academic_year_id", activeYear.id)
         .is("end_date", null);
       if (chetzOnly !== null) q = q.eq("students.chetz_program", chetzOnly);
@@ -389,7 +394,33 @@ export default async function ReportsPage({ searchParams }: Props) {
       if (params.trackId) q = q.eq("track_id", params.trackId);
       if (params.specializationId) q = q.eq("specialization_id", params.specializationId);
       const { data: assignments } = await q;
-      studentIds = [...new Set((assignments ?? []).map((a) => a.student_id))];
+      const hideYearG =
+        Boolean(params.trackId) || Boolean(params.specializationId) || chetzOnly === true;
+      studentIds = [
+        ...new Set(
+          (assignments ?? [])
+            .filter((row) => !hideYearG || !yearGGradeIds.has(row.grade_id))
+            .map((row) => row.student_id)
+        ),
+      ];
+      if (
+        chetzOnly === false &&
+        !params.trackId &&
+        !params.specializationId &&
+        yearGGradeIds.size > 0
+      ) {
+        let yearGQ = supabase
+          .from("student_assignments")
+          .select("student_id")
+          .eq("academic_year_id", activeYear.id)
+          .is("end_date", null)
+          .in("grade_id", [...yearGGradeIds]);
+        if (params.gradeId) yearGQ = yearGQ.eq("grade_id", params.gradeId);
+        if (params.classId) yearGQ = yearGQ.eq("class_id", params.classId);
+        const { data: yearGRows } = await yearGQ;
+        for (const row of yearGRows ?? []) studentIds.push(row.student_id);
+        studentIds = [...new Set(studentIds)];
+      }
 
       if (params.teacherId || params.subject || params.lessonId) {
         const { data: links } = await supabase
@@ -512,12 +543,17 @@ export default async function ReportsPage({ searchParams }: Props) {
           (currentAssignment?.classes as unknown as { name: string } | null)?.name ?? "-";
         const gradeName =
           (currentAssignment?.grades as unknown as { name: string } | null)?.name ?? "-";
-        const trackName = currentAssignment?.track_id
-          ? trackById.get(currentAssignment.track_id) ?? "-"
-          : "-";
-        const specName = currentAssignment?.specialization_id
-          ? specById.get(currentAssignment.specialization_id) ?? "-"
-          : "-";
+        const yearG = isYearGGradeName(gradeName);
+        const trackName = yearG
+          ? "-"
+          : currentAssignment?.track_id
+            ? trackById.get(currentAssignment.track_id) ?? "-"
+            : "-";
+        const specName = yearG
+          ? "-"
+          : currentAssignment?.specialization_id
+            ? specById.get(currentAssignment.specialization_id) ?? "-"
+            : "-";
         const studies = "";
         const evaluated = evaluateAbsenceAgainstRule(summary.absencePercent, threshold);
 

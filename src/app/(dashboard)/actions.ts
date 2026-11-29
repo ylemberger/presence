@@ -2254,33 +2254,36 @@ async function buildLessonPayload(formData: FormData) {
       .maybeSingle();
     gradeId = cls?.grade_id ?? null;
   }
-  if (!gradeId && audienceKind !== "named") {
+  if (audienceKind !== "named" && "error" in billingFromForm) return billingFromForm;
+  const catalogBilling = audienceKind === "named" || "error" in billingFromForm ? null : billingFromForm;
+  const formGrades = parseLessonGradeIds(formData);
+  const formGradeId = !("error" in formGrades) && formGrades[0] ? formGrades[0] : null;
+  if (!formGradeId && !gradeId && audienceKind !== "named") {
     return { error: "חסרה שכבה לשיעור" };
   }
-  if (audienceKind !== "named" && "error" in billingFromForm) return billingFromForm;
 
   const forPsychology =
     audienceKind === "psychology"
       ? true
       : audienceKind === "named"
         ? false
-        : "error" in billingFromForm
-          ? Boolean(teaching.for_psychology)
-          : billingFromForm.for_psychology;
+        : Boolean(catalogBilling?.for_psychology);
 
   return {
     academic_year_id: yearId,
     teacher_teaching_assignment_id: teachingId,
     subject_id: subjectResolved.id,
     subject: lessonName,
-    grade_id: gradeId,
-    class_id: audienceKind === "named" ? null : teaching.class_id,
-    track_id: audienceKind === "named" ? null : teaching.track_id,
-    specialization_id: audienceKind === "named" ? null : teaching.specialization_id,
+    grade_id: audienceKind === "named" ? null : (formGradeId ?? gradeId),
+    class_id: audienceKind === "named" ? null : (catalogBilling?.class_id ?? null),
+    track_id: audienceKind === "named" ? null : (catalogBilling?.track_id ?? null),
+    specialization_id:
+      audienceKind === "named" ? null : (catalogBilling?.specialization_id ?? null),
     billing_type:
       audienceKind === "named"
         ? ("mandatory" as const)
-        : (teaching.billing_type as "mandatory" | "specialization"),
+        : (catalogBilling?.billing_type ??
+          (teaching.billing_type as "mandatory" | "specialization")),
     for_psychology: forPsychology,
     day_of_week: first.dayOfWeek,
     lesson_number: first.lessonNumber,
@@ -2784,6 +2787,30 @@ export async function updateLessonAction(formData: FormData) {
   }
 
   const hasMarks = markedDates.length > 0;
+  const idsOf = (key: "grade_id" | "class_id" | "track_id" | "specialization_id") => [
+    ...new Set(
+      [existing[key], ...(audienceRows ?? []).map((row) => row[key])].filter(
+        (id): id is string => Boolean(id)
+      )
+    ),
+  ];
+  const wasWholeGrade =
+    existing.billing_type === "mandatory" &&
+    !existing.for_psychology &&
+    idsOf("class_id").length === 0 &&
+    idsOf("track_id").length === 0 &&
+    idsOf("specialization_id").length === 0;
+  const narrowingWholeGrade =
+    hasMarks &&
+    wasWholeGrade &&
+    audienceKind === "catalog" &&
+    billing.billing_type === "mandatory" &&
+    !billing.for_psychology &&
+    (billing.class_ids.length > 0 ||
+      billing.track_ids.length > 0 ||
+      billing.specialization_ids.length > 0) &&
+    gradeIds.length > 0 &&
+    gradeIds.every((id) => idsOf("grade_id").includes(id));
   const storedSlots = slotsFromLessonAndRows(existing, slotRows ?? []);
   const audienceChanged =
     existing.billing_type !== billing.billing_type ||
@@ -2803,10 +2830,10 @@ export async function updateLessonAction(formData: FormData) {
     scheduleKey(formSlots, formRepeat);
   const outsideMarks = markedDates.filter((date) => date < bounds.start || date > bounds.end);
 
-  if (hasMarks && audienceChanged) {
+  if (hasMarks && audienceChanged && !narrowingWholeGrade) {
     return {
       error:
-        "אי אפשר לשנות קהל יעד כל עוד יש נוכחות. אפשר לשנות שם, מורה וכלל נוכחות, וגם את טווח הפעילות אם כל מפגש שסומן נשאר בתוכו.",
+        "אי אפשר לשנות קהל יעד כל עוד יש נוכחות. אפשר לשנות שם, מורה וכלל נוכחות, וגם את טווח הפעילות אם כל מפגש שסומן נשאר בתוכו. שיעור שנפתח לכל השכבות בלי כיתה אפשר לצמצם לכיתה — הסימונים נשארים.",
     };
   }
   if (hasMarks && scheduleChanged) {
@@ -2850,6 +2877,16 @@ export async function updateLessonAction(formData: FormData) {
         subject: payload.subject,
         activity_range_id: payload.activity_range_id,
         attendance_rule_id: payload.attendance_rule_id,
+        ...(narrowingWholeGrade
+          ? {
+              grade_id: payload.grade_id,
+              class_id: payload.class_id,
+              track_id: payload.track_id,
+              specialization_id: payload.specialization_id,
+              billing_type: payload.billing_type,
+              for_psychology: payload.for_psychology,
+            }
+          : {}),
       }
     : {
         subject_id: payload.subject_id,
@@ -2888,7 +2925,9 @@ export async function updateLessonAction(formData: FormData) {
       payload.weekly_slots
     );
     if ("error" in slotsResult) return slotsResult;
+  }
 
+  if (!hasMarks || narrowingWholeGrade) {
     const { error: clearAudienceError } = await supabase
       .from("lesson_audience")
       .delete()
@@ -2922,7 +2961,7 @@ export async function updateLessonAction(formData: FormData) {
     if (audienceKind === "named") {
       // Drop whole-grade automatic leftovers so the count is only the named roster.
       await closeOpenAutomaticAssignmentsForLesson(lessonId, supabase);
-    } else if (!hasMarks || rangeStartChanged) {
+    } else if (!hasMarks || rangeStartChanged || narrowingWholeGrade) {
       await refreshAutomaticAssignmentsForLesson(lessonId, payload.academic_year_id, supabase);
     }
   } catch (e) {

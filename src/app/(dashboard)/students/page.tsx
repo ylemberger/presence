@@ -2,6 +2,8 @@ import { PageHeader } from "@/components/ui/PageHeader";
 import {
   audienceForLesson,
   audienceMapFromRows,
+  closeAutomaticLinksOutsideAudience,
+  closeYearGTrackAndSpecializationLinks,
   studentMatchesLesson,
 } from "@/lib/lessons/autoAssign";
 import { formatLessonOptionLabel } from "@/lib/lessons/hours";
@@ -9,7 +11,7 @@ import { embeddedTeacher } from "@/lib/supabase/embed";
 import { fetchAllPages, fetchAssignmentsByLessons } from "@/lib/supabase/paged";
 import { createClient, requireAuthenticatedUser } from "@/lib/supabase/server";
 import { getActiveAcademicYear, getAllAcademicYears } from "@/lib/utils";
-import { filterFixedGrades } from "@/lib/years/grades";
+import { filterFixedGrades, isYearGGradeName } from "@/lib/years/grades";
 import { StudentsDirectory } from "./StudentsDirectory";
 import { RepairPromotionsButton } from "../settings/RepairPromotionsButton";
 import type { Student } from "@/types/database";
@@ -83,6 +85,12 @@ export default async function StudentsPage() {
   const placedStudentIds = new Set<string>();
 
   if (activeYear) {
+    const yearGLinks = await closeYearGTrackAndSpecializationLinks(supabase, activeYear.id);
+    if (yearGLinks.error) console.error("year g track and specialization links were not closed");
+    const outsideAudience = await closeAutomaticLinksOutsideAudience(supabase, activeYear.id);
+    if (outsideAudience.error) {
+      console.error("automatic links outside the lesson audience were not closed");
+    }
     const [
       yearAssignments,
       { data: grades },
@@ -249,6 +257,7 @@ export default async function StudentsPage() {
         specialization_id: a.specialization_id,
         secondary_specialization_id: a.secondary_specialization_id,
         is_psychology: Boolean(a.is_psychology),
+        omitTrackAndSpecialization: isYearGGradeName(gradeNameById.get(a.grade_id)),
       };
       for (const lesson of lessonScopes) {
         if (studentMatchesLesson(placement, lesson)) addLesson(studentId, lesson.id);
@@ -268,7 +277,10 @@ export default async function StudentsPage() {
 
   const rows = (students ?? [])
     .filter((s) => placedStudentIds.has(s.id) || s.is_active)
-    .map((s) => ({
+    .map((s) => {
+      const placed = assignments[s.id];
+      const yearG = isYearGGradeName(placed?.gradeName);
+      return {
       id: s.id,
       full_name: s.full_name,
       first_name: s.first_name ?? "",
@@ -282,24 +294,25 @@ export default async function StudentsPage() {
       mother_phone: s.mother_phone ?? null,
       student_phone: s.student_phone ?? null,
       high_school: s.high_school ?? null,
-      chetz_program: Boolean(s.chetz_program),
+      chetz_program: yearG ? false : Boolean(s.chetz_program),
       birth_date: s.birth_date ?? null,
       birth_date_hebrew: s.birth_date_hebrew ?? null,
       address: s.address ?? null,
       personal_note: s.personal_note ?? null,
       is_active: s.is_active,
-      gradeId: assignments[s.id]?.gradeId ?? "",
-      classId: assignments[s.id]?.classId ?? "",
-      trackId: assignments[s.id]?.trackId ?? "",
-      specId: assignments[s.id]?.specId ?? null,
-      secondarySpecId: assignments[s.id]?.secondarySpecId ?? null,
-      className: assignments[s.id]?.className ?? "לא משובצת",
-      gradeName: assignments[s.id]?.gradeName ?? "—",
-      trackName: assignments[s.id]?.trackName ?? "—",
-      specializationName: assignments[s.id]?.specializationName ?? "—",
-      secondarySpecializationName: assignments[s.id]?.secondarySpecializationName ?? "—",
-      isPsychology: assignments[s.id]?.isPsychology ?? false,
-    }));
+      gradeId: placed?.gradeId ?? "",
+      classId: placed?.classId ?? "",
+      trackId: yearG ? "" : placed?.trackId ?? "",
+      specId: yearG ? null : placed?.specId ?? null,
+      secondarySpecId: yearG ? null : placed?.secondarySpecId ?? null,
+      className: placed?.className ?? "לא משובצת",
+      gradeName: placed?.gradeName ?? "—",
+      trackName: yearG ? "—" : placed?.trackName ?? "—",
+      specializationName: yearG ? "—" : placed?.specializationName ?? "—",
+      secondarySpecializationName: yearG ? "—" : placed?.secondarySpecializationName ?? "—",
+      isPsychology: placed?.isPsychology ?? false,
+    };
+    });
 
   const activeUnplaced = rows.filter((s) => s.is_active && !placedStudentIds.has(s.id)).length;
   const yearIdx = allYears.findIndex((y) => y.id === activeYear?.id);

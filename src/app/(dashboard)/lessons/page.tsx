@@ -12,6 +12,8 @@ import {
   audienceForLesson,
   audienceMapFromRows,
   closeOpenAutomaticAssignmentsForLesson,
+  closeAutomaticLinksOutsideAudience,
+  closeYearGTrackAndSpecializationLinks,
   isNamedOnlyLesson,
   lessonMatchesAudienceFilter,
 } from "@/lib/lessons/autoAssign";
@@ -117,6 +119,13 @@ export default async function LessonsPage({ searchParams }: Props) {
         />
       </div>
     );
+  }
+
+  const yearGLinks = await closeYearGTrackAndSpecializationLinks(supabase, activeYear.id);
+  if (yearGLinks.error) console.error("year g track and specialization links were not closed");
+  const outsideAudience = await closeAutomaticLinksOutsideAudience(supabase, activeYear.id);
+  if (outsideAudience.error) {
+    console.error("automatic links outside the lesson audience were not closed");
   }
 
   const [lessonsRes, teachers, sourceRows, grades, classes, tracks, specializations, subjectsRes, ranges, rules, audienceRes, yearStudentsRes, weeklySlotsRes] =

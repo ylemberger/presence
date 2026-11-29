@@ -159,15 +159,8 @@ export function parseLessonBilling(formData: FormData):
     }
     if (classIds.length === 0 && trackIds.length === 0 && specializationIds.length === 0) {
       return {
-        billing_type: "mandatory",
-        class_id: null,
-        track_id: null,
-        specialization_id: null,
-        class_ids: [],
-        track_ids: [],
-        specialization_ids: [],
-        for_psychology: false,
-        whole_grade: true,
+        error:
+          "בחרי כיתה או מסלול, או סמני «כל התלמידות בשכבות שנבחרו». בלי זה השיעור נפתח לכל הבנות בשכבות.",
       };
     }
     return {
@@ -228,7 +221,7 @@ export function describeAudienceScope(opts: {
     return [gradeLabel, specs].filter(Boolean).join(" · ");
   }
   if (opts.wholeGrade || (classNames.length === 0 && trackNames.length === 0 && specNames.length === 0)) {
-    return [gradeLabel, "כל השכבה"].filter(Boolean).join(" · ");
+    return [gradeLabel, "כל התלמידות בשכבות שנבחרו"].filter(Boolean).join(" · ");
   }
   const parts: string[] = [];
   if (gradeLabel) parts.push(gradeLabel);

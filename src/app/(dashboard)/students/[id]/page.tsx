@@ -7,7 +7,7 @@ import { PrintButton } from "@/components/ui/PrintButton";
 import { SeminarPrintHeader } from "@/components/print/SeminarPrintHeader";
 import { createClient, requireAuthenticatedUser } from "@/lib/supabase/server";
 import { getActiveAcademicYear } from "@/lib/utils";
-import { filterFixedGrades } from "@/lib/years/grades";
+import { filterFixedGrades, isYearGGradeName } from "@/lib/years/grades";
 import { formatDate, isDateInRange } from "@/lib/dates/hebrew";
 import { summarizeAttendance, evaluateAbsenceAgainstRule } from "@/lib/attendance/calculator";
 import {
@@ -148,13 +148,19 @@ export default async function StudentDetailPage({ params }: Props) {
     yearName: yearNameById.get(a.academic_year_id) ?? "—",
     gradeName: gradeHistById.get(a.grade_id) ?? "—",
     className: classHistById.get(a.class_id) ?? "—",
-    trackName: trackHistById.get(a.track_id) ?? "—",
-    specializationName: a.specialization_id
-      ? specHistById.get(a.specialization_id) ?? "—"
-      : "—",
-    secondarySpecializationName: a.secondary_specialization_id
-      ? specHistById.get(a.secondary_specialization_id) ?? "—"
-      : "—",
+    trackName: isYearGGradeName(gradeHistById.get(a.grade_id))
+      ? "—"
+      : trackHistById.get(a.track_id) ?? "—",
+    specializationName: isYearGGradeName(gradeHistById.get(a.grade_id))
+      ? "—"
+      : a.specialization_id
+        ? specHistById.get(a.specialization_id) ?? "—"
+        : "—",
+    secondarySpecializationName: isYearGGradeName(gradeHistById.get(a.grade_id))
+      ? "—"
+      : a.secondary_specialization_id
+        ? specHistById.get(a.secondary_specialization_id) ?? "—"
+        : "—",
   }));
 
   let yearData = null;
@@ -357,6 +363,9 @@ export default async function StudentDetailPage({ params }: Props) {
         secondary_specialization_id: matchPlacement.secondary_specialization_id,
         grade_id: matchPlacement.grade_id,
         is_psychology: Boolean(matchPlacement.is_psychology),
+        omitTrackAndSpecialization: isYearGGradeName(
+          gradeHistById.get(matchPlacement.grade_id)
+        ),
       };
       for (const lesson of yearLessonRows) {
         const lessonId = lesson.id as string;
@@ -601,13 +610,19 @@ export default async function StudentDetailPage({ params }: Props) {
     ? {
         grade: gradeHistById.get(currentAssignmentRow.grade_id) ?? "—",
         className: classHistById.get(currentAssignmentRow.class_id) ?? "—",
-        track: trackHistById.get(currentAssignmentRow.track_id) ?? "—",
-        specialization: currentAssignmentRow.specialization_id
-          ? specHistById.get(currentAssignmentRow.specialization_id) ?? "—"
-          : "—",
-        secondary: currentAssignmentRow.secondary_specialization_id
-          ? specHistById.get(currentAssignmentRow.secondary_specialization_id) ?? "—"
-          : "—",
+        track: isYearGGradeName(gradeHistById.get(currentAssignmentRow.grade_id))
+          ? "—"
+          : trackHistById.get(currentAssignmentRow.track_id) ?? "—",
+        specialization: isYearGGradeName(gradeHistById.get(currentAssignmentRow.grade_id))
+          ? "—"
+          : currentAssignmentRow.specialization_id
+            ? specHistById.get(currentAssignmentRow.specialization_id) ?? "—"
+            : "—",
+        secondary: isYearGGradeName(gradeHistById.get(currentAssignmentRow.grade_id))
+          ? "—"
+          : currentAssignmentRow.secondary_specialization_id
+            ? specHistById.get(currentAssignmentRow.secondary_specialization_id) ?? "—"
+            : "—",
         psychology: currentAssignmentRow.is_psychology,
       }
     : null;
@@ -635,7 +650,7 @@ export default async function StudentDetailPage({ params }: Props) {
             ? [
                 currentPlacement.grade,
                 currentPlacement.className,
-                currentPlacement.track,
+                currentPlacement.track !== "—" ? currentPlacement.track : null,
                 currentPlacement.specialization !== "—"
                   ? currentPlacement.specialization
                   : null,
@@ -678,7 +693,7 @@ export default async function StudentDetailPage({ params }: Props) {
                   />
                   {student.is_active ? "פעילה" : "לא פעילה"}
                 </span>
-                {student.chetz_program && (
+                {student.chetz_program && !isYearGGradeName(currentPlacement?.grade) && (
                   <span className="rounded-md bg-secondary-container px-2 py-0.5 text-caption font-semibold text-secondary">
                     תוכנית חץ
                   </span>
@@ -700,7 +715,7 @@ export default async function StudentDetailPage({ params }: Props) {
                   {[
                     `שכבה ${currentPlacement.grade}`,
                     currentPlacement.className,
-                    currentPlacement.track,
+                    currentPlacement.track !== "—" ? currentPlacement.track : null,
                     currentPlacement.specialization !== "—"
                       ? currentPlacement.specialization
                       : null,

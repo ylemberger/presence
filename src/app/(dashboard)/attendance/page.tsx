@@ -20,6 +20,8 @@ import { holidayDatesByKind } from "@/lib/lessons/holidays";
 import {
   audienceForLesson,
   closeAutomaticLinksByIds,
+  closeAutomaticLinksOutsideAudience,
+  closeYearGTrackAndSpecializationLinks,
   isNamedOnlyLesson,
   lessonMatchesAudienceFilter,
 } from "@/lib/lessons/autoAssign";
@@ -33,6 +35,7 @@ import {
   fetchSkinnyOccurrences,
 } from "@/lib/attendance/load-occurrences";
 import { embedOne } from "@/lib/supabase/embed";
+import { teacherIdsSharingName } from "@/lib/teachers/name-group";
 import { chunkIds, fetchAllPages, fetchAssignmentsByLessons } from "@/lib/supabase/paged";
 import { compareStudentsByLastName } from "@/lib/students/sort";
 import { AttendanceBoard, type AttendanceMode } from "./AttendanceBoard";
@@ -69,6 +72,13 @@ export default async function AttendancePage({ searchParams }: Props) {
         />
       </div>
     );
+  }
+
+  const yearGLinks = await closeYearGTrackAndSpecializationLinks(supabase, activeYear.id);
+  if (yearGLinks.error) console.error("year g track and specialization links were not closed");
+  const outsideAudience = await closeAutomaticLinksOutsideAudience(supabase, activeYear.id);
+  if (outsideAudience.error) {
+    console.error("automatic links outside the lesson audience were not closed");
   }
 
   const mode: AttendanceMode = params.mode === "single" ? "single" : "group";
@@ -291,7 +301,15 @@ export default async function AttendancePage({ searchParams }: Props) {
       }
     )
   );
-  if (params.teacherId) monthOccurrences = monthOccurrences.filter((o) => o.teacherId === params.teacherId);
+  if (params.teacherId) {
+    const teacherIds = teacherIdsSharingName(
+      catalog.teachers.map((teacher) => ({ id: teacher.id, full_name: teacher.name })),
+      params.teacherId
+    );
+    monthOccurrences = monthOccurrences.filter(
+      (o) => Boolean(o.teacherId) && teacherIds.has(o.teacherId)
+    );
+  }
   if (params.subject) {
     monthOccurrences = monthOccurrences.filter(
       (o) => o.subject === params.subject || o.subject.startsWith(`${params.subject} ·`)
@@ -897,20 +915,35 @@ export default async function AttendancePage({ searchParams }: Props) {
         specializations={catalog.specializations}
         teachers={catalog.teachers}
         subjects={shell.subjects}
-        lessons={shell.lessons.map((l) => ({
+        lessons={shell.lessons.map((l) => {
+          const audience = audienceForLesson(
+            {
+              id: l.id,
+              grade_id: l.gradeId,
+              class_id: l.classId,
+              track_id: l.trackId,
+              specialization_id: l.specializationId,
+            },
+            audienceByLesson
+          );
+          return {
           id: l.id,
           subject: l.subject,
           subjectKey: l.subjectKey,
           teacherId: l.teacherId,
           teacherName: l.teacherName,
-          classId: l.classId,
-          trackId: l.trackId,
-          specializationId: l.specializationId,
+          classId: audience.class_ids[0] ?? l.classId,
+          classIds: audience.class_ids,
+          trackId: audience.track_ids[0] ?? l.trackId,
+          trackIds: audience.track_ids,
+          specializationId: audience.specialization_ids[0] ?? l.specializationId,
+          specializationIds: audience.specialization_ids,
           groupLabel: l.groupLabel,
           day_of_week: l.day_of_week ?? undefined,
           lesson_number: l.lesson_number ?? undefined,
           period_count: l.period_count ?? undefined,
-        }))}
+          };
+        })}
         selectedLessonOccurrences={selectedLessonOccurrences}
         allStudents={allStudents}
         monthOccurrences={monthOccurrences.map((o) => ({ id: o.id, date: o.date }))}
@@ -923,6 +956,7 @@ export default async function AttendancePage({ searchParams }: Props) {
             status: o.status,
             subject: o.subject,
             teacherName: o.teacherName,
+            teacherId: o.teacherId,
             lessonId: o.lessonId,
             lessonNumber: o.lessonNumber,
             // One lesson-hour meeting is always a single hour on the card.
