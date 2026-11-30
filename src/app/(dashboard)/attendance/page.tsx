@@ -794,7 +794,7 @@ export default async function AttendancePage({ searchParams }: Props) {
           }))
           .filter((row) => Number.isInteger(row.lessonNumber) && row.lessonNumber > 0 && row.body);
 
-  /** Full lesson roster for print: every assigned student + from/until when not for all meetings. */
+  /** Teacher print: active students with an open lesson link. Ended links (left or transferred) stay off the sheet. */
   let lessonPrintRoster: {
     subject: string;
     teacherName: string;
@@ -832,6 +832,7 @@ export default async function AttendancePage({ searchParams }: Props) {
       }
     >();
     for (const link of linksFor(params.lessonId)) {
+      if (link.end_date) continue;
       const student = rosterStudent(link);
       if (!student) continue;
       const cur = byStudent.get(student.id);

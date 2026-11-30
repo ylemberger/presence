@@ -5,7 +5,6 @@ import Link from "next/link";
 import { Button } from "@/components/ui/Button";
 import { Input, Select } from "@/components/ui/Input";
 import { SearchMultiSelect } from "@/components/ui/SearchMultiSelect";
-import { StatusPill } from "@/components/ui/PageHeader";
 import { Modal } from "@/components/ui/Modal";
 import { StudentsForm } from "./StudentsForm";
 import { StudentsImport } from "./StudentsImport";
@@ -32,7 +31,6 @@ const PRINT_COLUMNS = [
   { id: "motherPhone", label: "פל׳ אם", defaultOn: false },
   { id: "fatherPhone", label: "פל׳ אב", defaultOn: false },
   { id: "highSchool", label: "תיכון", defaultOn: false },
-  { id: "status", label: "סטטוס", defaultOn: false },
 ] as const;
 
 type PrintColId = (typeof PRINT_COLUMNS)[number]["id"];
@@ -44,8 +42,7 @@ type SortKey =
   | "class"
   | "track"
   | "spec"
-  | "city"
-  | "status";
+  | "city";
 
 const SORT_OPTIONS: { value: SortKey; label: string }[] = [
   { value: "name", label: "שם" },
@@ -55,7 +52,6 @@ const SORT_OPTIONS: { value: SortKey; label: string }[] = [
   { value: "track", label: "מסלול" },
   { value: "spec", label: "התמחות" },
   { value: "city", label: "עיר" },
-  { value: "status", label: "סטטוס" },
 ];
 
 function sortValue(s: StudentRow, key: SortKey): string {
@@ -76,8 +72,6 @@ function sortValue(s: StudentRow, key: SortKey): string {
         .join(" ");
     case "city":
       return s.city ?? "";
-    case "status":
-      return s.is_active ? "0" : "1";
   }
 }
 
@@ -113,8 +107,6 @@ function printCell(s: StudentRow, id: PrintColId): string {
       return s.father_phone ?? "";
     case "highSchool":
       return s.high_school ?? "";
-    case "status":
-      return s.is_active ? "פעילה" : "לא פעילה";
   }
 }
 
@@ -291,7 +283,6 @@ export function StudentsDirectory({
   const [teacherIds, setTeacherIds] = useState<string[]>([]);
   const [psychology, setPsychology] = useState<"all" | "yes" | "no">("all");
   const [chetz, setChetz] = useState<"all" | "yes" | "no">("all");
-  const [status, setStatus] = useState<"all" | "active" | "inactive">("all");
   const [cities, setCities] = useState<string[]>([]);
   const [sortKey, setSortKey] = useState<SortKey>("name");
   const [sortDir, setSortDir] = useState<"asc" | "desc">("asc");
@@ -410,8 +401,7 @@ export function StudentsDirectory({
   const filtered = useMemo(() => {
     const q = query.trim();
     return students.filter((s) => {
-      if (status === "active" && !s.is_active) return false;
-      if (status === "inactive" && s.is_active) return false;
+      if (!s.is_active) return false;
       if (gradeIds.length > 0 && !gradeIds.includes(s.gradeId)) return false;
       if (classIds.length > 0 && !classIds.includes(s.classId)) return false;
       if (trackIds.length > 0 && !trackIds.includes(s.trackId)) return false;
@@ -467,7 +457,6 @@ export function StudentsDirectory({
   }, [
     query,
     students,
-    status,
     gradeIds,
     classIds,
     trackIds,
@@ -592,8 +581,6 @@ export function StudentsDirectory({
     if (psychology === "no") bits.push("לא פסיכולוגיה");
     if (chetz === "yes") bits.push("לומדת חץ");
     if (chetz === "no") bits.push("לא לומדת חץ");
-    if (status === "active") bits.push("פעילות");
-    if (status === "inactive") bits.push("לא פעילות");
     if (query.trim()) bits.push(`חיפוש: ${query.trim()}`);
     bits.push(`${filtered.length} תלמידות`);
     return bits.filter(Boolean).join(" · ");
@@ -609,12 +596,10 @@ export function StudentsDirectory({
     lessonIds,
     psychology,
     chetz,
-    status,
     query,
     filtered.length,
   ]);
 
-  /** Print and Excel always exclude inactive students. */
   const printRows = useMemo(() => sorted.filter((s) => s.is_active), [sorted]);
 
   const hasActiveFilter = Boolean(
@@ -628,8 +613,7 @@ export function StudentsDirectory({
       subjectKeys.length ||
       lessonIds.length ||
       psychology !== "all" ||
-      chetz !== "all" ||
-      status !== "all"
+      chetz !== "all"
   );
 
   return (
@@ -853,16 +837,6 @@ export function StudentsDirectory({
             { value: "no", label: "לא לומדת חץ" },
           ]}
         />
-        <Select
-          label="סטטוס"
-          value={status}
-          onChange={(e) => setStatus(e.target.value as typeof status)}
-          options={[
-            { value: "all", label: "הכל" },
-            { value: "active", label: "פעילות" },
-            { value: "inactive", label: "לא פעילות" },
-          ]}
-        />
         </div>
             </div>
           ) : null}
@@ -944,7 +918,6 @@ export function StudentsDirectory({
                   setLessonIds([]);
                   setPsychology("all");
                   setChetz("all");
-                  setStatus("all");
                 }}
               >
                 <Icon name="filter_alt_off" className="text-[18px]" />
@@ -991,11 +964,10 @@ export function StudentsDirectory({
       <div className="min-w-0 overflow-x-hidden print:hidden">
         <table className="w-full table-fixed border-collapse text-right">
           <colgroup>
-            <col className="w-[26%]" />
-            <col className="w-[14%]" />
-            <col className="w-[28%]" />
+            <col className="w-[30%]" />
             <col className="w-[16%]" />
-            <col className="w-[10%]" />
+            <col className="w-[32%]" />
+            <col className="w-[16%]" />
             {viewOnly ? null : <col className="w-[6%]" />}
           </colgroup>
           <thead>
@@ -1006,7 +978,6 @@ export function StudentsDirectory({
                   { key: "identity" as SortKey, label: 'ת"ז' },
                   { keys: ["grade", "class", "track", "spec"] as SortKey[], label: "שיבוץ" },
                   { key: "city" as SortKey, label: "קשר" },
-                  { key: "status" as SortKey, label: "סטטוס" },
                 ] as const
               ).map((h) => {
                 const keys = "keys" in h ? h.keys : [h.key];
@@ -1094,11 +1065,6 @@ export function StudentsDirectory({
                     <div className="mt-0.5 break-all" dir="ltr">
                       {contactPhone ?? "—"}
                     </div>
-                  </td>
-                  <td className="px-3 py-2">
-                    <StatusPill tone={s.is_active ? "ok" : "muted"}>
-                      {s.is_active ? "פעילה" : "לא פעילה"}
-                    </StatusPill>
                   </td>
                   {viewOnly ? null : (
                   <td className="px-3 py-2">

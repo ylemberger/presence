@@ -271,7 +271,7 @@ export default async function StudentsPage() {
   }
 
   const rows = (students ?? [])
-    .filter((s) => placedStudentIds.has(s.id) || s.is_active)
+    .filter((s) => s.is_active)
     .map((s) => {
       const placed = assignments[s.id];
       const yearG = isYearGGradeName(placed?.gradeName);
@@ -326,7 +326,7 @@ export default async function StudentsPage() {
           listOnly
             ? "הרשאת קריאה חלקית. אפשר לחפש, לסנן ולייצא לאקסל. אין פתיחת כרטיס ואין עריכה."
             : canWrite
-              ? "כרטסת קבועה עם מחזור. שיבוץ (שכבה/כיתה/מסלול) לפי השנה שנבחרה למעלה. בארכיון רואים את מה שהיה באותה שנה."
+              ? "כרטסת של התלמידות שלומדות עכשיו. שיבוץ לפי השנה שנבחרה למעלה. מי שיצאה לא מופיעה ברשימה."
               : "הרשאת קריאה. אפשר לחפש, לסנן ולייצא לאקסל, ולפתוח כרטיס. אין הוספה ואין עריכה."
         }
       />
