@@ -27,8 +27,9 @@ export async function GET(request: Request) {
         "Cache-Control": "no-store",
       },
     });
-  } catch {
-    return NextResponse.json({ error: "Export failed" }, { status: 500 });
+  } catch (error) {
+    const message = String((error as Error).message || "unknown").slice(0, 180);
+    return NextResponse.json({ error: `Export failed: ${message}` }, { status: 500 });
   }
 }
 

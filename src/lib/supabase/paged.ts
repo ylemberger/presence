@@ -8,12 +8,14 @@ export async function fetchAllPages<T>(
   load: (
     from: number,
     to: number
-  ) => PromiseLike<{ data: T[] | null; error: { message: string } | null }>
+  ) => PromiseLike<{ data: T[] | null; error: { message: string } | null }>,
+  options?: { strict?: boolean }
 ): Promise<T[]> {
   const rows: T[] = [];
   for (let from = 0; from < MAX_ROWS; from += PAGE_SIZE) {
     const { data, error } = await load(from, from + PAGE_SIZE - 1);
     if (error) {
+      if (options?.strict) throw new Error(error.message);
       console.error("paged select failed");
       break;
     }

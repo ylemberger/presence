@@ -1,6 +1,15 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { fetchAllPages } from "@/lib/supabase/paged";
 
+function loadAll<T>(
+  load: (
+    from: number,
+    to: number
+  ) => PromiseLike<{ data: T[] | null; error: { message: string } | null }>
+): Promise<T[]> {
+  return fetchAllPages(load, { strict: true });
+}
+
 export type ExamSyncBundle = {
   exportedAt: string;
   academicYears: Array<{
@@ -91,17 +100,17 @@ export async function buildExamSyncBundle(
     students,
     studentAssignments,
   ] = await Promise.all([
-    fetchAllPages<{ id: string; name: string; is_active: boolean }>((from, to) =>
+    loadAll<{ id: string; name: string; is_active: boolean }>((from, to) =>
       supabase
         .from("academic_years")
         .select("id, name, is_active")
         .order("name")
         .range(from, to)
     ),
-    fetchAllPages<{ id: string; academic_year_id: string; name: string }>((from, to) =>
+    loadAll<{ id: string; academic_year_id: string; name: string }>((from, to) =>
       supabase.from("grades").select("id, academic_year_id, name").range(from, to)
     ),
-    fetchAllPages<{
+    loadAll<{
       id: string;
       academic_year_id: string;
       grade_id: string;
@@ -112,19 +121,19 @@ export async function buildExamSyncBundle(
         .select("id, academic_year_id, grade_id, name")
         .range(from, to)
     ),
-    fetchAllPages<{ id: string; academic_year_id: string; name: string }>((from, to) =>
+    loadAll<{ id: string; academic_year_id: string; name: string }>((from, to) =>
       supabase.from("tracks").select("id, academic_year_id, name").range(from, to)
     ),
-    fetchAllPages<{ id: string; academic_year_id: string; name: string }>((from, to) =>
+    loadAll<{ id: string; academic_year_id: string; name: string }>((from, to) =>
       supabase
         .from("specializations")
         .select("id, academic_year_id, name")
         .range(from, to)
     ),
-    fetchAllPages<{ id: string; academic_year_id: string; name: string }>((from, to) =>
+    loadAll<{ id: string; academic_year_id: string; name: string }>((from, to) =>
       supabase.from("subjects").select("id, academic_year_id, name").range(from, to)
     ),
-    fetchAllPages<{
+    loadAll<{
       id: string;
       full_name: string;
       identity_number: string;
@@ -138,7 +147,7 @@ export async function buildExamSyncBundle(
         .order("full_name")
         .range(from, to)
     ),
-    fetchAllPages<{
+    loadAll<{
       id: string;
       academic_year_id: string;
       subject_id: string;
@@ -163,7 +172,7 @@ export async function buildExamSyncBundle(
         .order("subject")
         .range(from, to)
     ),
-    fetchAllPages<{
+    loadAll<{
       id: string;
       full_name: string;
       first_name: string;
@@ -183,7 +192,7 @@ export async function buildExamSyncBundle(
         .order("full_name")
         .range(from, to)
     ),
-    fetchAllPages<{
+    loadAll<{
       id: string;
       student_id: string;
       academic_year_id: string;
