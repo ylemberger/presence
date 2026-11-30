@@ -15,7 +15,7 @@ function acceptedSecrets(): string[] {
   return [...new Set(values)];
 }
 
-/** Shared secret for the exams system to pull catalog/teachers/lessons (read-only). */
+/** Shared secret for the exams system to pull catalog, teachers, and lessons. Read-only. */
 export function isValidExamSyncRequest(authHeader: string | null): boolean {
   const secrets = acceptedSecrets();
   const header = String(authHeader ?? "").trim();
