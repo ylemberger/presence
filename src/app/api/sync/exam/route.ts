@@ -17,7 +17,10 @@ export async function GET(request: Request) {
   try {
     supabase = createServiceRoleClient();
   } catch {
-    return NextResponse.json({ error: "Server misconfigured" }, { status: 500 });
+    return NextResponse.json(
+      { error: "Server misconfigured: SUPABASE_SERVICE_ROLE_KEY" },
+      { status: 500 },
+    );
   }
 
   try {
