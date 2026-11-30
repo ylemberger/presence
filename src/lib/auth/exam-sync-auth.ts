@@ -8,18 +8,26 @@ function normalizeSecret(value: string | null | undefined): string {
     .trim();
 }
 
+function acceptedSecrets(): string[] {
+  const values = [process.env.PRESENCE_SYNC_SECRET, process.env.EXAM_SYNC_SECRET]
+    .map((value) => normalizeSecret(value))
+    .filter((value) => value.length >= 24);
+  return [...new Set(values)];
+}
+
 /** Shared secret for the exams system to pull catalog/teachers/lessons (read-only). */
 export function isValidExamSyncRequest(authHeader: string | null): boolean {
-  const secret = normalizeSecret(
-    process.env.PRESENCE_SYNC_SECRET || process.env.EXAM_SYNC_SECRET,
-  );
+  const secrets = acceptedSecrets();
   const header = String(authHeader ?? "").trim();
-  if (!secret || !header.toLowerCase().startsWith("bearer ")) return false;
+  if (secrets.length === 0 || !header.toLowerCase().startsWith("bearer ")) return false;
 
   const token = normalizeSecret(header.slice(header.indexOf(" ") + 1));
-  const expected = Buffer.from(secret, "utf8");
   const received = Buffer.from(token, "utf8");
-  if (expected.length !== received.length || expected.length === 0) return false;
+  if (received.length < 24) return false;
 
-  return timingSafeEqual(expected, received);
+  return secrets.some((secret) => {
+    const expected = Buffer.from(secret, "utf8");
+    if (expected.length !== received.length) return false;
+    return timingSafeEqual(expected, received);
+  });
 }

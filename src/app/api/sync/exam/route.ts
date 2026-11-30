@@ -5,7 +5,7 @@ import { buildExamSyncBundle } from "@/lib/sync/exam-export";
 
 /**
  * Read-only export for the exams system.
- * Auth: Authorization: Bearer <PRESENCE_SYNC_SECRET>
+ * Auth: Authorization: Bearer <EXAM_SYNC_SECRET or PRESENCE_SYNC_SECRET>
  * Never call from the browser; only the exams server.
  */
 export async function GET(request: Request) {
@@ -17,10 +17,7 @@ export async function GET(request: Request) {
   try {
     supabase = createServiceRoleClient();
   } catch {
-    return NextResponse.json(
-      { error: "Server misconfigured: SUPABASE_SERVICE_ROLE_KEY" },
-      { status: 500 },
-    );
+    return NextResponse.json({ error: "Server misconfigured" }, { status: 500 });
   }
 
   try {
