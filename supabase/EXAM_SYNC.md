@@ -12,16 +12,16 @@ Presence היא **מקור אמת לקריאה בלבד**. מערכת המבחנ
 [Convert]::ToBase64String((1..48 | ForEach-Object { Get-Random -Maximum 256 }) -as [byte[]])
 ```
 
-שמרי את המחרוזת — זה `EXAM_SYNC_SECRET` (לפחות 24 תווים).
+שמרי את המחרוזת — זה `PRESENCE_SYNC_SECRET` (לפחות 24 תווים).
 
 ### 2. הוסיפי ב-Vercel של **נוכחות**
 
 | משתנה | ערך |
 |--------|-----|
-| `EXAM_SYNC_SECRET` | הסוד שיצרת |
+| `PRESENCE_SYNC_SECRET` | הסוד שיצרת. אותו ערך כמו במערכת המבחנים |
 | `SUPABASE_SERVICE_ROLE_KEY` | כבר אמור להיות לפעולות cron (Settings → API → `service_role`) |
 
-**אל תשימי** את `EXAM_SYNC_SECRET` ב-`NEXT_PUBLIC_*`.
+**אל תשימי** את `PRESENCE_SYNC_SECRET` ב-`NEXT_PUBLIC_*`.
 
 ### 3. פריסה
 
@@ -48,7 +48,7 @@ curl -H "Authorization: Bearer YOUR_EXAM_SYNC_SECRET" https://YOUR-PRESENCE-DOMA
 | משתנה | ערך |
 |--------|-----|
 | `PRESENCE_SYNC_URL` | `https://YOUR-PRESENCE-DOMAIN/api/sync/exam` |
-| `PRESENCE_SYNC_SECRET` | **אותו** סוד כמו `EXAM_SYNC_SECRET` בנוכחות |
+| `PRESENCE_SYNC_SECRET` | **אותו** סוד כמו `PRESENCE_SYNC_SECRET` בנוכחות |
 
 ## מה מגיע ב-JSON
 

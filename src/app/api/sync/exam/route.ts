@@ -5,7 +5,7 @@ import { buildExamSyncBundle } from "@/lib/sync/exam-export";
 
 /**
  * Read-only export for the exams system.
- * Auth: Authorization: Bearer <EXAM_SYNC_SECRET>
+ * Auth: Authorization: Bearer <PRESENCE_SYNC_SECRET>
  * Never call from the browser; only the exams server.
  */
 export async function GET(request: Request) {
