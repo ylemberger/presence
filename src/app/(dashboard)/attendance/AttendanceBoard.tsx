@@ -8,7 +8,7 @@ import { CheckingStatus } from "@/components/ui/CheckingStatus";
 import { HebrewMonthCalendar } from "@/components/ui/HebrewMonthCalendar";
 import {
   bulkAttendanceAction,
-  cancelOccurrenceAction,
+  cancelLessonMeetingsOnDateAction,
   copyPreviousAttendanceAction,
   restoreCancelledOccurrenceAction,
   resetLessonAttendanceAction,
@@ -1061,29 +1061,48 @@ export function AttendanceBoard({
     await copyOccurrenceFromPrevious(activeOccurrenceId);
   }
 
-  async function markOccurrenceDidNotTakePlace(occurrenceId: string) {
+  async function cancelShownDay(date: string) {
     if (!canWrite || cancellingId) return;
+    const onDay =
+      date === selectedDate
+        ? dayOccurrences.filter((o) => o.status !== "cancelled")
+        : [];
+    const lessonIds = [
+      ...new Set(
+        (onDay.length > 0 ? onDay : dayOccurrences.filter((o) => o.date === date && o.status !== "cancelled"))
+          .flatMap((o) => (o.linkedLessonIds?.length ? o.linkedLessonIds : [o.lessonId]))
+          .filter(Boolean)
+      ),
+    ];
+    const fallbackLessonId = lessonId || activeLesson?.lessonId;
+    const ids = lessonIds.length > 0 ? lessonIds : fallbackLessonId ? [fallbackLessonId] : [];
+    if (ids.length === 0) return;
+    const meetingCount = onDay.reduce((n, o) => n + (o.linkedOccurrenceIds?.length || 1), 0);
     const ok = window.confirm(
-      "לבטל את השיעור ביום זה? הוא לא ייספר בנוכחות ולא יוריד חיסורים לתלמידות."
+      meetingCount > 0
+        ? `לבטל את כל ${meetingCount} המפגשים של ${formatHebrewDate(date)}?\n\nהתבניות נשארות לשאר הימים. סימוני הנוכחות נשארים, והמפגשים האלה לא ייספרו. התלמידות לא נמחקות.`
+        : `לבטל את כל המפגשים של השיעור ב־${formatHebrewDate(date)}?\n\nהתבנית נשארת לשאר הימים. סימוני הנוכחות נשארים, והמפגשים האלה לא ייספרו. התלמידות לא נמחקות.`
     );
     if (!ok) return;
-    setCancellingId(occurrenceId);
+    setCancellingId(date);
     setMessage(null);
-    const result = await cancelOccurrenceAction(occurrenceId);
+    const result = await cancelLessonMeetingsOnDateAction(ids, date);
     if (result && "error" in result && result.error) {
       setMessage(result.error);
       setCancellingId(null);
       return;
     }
-    const remaining = selectedLessonOccurrences.filter(
-      (o) => o.id !== occurrenceId && !o.cancelled
+    const cancelledCount = result && "cancelled" in result ? result.cancelled : meetingCount;
+    setDayOccurrences((prev) =>
+      prev.map((o) => (o.date === date ? { ...o, status: "cancelled" } : o))
     );
-    if (occurrenceId === activeOccurrenceId) {
-      if (remaining[0]) selectOccurrence(remaining[0].id, remaining[0].date);
-      else navigate(buildParams({ occurrenceId: undefined }));
-    }
-    setMessage("המפגש סומן כלא התקיים ואינו נספר בנוכחות.");
+    setMessage(
+      cancelledCount === 0
+        ? "השיעורים ביום הזה כבר בוטלו."
+        : `בוטלו ${cancelledCount} מפגשים ביום זה. הם לא נספרים בנוכחות.`
+    );
     setCancellingId(null);
+    navigate(buildParams({ occurrenceId: undefined }));
     router.refresh();
   }
 
@@ -2010,10 +2029,10 @@ export function AttendanceBoard({
                           type="button"
                           size="sm"
                           variant="danger"
-                          disabled={cancellingId === o.id}
-                          onClick={() => void markOccurrenceDidNotTakePlace(o.id)}
+                          disabled={cancellingId === o.date}
+                          onClick={() => void cancelShownDay(o.date)}
                         >
-                          {cancellingId === o.id ? "…" : "בטל שיעור"}
+                          {cancellingId === o.date ? "…" : "בטל את כל היום"}
                         </Button>
                       ) : null}
                     </div>
@@ -2360,11 +2379,11 @@ export function AttendanceBoard({
                     type="button"
                     size="sm"
                     variant="danger"
-                    disabled={cancellingId === activeOccurrenceId}
-                    onClick={() => void markOccurrenceDidNotTakePlace(activeOccurrenceId)}
+                    disabled={cancellingId === selectedDate}
+                    onClick={() => void cancelShownDay(selectedDate)}
                   >
                     <Icon name="event_busy" className="text-[16px]" />
-                    {cancellingId === activeOccurrenceId ? "מעדכנת…" : "בטל שיעור"}
+                    {cancellingId === selectedDate ? "מעדכנת…" : "בטל את כל היום"}
                   </Button>
                 )}
               </div>
