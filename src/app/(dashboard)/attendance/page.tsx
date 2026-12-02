@@ -643,12 +643,27 @@ export default async function AttendancePage({ searchParams }: Props) {
   }
 
   const selectedOccIds = new Set(selectedOcc?.linkedOccurrenceIds ?? []);
+  // Same lesson, several hours today: the sheet shows every hour, so their marks load too.
+  // Different lessons that share one card stay on that card's ids only.
+  const sameLessonDayIds = new Set<string>();
+  if (selectedOcc && (selectedOcc.linkedLessonIds?.length ?? 0) <= 1) {
+    for (const block of dayBlocks) {
+      if (
+        block.date === selectedOcc.date &&
+        block.lessonId === selectedOcc.lessonId &&
+        block.status !== "cancelled"
+      ) {
+        for (const id of block.linkedOccurrenceIds) sameLessonDayIds.add(id);
+      }
+    }
+  }
   const attendanceRecords =
     studentYearSheet
       ? monthAttendance
       : monthAttendance.filter((a) =>
           selectedOcc
-            ? selectedOccIds.has(a.lesson_occurrence_id)
+            ? selectedOccIds.has(a.lesson_occurrence_id) ||
+              sameLessonDayIds.has(a.lesson_occurrence_id)
             : dayOccIds.includes(a.lesson_occurrence_id)
         );
 

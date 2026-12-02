@@ -1,7 +1,7 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useTransition } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { AcademicYear } from "@/types/database";
 import { setActiveYearAction } from "@/app/(dashboard)/actions";
 import { Icon } from "@/components/ui/Icon";
@@ -17,19 +17,45 @@ interface YearSelectorProps {
  */
 export function YearSelector({ years, activeYearId }: YearSelectorProps) {
   const router = useRouter();
-  const [isPending, startTransition] = useTransition();
+  const [picked, setPicked] = useState(activeYearId || "");
+  const queuedYear = useRef<string | null>(null);
+  const draining = useRef(false);
+
+  useEffect(() => {
+    if (draining.current || queuedYear.current) return;
+    if (activeYearId) setPicked(activeYearId);
+  }, [activeYearId]);
 
   if (years.length === 0) return null;
 
-  const activeYear = years.find((y) => y.id === activeYearId);
+  const activeYear = years.find((y) => y.id === picked) ?? years.find((y) => y.id === activeYearId);
+
+  async function drainYears() {
+    if (draining.current) return;
+    draining.current = true;
+    try {
+      while (queuedYear.current) {
+        const id = queuedYear.current;
+        queuedYear.current = null;
+        try {
+          await setActiveYearAction(id);
+        } catch {
+          // The next queued year still runs. The screen keeps the last choice.
+        }
+      }
+      router.refresh();
+    } finally {
+      draining.current = false;
+      if (queuedYear.current) void drainYears();
+    }
+  }
 
   function handleChange(e: React.ChangeEvent<HTMLSelectElement>) {
     const nextId = e.target.value;
-    if (!nextId || nextId === activeYearId) return;
-    startTransition(async () => {
-      await setActiveYearAction(nextId);
-      router.refresh();
-    });
+    if (!nextId || nextId === picked) return;
+    setPicked(nextId);
+    queuedYear.current = nextId;
+    void drainYears();
   }
 
   return (
@@ -46,9 +72,8 @@ export function YearSelector({ years, activeYearId }: YearSelectorProps) {
       </button>
       <select
         aria-label="בחירת שנה אקדמית"
-        value={activeYearId || ""}
+        value={picked || activeYearId || ""}
         onChange={handleChange}
-        disabled={isPending}
         className="absolute inset-0 cursor-pointer opacity-0"
       >
         {years.map((y) => (

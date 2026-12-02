@@ -4226,6 +4226,8 @@ type AttendanceWritePayload = {
   refresh?: boolean;
   /** Kept for callers; previous-week gaps are a soft reminder only and never block saves. */
   skipPreviousWeek?: boolean;
+  /** After the marks are written, mark a meeting completed when everyone is filled. No page refresh. */
+  markComplete?: boolean;
 };
 
 export async function upsertAttendanceAction(
@@ -4266,6 +4268,10 @@ export async function bulkAttendanceAction(
   if ("error" in written) return written;
 
   if (!refresh) {
+    if (payload.markComplete) {
+      const occurrenceIds = [...new Set(updates.map((u) => u.occurrenceId))];
+      await Promise.all(occurrenceIds.map((occId) => tryMarkOccurrenceComplete(supabase, occId)));
+    }
     bustPendingAttendanceCache();
     return { success: true };
   }

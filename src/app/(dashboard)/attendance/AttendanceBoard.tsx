@@ -8,7 +8,6 @@ import { CheckingStatus } from "@/components/ui/CheckingStatus";
 import { HebrewMonthCalendar } from "@/components/ui/HebrewMonthCalendar";
 import {
   bulkAttendanceAction,
-  markOccurrenceRosterAction,
   cancelOccurrenceAction,
   copyPreviousAttendanceAction,
   restoreCancelledOccurrenceAction,
@@ -312,7 +311,13 @@ export function AttendanceBoard({
     [teacherScope, lessonId]
   );
   const [dayOccurrences, setDayOccurrences] = useState(() => forThisTeacher(dayOccurrencesProp));
-  const [bulkSaving, setBulkSaving] = useState(false);
+  const [savePending, setSavePending] = useState(false);
+  const [hourChoice, setHourChoice] = useState<{
+    studentId: string;
+    studentName: string;
+    status: "late" | "absent";
+    selectedIds: string[];
+  } | null>(null);
   const [syncing, setSyncing] = useState(false);
   const [copying, setCopying] = useState(false);
   const [reopening, setReopening] = useState(false);
@@ -360,6 +365,7 @@ export function AttendanceBoard({
       reason: AbsenceReason | null;
       previous: AttendanceStatus | null;
       previousReason: AbsenceReason | null;
+      markComplete?: boolean;
     }>
   >([]);
   const writeTimer = useRef<number | null>(null);
@@ -398,6 +404,27 @@ export function AttendanceBoard({
     : undefined;
   const activeOccurrenceId =
     requestedOccurrenceId && activeLesson ? requestedOccurrenceId : undefined;
+  // Several hours of the same lesson on this date share one sheet.
+  // A card that already merges different lessons stays a single meeting.
+  const dayHourColumns = useMemo(() => {
+    if (!activeLesson) return [] as DayLessonRow[];
+    if ((activeLesson.linkedLessonIds?.length ?? 0) > 1) return [activeLesson];
+    const siblings = dayOccurrences
+      .filter(
+        (o) =>
+          o.lessonId === activeLesson.lessonId &&
+          o.date === activeLesson.date &&
+          o.status !== "cancelled"
+      )
+      .sort(
+        (a, b) =>
+          (a.lessonNumber || 0) - (b.lessonNumber || 0) || a.id.localeCompare(b.id)
+      );
+    return siblings.length > 0 ? siblings : [activeLesson];
+  }, [activeLesson, dayOccurrences]);
+  const multiHour =
+    dayHourColumns.length > 1 && (activeLesson?.linkedLessonIds?.length ?? 0) <= 1;
+  const hourColumnKey = dayHourColumns.map((o) => o.id).join("|");
   const studentLessonIdSet = useMemo(() => new Set(studentLessonIds), [studentLessonIds]);
   // Year sheet: student + specific lesson, or student + subject (meetings passed from the server).
   const studentLessonSheet = Boolean(
@@ -484,10 +511,13 @@ export function AttendanceBoard({
       hydratedOccurrenceId.current = undefined;
       return;
     }
+    const columnIds = multiHour
+      ? hourColumnKey.split("|").filter(Boolean)
+      : [activeOccurrenceId];
+    const columnIdSet = new Set(columnIds);
     const byKey = new Map<string, { status: AttendanceStatus; reason: AbsenceReason | null }>();
-    // Draft is only for the open meeting — sibling hours of the same lesson stay out.
     for (const a of attendance) {
-      if (a.lesson_occurrence_id !== activeOccurrenceId) continue;
+      if (!columnIdSet.has(a.lesson_occurrence_id)) continue;
       byKey.set(keyOf(a.student_id, a.lesson_occurrence_id), {
         status: a.status as AttendanceStatus,
         reason: (a.reason as AbsenceReason | null) ?? null,
@@ -496,14 +526,17 @@ export function AttendanceBoard({
     const nextDraft: Record<DraftKey, AttendanceStatus | null> = {};
     const nextReasons: Record<DraftKey, AbsenceReason | null> = {};
     for (const student of lessonStudents) {
-      const k = keyOf(student.id, activeOccurrenceId);
-      const row = byKey.get(k);
-      nextDraft[k] = row?.status ?? null;
-      nextReasons[k] = row?.reason ?? null;
+      for (const id of columnIds) {
+        const k = keyOf(student.id, id);
+        const row = byKey.get(k);
+        nextDraft[k] = row?.status ?? null;
+        nextReasons[k] = row?.reason ?? null;
+      }
     }
 
-    const occurrenceChanged = hydratedOccurrenceId.current !== activeOccurrenceId;
-    hydratedOccurrenceId.current = activeOccurrenceId;
+    const hydrateKey = multiHour ? `multi:${hourColumnKey}` : activeOccurrenceId;
+    const occurrenceChanged = hydratedOccurrenceId.current !== hydrateKey;
+    hydratedOccurrenceId.current = hydrateKey;
 
     if (occurrenceChanged) {
       setDraft(nextDraft);
@@ -511,7 +544,7 @@ export function AttendanceBoard({
       setCellPhase({});
       setMessage(null);
       const firstUnmarked = lessonStudents.findIndex(
-        (s) => !byKey.has(keyOf(s.id, activeOccurrenceId))
+        (s) => !byKey.has(keyOf(s.id, columnIds[0] ?? activeOccurrenceId))
       );
       setFocusedIdx(firstUnmarked >= 0 ? firstUnmarked : 0);
       return;
@@ -541,6 +574,8 @@ export function AttendanceBoard({
     lessonStudents,
     attendance,
     activeOccurrenceId,
+    multiHour,
+    hourColumnKey,
     studentLessonSheet,
     studentId,
     lessonId,
@@ -750,11 +785,17 @@ export function AttendanceBoard({
 
   function bumpMarkedCount(occurrenceId: string, delta: number) {
     setDayOccurrences((prev) =>
-      prev.map((o) =>
-        o.id === occurrenceId
-          ? { ...o, markedCount: Math.max(0, Math.min(o.studentCount, o.markedCount + delta)) }
-          : o
-      )
+      prev.map((o) => {
+        if (o.id !== occurrenceId) return o;
+        const markedCount = Math.max(0, Math.min(o.studentCount, o.markedCount + delta));
+        const filled =
+          o.status !== "cancelled" && o.studentCount > 0 && markedCount >= o.studentCount;
+        return {
+          ...o,
+          markedCount,
+          status: filled ? "completed" : o.status,
+        };
+      })
     );
   }
 
@@ -788,6 +829,7 @@ export function AttendanceBoard({
             updates,
             refresh: false,
             skipPreviousWeek: true,
+            markComplete: items.some((item) => item.markComplete),
           });
         } catch {
           writeQueue.current = items.concat(writeQueue.current);
@@ -808,6 +850,7 @@ export function AttendanceBoard({
     } finally {
       flushingWrites.current = false;
       if (writeQueue.current.length > 0) void flushWrites();
+      else setSavePending(false);
     }
   }, []);
 
@@ -816,7 +859,8 @@ export function AttendanceBoard({
       sid: string,
       occurrenceId: string,
       status: AttendanceStatus,
-      reason?: AbsenceReason | null
+      reason?: AbsenceReason | null,
+      opts?: { quiet?: boolean; markComplete?: boolean }
     ) => {
       const k = keyOf(sid, occurrenceId);
       const previous = draftRef.current[k] ?? null;
@@ -850,12 +894,16 @@ export function AttendanceBoard({
         reason: status === "absent" ? reason ?? null : null,
         previous,
         previousReason,
+        markComplete: opts?.markComplete,
       });
+      setSavePending(true);
       if (writeTimer.current) window.clearTimeout(writeTimer.current);
       writeTimer.current = window.setTimeout(() => {
         writeTimer.current = null;
         void flushWrites();
       }, 40);
+
+      if (opts?.quiet) return;
 
       showUndo({
         studentId: sid,
@@ -899,8 +947,8 @@ export function AttendanceBoard({
   }
 
   /** Mark one student on every meeting shown for the selected calendar day (appeal / full day). */
-  async function markStudentWholeDay(status: AttendanceStatus) {
-    if (!canWrite || !studentId || dayOccurrences.length === 0 || bulkSaving) return;
+  function markStudentWholeDay(status: AttendanceStatus) {
+    if (!canWrite || !studentId || dayOccurrences.length === 0) return;
     const occIds = [
       ...new Set(
         dayOccurrences
@@ -923,124 +971,41 @@ export function AttendanceBoard({
       return;
     }
 
-    setBulkSaving(true);
-    setMessage(null);
-    const nextDraft = { ...draft };
-    const nextPhase: Record<DraftKey, AttendancePickerPhase> = {};
     for (const occId of occIds) {
-      const k = keyOf(studentId, occId);
-      nextDraft[k] = status;
-      nextPhase[k] = "saving";
+      pickStatus(studentId, occId, status, null, { quiet: true, markComplete: true });
     }
-    setDraft(nextDraft);
-    setCellPhase((prev) => ({ ...prev, ...nextPhase }));
-
-    const result = await bulkAttendanceAction({
-      updates: occIds.map((occurrenceId) => ({
-        studentId,
-        occurrenceId,
-        status,
-        reason: null,
-      })),
-      refresh: true,
-      skipPreviousWeek: true,
-    });
-    if (result && "error" in result && result.error) {
-      setMessage(result.error);
-      router.refresh();
-    } else {
-      const saved: Record<DraftKey, AttendancePickerPhase> = {};
-      for (const occId of occIds) {
-        saved[keyOf(studentId, occId)] = "saved";
-      }
-      setCellPhase((prev) => ({ ...prev, ...saved }));
-      setMessage(`נשמר — ${statusLabel} ב־${occIds.length} שיעורים ביום זה`);
-      router.refresh();
-    }
-    setBulkSaving(false);
+    setMessage(`${statusLabel} ב־${occIds.length} שיעורים — השמירה ממשיכה`);
   }
 
-  async function markAll(status: AttendanceStatus) {
-    if (!activeOccurrenceId) return;
-    setBulkSaving(true);
+  function markTargets(): string[] {
+    if (!activeOccurrenceId) return [];
+    if (multiHour) return dayHourColumns.map((o) => o.id);
+    return attendanceTargetIds(activeLesson, activeOccurrenceId);
+  }
+
+  function markAll(status: AttendanceStatus) {
+    const ids = markTargets();
+    if (!canWrite || ids.length === 0) return;
     setMessage(null);
-
-    const ids = attendanceTargetIds(activeLesson, activeOccurrenceId);
-    const next = { ...draft };
-    const saving: Record<DraftKey, AttendancePickerPhase> = {};
-    for (const s of lessonStudents) {
-      const k = keyOf(s.id, activeOccurrenceId);
-      next[k] = status;
-      saving[k] = "saving";
-    }
-    setDraft(next);
-    setCellPhase(saving);
-    setDayOccurrences((prev) =>
-      prev.map((o) =>
-        ids.includes(o.id) ||
-        o.id === activeOccurrenceId ||
-        Boolean(o.linkedOccurrenceIds?.includes(activeOccurrenceId))
-          ? { ...o, markedCount: o.studentCount }
-          : o
-      )
-    );
-
-    const result = await markOccurrenceRosterAction({ occurrenceIds: ids, status });
-    if (result && "error" in result && result.error) {
-      setMessage(result.error);
-      router.refresh();
-    } else {
-      const saved: Record<DraftKey, AttendancePickerPhase> = {};
-      for (const s of lessonStudents) {
-        saved[keyOf(s.id, activeOccurrenceId)] = "saved";
+    for (const s of visibleLessonStudents) {
+      for (const id of ids) {
+        pickStatus(s.id, id, status, null, { quiet: true, markComplete: true });
       }
-      setCellPhase(saved);
-      const written = result && "written" in result ? result.written : lessonStudents.length;
-      setMessage(`נשמר — ${written} סימונים`);
     }
-    setBulkSaving(false);
   }
 
-  async function markRestAbsent() {
-    if (!activeOccurrenceId) return;
-    setBulkSaving(true);
-    const ids = attendanceTargetIds(activeLesson, activeOccurrenceId);
-    const unmarked = lessonStudents.filter(
-      (s) => draft[keyOf(s.id, activeOccurrenceId)] == null
-    );
-    const next = { ...draft };
-    for (const s of unmarked) next[keyOf(s.id, activeOccurrenceId)] = "absent";
-    setDraft(next);
-    setCellPhase((prev) => {
-      const saving = { ...prev };
-      for (const s of unmarked) saving[keyOf(s.id, activeOccurrenceId)] = "saving";
-      return saving;
-    });
-    setDayOccurrences((prev) =>
-      prev.map((o) =>
-        o.id === activeOccurrenceId ? { ...o, markedCount: o.studentCount } : o
-      )
-    );
-    const result = await markOccurrenceRosterAction({
-      occurrenceIds: ids,
-      status: "absent",
-      onlyUnmarked: true,
-    });
-    if (result && "error" in result && result.error) {
-      setMessage(result.error);
-      router.refresh();
-    } else {
-      setCellPhase((prev) => {
-        const saved = { ...prev };
-        for (const s of unmarked) saved[keyOf(s.id, activeOccurrenceId)] = "saved";
-        return saved;
-      });
-      const written = result && "written" in result ? result.written : unmarked.length;
-      setMessage(
-        written === 0 ? "כל התלמידות כבר סומנו" : `סומנו ${written} נעדרות (מי שלא סומנה)`
-      );
+  function markRestAbsent() {
+    const ids = markTargets();
+    if (!canWrite || ids.length === 0) return;
+    let queued = 0;
+    for (const s of visibleLessonStudents) {
+      for (const id of ids) {
+        if (draftRef.current[keyOf(s.id, id)] != null) continue;
+        pickStatus(s.id, id, "absent", null, { quiet: true, markComplete: true });
+        queued += 1;
+      }
     }
-    setBulkSaving(false);
+    setMessage(queued === 0 ? "כל התלמידות כבר סומנו" : `סומנו ${queued} חיסורים — השמירה ממשיכה`);
   }
 
   function applyCopiedRecords(
@@ -1375,31 +1340,64 @@ export function AttendanceBoard({
     });
   }
 
+  function openHourChoice(student: AttendanceStudent, status: "late" | "absent") {
+    if (!multiHour || !activeOccurrenceId) {
+      if (activeOccurrenceId) pickStatus(student.id, activeOccurrenceId, status);
+      return;
+    }
+    setHourChoice({
+      studentId: student.id,
+      studentName: student.full_name,
+      status,
+      selectedIds: dayHourColumns.map((o) => o.id),
+    });
+  }
+
+  function saveHourChoice(ids: string[]) {
+    if (!hourChoice) return;
+    if (ids.length === 0) {
+      setMessage("בחרי לפחות שעה אחת");
+      return;
+    }
+    for (const id of ids) {
+      pickStatus(hourChoice.studentId, id, hourChoice.status, null, { quiet: true });
+    }
+    setHourChoice(null);
+  }
+
   function onRowKeyDown(e: React.KeyboardEvent, idx: number) {
     if (!activeOccurrenceId) return;
-    const student = lessonStudents[idx];
+    const student = visibleLessonStudents[idx];
     if (!student) return;
     const key = e.key.toLowerCase();
 
     if (key === "n" || key === "נ") {
       e.preventDefault();
-      void pickStatus(student.id, activeOccurrenceId, "present");
+      if (multiHour) {
+        for (const col of dayHourColumns) {
+          pickStatus(student.id, col.id, "present", null, { quiet: true });
+        }
+      } else {
+        pickStatus(student.id, activeOccurrenceId, "present");
+      }
     } else if (key === "a" || key === "ע") {
       e.preventDefault();
-      void pickStatus(student.id, activeOccurrenceId, "late");
+      openHourChoice(student, "late");
     } else if (key === "x" || key === "ן") {
       e.preventDefault();
-      void pickStatus(student.id, activeOccurrenceId, "absent");
+      openHourChoice(student, "absent");
     } else if (key === "arrowdown" || (key === "tab" && !e.shiftKey)) {
       e.preventDefault();
-      moveFocus(Math.min(lessonStudents.length - 1, idx + 1));
+      moveFocus(Math.min(visibleLessonStudents.length - 1, idx + 1));
     } else if (key === "arrowup" || (key === "tab" && e.shiftKey)) {
       e.preventDefault();
       moveFocus(Math.max(0, idx - 1));
     } else if (key === "enter") {
       e.preventDefault();
-      const first = lessonStudents.findIndex(
-        (s) => draft[keyOf(s.id, activeOccurrenceId)] == null
+      const first = visibleLessonStudents.findIndex((s) =>
+        multiHour
+          ? dayHourColumns.some((o) => draft[keyOf(s.id, o.id)] == null)
+          : draft[keyOf(s.id, activeOccurrenceId)] == null
       );
       if (first >= 0) moveFocus(first);
     }
@@ -1438,12 +1436,21 @@ export function AttendanceBoard({
   }, [lessonStudents, hiddenStudentIds.length]);
 
   const canMark = canWrite && Boolean(activeOccurrenceId) && visibleLessonStudents.length > 0;
-  const markedInLesson = activeOccurrenceId
+  const markedInLesson = multiHour
+    ? visibleLessonStudents.filter((s) =>
+        dayHourColumns.every((o) => draft[keyOf(s.id, o.id)] != null)
+      ).length
+    : activeOccurrenceId
       ? Object.keys(draft).filter(
           (k) => k.endsWith(`::${activeOccurrenceId}`) && draft[k] !== null
         ).length
       : 0;
-  const unmarkedCount = Math.max(0, visibleLessonStudents.length - markedInLesson);
+  const unmarkedCount = multiHour
+    ? visibleLessonStudents.reduce(
+        (n, s) => n + dayHourColumns.filter((o) => draft[keyOf(s.id, o.id)] == null).length,
+        0
+      )
+    : Math.max(0, visibleLessonStudents.length - markedInLesson);
 
   const selectedLessonMeta = lessonId
     ? lessons.find((l) => l.id === lessonId)
@@ -2070,16 +2077,14 @@ export function AttendanceBoard({
                   </span>
                   <button
                     type="button"
-                    disabled={bulkSaving}
-                    onClick={() => void markStudentWholeDay("present")}
-                    className="rounded-md border border-attendance-present/40 bg-attendance-present/15 px-2.5 py-1 font-label-md text-label-md text-attendance-present transition-colors hover:bg-attendance-present/25 disabled:opacity-50"
+                    onClick={() => markStudentWholeDay("present")}
+                    className="rounded-md border border-attendance-present/40 bg-attendance-present/15 px-2.5 py-1 font-label-md text-label-md text-attendance-present transition-colors hover:bg-attendance-present/25"
                   >
-                    {bulkSaving ? "שומר…" : "נוכחת בכל השיעורים"}
+                    נוכחת בכל השיעורים
                   </button>
                   <button
                     type="button"
-                    disabled={bulkSaving}
-                    onClick={() => void markStudentWholeDay("absent")}
+                    onClick={() => markStudentWholeDay("absent")}
                     className="rounded-md border border-attendance-absent/40 bg-error-container/20 px-2.5 py-1 font-label-md text-label-md text-on-error-container transition-colors hover:bg-error-container/35 disabled:opacity-50"
                   >
                     נעדרה בכל השיעורים
@@ -2230,14 +2235,18 @@ export function AttendanceBoard({
                   <div>
                     <span className="text-on-surface-variant">תאריך: </span>
                     {formatHebrewDate(selectedDate)}
-                    {activeLesson.lessonNumber
-                      ? ` · ${formatLessonHours(
-                          activeLesson.lessonNumber,
-                          (activeLesson.linkedLessonIds?.length ?? 0) > 1
-                            ? (activeLesson.periodCount ?? 1)
-                            : 1
-                        )}`
-                      : ""}
+                    {multiHour
+                      ? ` · ${dayHourColumns
+                          .map((o) => formatLessonHours(o.lessonNumber || 1, 1))
+                          .join(" · ")}`
+                      : activeLesson.lessonNumber
+                        ? ` · ${formatLessonHours(
+                            activeLesson.lessonNumber,
+                            (activeLesson.linkedLessonIds?.length ?? 0) > 1
+                              ? (activeLesson.periodCount ?? 1)
+                              : 1
+                          )}`
+                        : ""}
                   </div>
                 </dl>
                 <div className="mt-1 max-w-[14rem]">
@@ -2368,15 +2377,23 @@ export function AttendanceBoard({
             <div className="flex flex-wrap items-center gap-1.5">
               <button
                 type="button"
-                disabled={!canMark || bulkSaving}
+                disabled={!canMark}
                 onClick={() => markAll("present")}
                 className="rounded-md border border-outline px-2.5 py-1 font-label-md text-label-md text-primary transition-colors hover:bg-surface-container disabled:opacity-50"
               >
-                {bulkSaving ? "שומר…" : "הכל נוכח"}
+                הכל נוכח
               </button>
               <button
                 type="button"
-                disabled={!canMark || bulkSaving || unmarkedCount === 0}
+                disabled={!canMark}
+                onClick={() => markAll("absent")}
+                className="rounded-md border border-outline px-2.5 py-1 font-label-md text-label-md text-primary transition-colors hover:bg-surface-container disabled:opacity-50"
+              >
+                הכל נעדר
+              </button>
+              <button
+                type="button"
+                disabled={!canMark || unmarkedCount === 0}
                 onClick={markRestAbsent}
                 className="rounded-md border border-outline px-2.5 py-1 font-label-md text-label-md text-primary transition-colors hover:bg-surface-container disabled:opacity-50"
               >
@@ -2391,6 +2408,7 @@ export function AttendanceBoard({
                 {copying ? "מעתיק…" : "העתק קודם"}
               </button>
               <span className="ms-auto font-caption text-caption text-on-surface-variant">
+                {savePending ? "שומרת… " : ""}
                 {markedInLesson}/{visibleLessonStudents.length}
                 </span>
               </div>
@@ -2448,14 +2466,43 @@ export function AttendanceBoard({
               </div>
             )}
 
+            {multiHour && visibleLessonStudents.length > 0 ? (
+              <p className="mb-2 font-caption text-caption text-on-surface-variant">
+                כל השעות של השיעור ביום הזה במסך אחד. לחיצה על שעה מסמנת נוכחת רק בה. איחור וחיסור נפתחים פעם אחת, ובוחרים לאיזה שעות.
+              </p>
+            ) : null}
             <div className="space-y-1">
               {visibleLessonStudents.map((student, idx) => {
                 const k = keyOf(student.id, activeOccurrenceId!);
                 const focused = focusedIdx === idx;
                 const status = draft[k];
                 const phase = cellPhase[k] ?? "idle";
-                const pending = phase === "saving";
-                const confirmed = Boolean(status) && !pending && phase !== "error";
+                const hourMarks = multiHour
+                  ? dayHourColumns.map((o) => ({
+                      id: o.id,
+                      label: formatLessonHours(o.lessonNumber || 1, 1),
+                      status: draft[keyOf(student.id, o.id)] ?? null,
+                    }))
+                  : [];
+                const summary: AttendanceStatus | null = multiHour
+                  ? hourMarks.some((h) => h.status === "absent")
+                    ? "absent"
+                    : hourMarks.some((h) => h.status === "late")
+                      ? "late"
+                      : hourMarks.length > 0 && hourMarks.every((h) => h.status === "present")
+                        ? "present"
+                        : null
+                  : (status ?? null);
+                const pending = multiHour
+                  ? hourMarks.some(
+                      (h) => (cellPhase[keyOf(student.id, h.id)] ?? "idle") === "saving"
+                    )
+                  : phase === "saving";
+                const confirmed = multiHour
+                  ? hourMarks.every((h) => h.status) && !pending
+                  : Boolean(status) && !pending && phase !== "error";
+                const tightHours = dayHourColumns.length >= 6;
+                const midHours = dayHourColumns.length >= 4;
 
                 return (
                   <div
@@ -2468,19 +2515,19 @@ export function AttendanceBoard({
                     onFocus={() => setFocusedIdx(idx)}
                     className={cn(
                       "flex flex-wrap items-center gap-2 rounded-md border px-2 py-1 outline-none transition-colors",
-                      status === "present" &&
+                      summary === "present" &&
                         "border-outline-variant/50 border-s-4 border-s-attendance-present",
-                      status === "present" &&
+                      summary === "present" &&
                         (confirmed ? "bg-attendance-present/25" : "bg-attendance-present/15"),
-                      status === "late" &&
+                      summary === "late" &&
                         "border-outline-variant/50 border-s-4 border-s-attendance-late",
-                      status === "late" &&
+                      summary === "late" &&
                         (confirmed ? "bg-attendance-late/30" : "bg-attendance-late/15"),
-                      status === "absent" &&
+                      summary === "absent" &&
                         "border-outline-variant/50 border-s-4 border-s-attendance-absent",
-                      status === "absent" &&
+                      summary === "absent" &&
                         (confirmed ? "bg-error-container/35" : "bg-error-container/15"),
-                      !status &&
+                      !summary &&
                         "border-outline-variant/40 bg-surface-container-lowest opacity-90 hover:border-secondary/40",
                       focused && "ring-2 ring-secondary/40"
                     )}
@@ -2552,22 +2599,96 @@ export function AttendanceBoard({
                           הסר שיוך
                         </button>
                       ) : null}
-                      <AttendanceStatusPicker
-                        value={draft[k] ?? null}
-                        phase={cellPhase[k] ?? "idle"}
-                        onPick={(s) => pickStatus(student.id, activeOccurrenceId!, s, reasons[k])}
-                      />
-                      {draft[k] === "absent" && (
+                      {multiHour ? (
+                        <>
+                          <div className="flex min-w-0 flex-[2] gap-1">
+                            {hourMarks.map((h) => (
+                              <button
+                                key={h.id}
+                                type="button"
+                                title={`נוכחת · ${h.label}`}
+                                onClick={() =>
+                                  pickStatus(student.id, h.id, "present", null, { quiet: true })
+                                }
+                                className={cn(
+                                  "min-w-0 flex-1 rounded border text-center",
+                                  tightHours
+                                    ? "px-0.5 py-0.5 text-[10px] leading-tight"
+                                    : midHours
+                                      ? "px-1 py-0.5 text-[11px] leading-tight"
+                                      : "px-1.5 py-1 font-caption text-caption",
+                                  h.status === "present" &&
+                                    "border-attendance-present bg-attendance-present/20 text-attendance-present",
+                                  h.status === "late" &&
+                                    "border-attendance-late bg-attendance-late/30 text-primary",
+                                  h.status === "absent" &&
+                                    "border-attendance-absent bg-error-container/40 text-on-error-container",
+                                  !h.status &&
+                                    "border-outline-variant bg-surface-container-lowest text-on-surface-variant"
+                                )}
+                              >
+                                <span className="block truncate">{h.label}</span>
+                                <span className="block truncate">
+                                  {h.status === "present"
+                                    ? "נוכח"
+                                    : h.status === "late"
+                                      ? "איחור"
+                                      : h.status === "absent"
+                                        ? "חיסור"
+                                        : "—"}
+                                </span>
+                              </button>
+                            ))}
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => openHourChoice(student, "late")}
+                            className={cn(
+                              "shrink-0 rounded border border-attendance-late bg-attendance-late/15 font-label-md text-primary",
+                              tightHours ? "px-1 py-0.5 text-[11px]" : "px-2 py-1 text-caption"
+                            )}
+                          >
+                            איחור
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => openHourChoice(student, "absent")}
+                            className={cn(
+                              "shrink-0 rounded border border-attendance-absent bg-error-container/25 font-label-md text-on-error-container",
+                              tightHours ? "px-1 py-0.5 text-[11px]" : "px-2 py-1 text-caption"
+                            )}
+                          >
+                            חיסור
+                          </button>
+                        </>
+                      ) : (
+                        <AttendanceStatusPicker
+                          value={draft[k] ?? null}
+                          phase={cellPhase[k] ?? "idle"}
+                          onPick={(s) => pickStatus(student.id, activeOccurrenceId!, s, reasons[k])}
+                        />
+                      )}
+                      {(multiHour ? hourMarks.some((h) => h.status === "absent") : draft[k] === "absent") && (
                         <select
                           className="min-w-[10rem] rounded-md border border-outline-variant/60 bg-surface-container-lowest px-2 py-1 font-body-sm text-body-sm text-on-surface focus:border-secondary focus:outline-none focus:ring-1 focus:ring-secondary/30"
-                          value={reasons[k] ?? ""}
-                          onChange={(e) =>
-                            setReason(
-                              student.id,
-                              activeOccurrenceId!,
-                              e.target.value as AbsenceReason | ""
-                            )
+                          value={
+                            (multiHour
+                              ? reasons[
+                                  keyOf(
+                                    student.id,
+                                    hourMarks.find((h) => h.status === "absent")?.id ??
+                                      activeOccurrenceId!
+                                  )
+                                ]
+                              : reasons[k]) ?? ""
                           }
+                          onChange={(e) => {
+                            const reason = e.target.value as AbsenceReason | "";
+                            const ids = multiHour
+                              ? hourMarks.filter((h) => h.status === "absent").map((h) => h.id)
+                              : [activeOccurrenceId!];
+                            for (const id of ids) void setReason(student.id, id, reason);
+                          }}
                         >
                           <option value="">הערה (אופציונלי)</option>
                           {ABSENCE_REASONS.map((r) => (
@@ -2646,6 +2767,71 @@ export function AttendanceBoard({
           </button>
         </div>
       )}
+
+      <Modal
+        open={Boolean(hourChoice)}
+        title={hourChoice?.status === "late" ? "איחור" : "חיסור"}
+        description={
+          hourChoice
+            ? `${hourChoice.studentName} · ${formatHebrewDate(selectedDate)} · האם זה לכל המופעים?`
+            : undefined
+        }
+        onClose={() => setHourChoice(null)}
+      >
+        {hourChoice ? (
+          <div className="space-y-3">
+            <p className="font-body-sm text-body-sm text-on-surface">
+              {hourChoice.status === "late"
+                ? "אם האיחור לא היה בכל השעות — הסירי וי מהשעות שלא."
+                : "אם החיסור לא היה בכל השעות — הסירי וי מהשעות שלא."}
+            </p>
+            <ul className="space-y-1">
+              {dayHourColumns.map((col) => {
+                const checked = hourChoice.selectedIds.includes(col.id);
+                const label = formatLessonHours(col.lessonNumber || 1, 1);
+                return (
+                  <li key={col.id}>
+                    <label className="flex items-center gap-2 rounded-md border border-outline-variant/50 px-3 py-2 font-body-md text-body-md">
+                      <input
+                        type="checkbox"
+                        checked={checked}
+                        onChange={() =>
+                          setHourChoice((prev) => {
+                            if (!prev) return prev;
+                            const selectedIds = checked
+                              ? prev.selectedIds.filter((id) => id !== col.id)
+                              : [...prev.selectedIds, col.id];
+                            return { ...prev, selectedIds };
+                          })
+                        }
+                      />
+                      <span>{label}</span>
+                    </label>
+                  </li>
+                );
+              })}
+            </ul>
+            <div className="flex flex-wrap justify-end gap-2">
+              <Button type="button" variant="secondary" onClick={() => setHourChoice(null)}>
+                ביטול
+              </Button>
+              <Button
+                type="button"
+                variant="secondary"
+                onClick={() => saveHourChoice(hourChoice.selectedIds)}
+              >
+                שמרי רק את המסומנות
+              </Button>
+              <Button
+                type="button"
+                onClick={() => saveHourChoice(dayHourColumns.map((o) => o.id))}
+              >
+                כן, לכל המופעים
+              </Button>
+            </div>
+          </div>
+        ) : null}
+      </Modal>
 
       <Modal
         open={noteModalOpen && Boolean(noteOccurrenceId)}

@@ -245,9 +245,9 @@ export function Combobox({
                 />
               </li>
             )}
-            {busy || searching ? (
+            {searching ? (
               <li className={cn("px-3 py-2 text-on-surface-variant", statusCaption)}>
-                {busy ? "הנתונים בדרך — רגע קטן." : "בודקת התאמות למה שהקלדת…"}
+                בודקת התאמות למה שהקלדת…
               </li>
             ) : matches.shown.length === 0 ? (
               <li className={cn("px-3 py-2 text-on-surface-variant", statusCaption)}>
@@ -255,7 +255,9 @@ export function Combobox({
                   ? "אין התאמה — המשיכי לכתוב"
                   : options.length
                     ? emptyLabel || "הקלידי לחיפוש"
-                    : "אין אפשרויות לפי הסינון"}
+                    : busy
+                      ? "הנתונים בדרך — הרשימה תתעדכן, ואפשר כבר לבחור"
+                      : "אין אפשרויות לפי הסינון"}
               </li>
             ) : (
               matches.shown.map((opt, i) => (
@@ -292,12 +294,12 @@ export function Combobox({
                 </li>
               ))
             )}
-            {!searching && !busy && query.trim() && matches.total > 0 && (
+            {!searching && query.trim() && matches.total > 0 && (
               <li className={cn("px-3 py-1.5 text-on-surface-variant", statusCaption)}>
                 {matches.total} התאמות ל«{query.trim()}»
               </li>
             )}
-            {!searching && !busy && matches.extra > 0 && (
+            {!searching && matches.extra > 0 && (
               <li
                 className={cn(
                   "border-t border-outline-variant/40 px-3 py-1.5 text-on-surface-variant",
