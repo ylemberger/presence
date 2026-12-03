@@ -2052,15 +2052,26 @@ export function AttendanceBoard({
                           החזר שיעור
                         </Button>
                       ) : canWrite && !studentLessonSheet ? (
-                        <Button
-                          type="button"
-                          size="sm"
-                          variant="danger"
-                          disabled={Boolean(cancellingId)}
-                          onClick={() => void cancelThisMeeting(o.id, o.date, hourLabel)}
-                        >
-                          {cancellingId === o.id ? "…" : "בטל שיעור זה"}
-                        </Button>
+                        <div className="flex flex-wrap items-center gap-1">
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="outline"
+                            disabled={Boolean(cancellingId)}
+                            onClick={() => void cancelThisMeeting(o.id, o.date, hourLabel)}
+                          >
+                            {cancellingId === o.id ? "…" : "בטל שיעור זה"}
+                          </Button>
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="danger"
+                            disabled={Boolean(cancellingId)}
+                            onClick={() => void cancelShownDay(o.date)}
+                          >
+                            {cancellingId === o.date ? "…" : "בטל את כל היום"}
+                          </Button>
+                        </div>
                       ) : null}
                     </div>
                   );
@@ -2406,7 +2417,7 @@ export function AttendanceBoard({
                     <Button
                       type="button"
                       size="sm"
-                      variant="danger"
+                      variant="outline"
                       disabled={Boolean(cancellingId)}
                       onClick={() =>
                         void cancelThisMeeting(
@@ -2424,7 +2435,7 @@ export function AttendanceBoard({
                     <Button
                       type="button"
                       size="sm"
-                      variant="outline"
+                      variant="danger"
                       disabled={Boolean(cancellingId)}
                       onClick={() => void cancelShownDay(selectedDate)}
                     >
