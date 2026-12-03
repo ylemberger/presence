@@ -3240,15 +3240,19 @@ export async function cancelOccurrenceAction(occurrenceId: string) {
   const supabase = actionAuth.supabase;
   const id = String(occurrenceId ?? "").trim();
   if (!id) return { error: "חסר מופע" };
-  const { error } = await supabase
+  const { data, error } = await supabase
     .from("lesson_occurrences")
     .update({ status: "cancelled", gap_handling: null })
-    .eq("id", id);
-  if (error) return { error: error.message };
+    .eq("id", id)
+    .neq("status", "cancelled")
+    .select("id");
+  if (error) return { error: hebrewDbError(error, "ביטול המפגש נכשל. לא בוטל.") };
+  if (!data?.length) return { error: "המפגש כבר בוטל או לא נמצא." };
   revalidatePath("/lessons");
   revalidatePath("/attendance");
   revalidatePath("/reports");
   revalidatePath("/timetable");
+  revalidatePath("/");
   return { success: true };
 }
 

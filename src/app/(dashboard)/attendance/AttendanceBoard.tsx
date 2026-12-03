@@ -9,6 +9,7 @@ import { HebrewMonthCalendar } from "@/components/ui/HebrewMonthCalendar";
 import {
   bulkAttendanceAction,
   cancelLessonMeetingsOnDateAction,
+  cancelOccurrenceAction,
   copyPreviousAttendanceAction,
   restoreCancelledOccurrenceAction,
   resetLessonAttendanceAction,
@@ -1061,6 +1062,32 @@ export function AttendanceBoard({
     await copyOccurrenceFromPrevious(activeOccurrenceId);
   }
 
+  async function cancelThisMeeting(occurrenceId: string, date: string, hourLabel?: string) {
+    if (!canWrite || cancellingId) return;
+    const label = hourLabel ? ` (${hourLabel})` : "";
+    const ok = window.confirm(
+      `לבטל רק את המפגש הזה${label} ב־${formatHebrewDate(date)}?\n\nשאר השיעורים ביום נשארים. התבנית נשארת לשאר הימים. סימוני הנוכחות נשארים, והמפגש לא ייספר. התלמידות לא נמחקות.`
+    );
+    if (!ok) return;
+    setCancellingId(occurrenceId);
+    setMessage(null);
+    const result = await cancelOccurrenceAction(occurrenceId);
+    if (result && "error" in result && result.error) {
+      setMessage(result.error);
+      setCancellingId(null);
+      return;
+    }
+    setDayOccurrences((prev) =>
+      prev.map((o) => (o.id === occurrenceId ? { ...o, status: "cancelled" } : o))
+    );
+    setMessage("המפגש בוטל. הוא לא נספר בנוכחות. שאר היום נשאר.");
+    setCancellingId(null);
+    if (activeOccurrenceId === occurrenceId) {
+      navigate(buildParams({ occurrenceId: undefined }));
+    }
+    router.refresh();
+  }
+
   async function cancelShownDay(date: string) {
     if (!canWrite || cancellingId) return;
     const onDay =
@@ -2029,10 +2056,10 @@ export function AttendanceBoard({
                           type="button"
                           size="sm"
                           variant="danger"
-                          disabled={cancellingId === o.date}
-                          onClick={() => void cancelShownDay(o.date)}
+                          disabled={Boolean(cancellingId)}
+                          onClick={() => void cancelThisMeeting(o.id, o.date, hourLabel)}
                         >
-                          {cancellingId === o.date ? "…" : "בטל את כל היום"}
+                          {cancellingId === o.id ? "…" : "בטל שיעור זה"}
                         </Button>
                       ) : null}
                     </div>
@@ -2375,16 +2402,36 @@ export function AttendanceBoard({
                   </Button>
                 )}
                 {canWrite && activeOccurrenceId && activeLesson.status !== "cancelled" && (
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant="danger"
-                    disabled={cancellingId === selectedDate}
-                    onClick={() => void cancelShownDay(selectedDate)}
-                  >
-                    <Icon name="event_busy" className="text-[16px]" />
-                    {cancellingId === selectedDate ? "מעדכנת…" : "בטל את כל היום"}
-                  </Button>
+                  <>
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="danger"
+                      disabled={Boolean(cancellingId)}
+                      onClick={() =>
+                        void cancelThisMeeting(
+                          activeOccurrenceId,
+                          selectedDate,
+                          activeLesson.lessonNumber
+                            ? formatLessonHours(activeLesson.lessonNumber, 1)
+                            : undefined
+                        )
+                      }
+                    >
+                      <Icon name="event_busy" className="text-[16px]" />
+                      {cancellingId === activeOccurrenceId ? "מעדכנת…" : "בטל שיעור זה"}
+                    </Button>
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      disabled={Boolean(cancellingId)}
+                      onClick={() => void cancelShownDay(selectedDate)}
+                    >
+                      <Icon name="event_busy" className="text-[16px]" />
+                      {cancellingId === selectedDate ? "מעדכנת…" : "בטל את כל היום"}
+                    </Button>
+                  </>
                 )}
               </div>
             </div>
