@@ -28,7 +28,7 @@ export function ReportPrintHeader({
           <img
             src={SEMINAR_LOGO_DATA_URI}
             alt="סמינר"
-            className="h-[5.5rem] w-auto max-w-[6rem] object-contain"
+            className="h-[8rem] w-auto max-w-[5.5rem] object-contain"
           />
           <div>
             <p className="text-caption font-semibold tracking-[0.08em] text-secondary">

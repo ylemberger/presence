@@ -187,9 +187,9 @@ body {
 
   .seminar-print-header img {
     display: block;
-    height: 5.5rem;
+    height: 8rem;
     width: auto;
-    max-width: 6rem;
+    max-width: 5.5rem;
     object-fit: contain;
   }
 
