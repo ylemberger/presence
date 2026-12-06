@@ -2660,7 +2660,11 @@ function scheduleKey(slots: WeeklySlot[], repeatEveryWeeks: number): string {
   return `${repeatEveryWeeks === 2 ? 2 : 1}|${body}`;
 }
 
-/** Existing meetings stay. New days or extra hours may be added. Frequency stays. */
+/**
+ * With attendance saved, a slot may move to another weekday or gain hours.
+ * Its start hour stays, its span is not shortened, and it is not removed.
+ * Extra weekdays may be added. Frequency stays.
+ */
 function scheduleAddsOnly(
   stored: WeeklySlot[],
   next: WeeklySlot[],
@@ -2673,7 +2677,6 @@ function scheduleAddsOnly(
     const idx = next.findIndex(
       (slot, index) =>
         !used.has(index) &&
-        slot.dayOfWeek === old.dayOfWeek &&
         slot.lessonNumber === old.lessonNumber &&
         slot.periodCount >= old.periodCount
     );
@@ -3045,7 +3048,7 @@ export async function updateLessonAction(formData: FormData) {
   if (hasMarks && scheduleChanged && !scheduleAdded) {
     return {
       error:
-        "אי אפשר לשנות יום, שעת התחלה, לקצר שעות או לשנות תדירות כל עוד יש נוכחות. אפשר להוסיף יום או שעות לאותו שיעור, וגם להאריך את טווח הפעילות, כל עוד כל מפגש שסומן נשאר.",
+        "אי אפשר לשנות שעת התחלה, לקצר שעות, להסיר מפגש או לשנות תדירות כל עוד יש נוכחות. אפשר לשנות יום, להוסיף יום או שעות, וגם להאריך את טווח הפעילות. הסימונים שכבר נשמרו נשארים.",
     };
   }
   if (outsideMarks.length > 0) {
@@ -4203,15 +4206,22 @@ async function writeAttendanceRecords(
     reason: string | null;
   }>
 ): Promise<{ error: string } | { written: number }> {
+  if (records.length === 0) return { error: "אין סימונים לשמירה" };
+
   const seen = new Set<string>();
   const unique: typeof records = [];
   for (const row of records) {
     if (!row.student_id || !row.lesson_occurrence_id) continue;
+    if (row.status !== "present" && row.status !== "absent" && row.status !== "late") continue;
     const key = `${row.student_id}::${row.lesson_occurrence_id}`;
     if (seen.has(key)) continue;
     seen.add(key);
     unique.push(row);
   }
+  if (unique.length === 0) {
+    return { error: "הסימון לא נשמר: חסר מפגש או תלמידה. רענני את הדף ונסי שוב." };
+  }
+
   let written = 0;
   for (let i = 0; i < unique.length; i += ATTENDANCE_WRITE_CHUNK) {
     const chunk = unique.slice(i, i + ATTENDANCE_WRITE_CHUNK);
@@ -4220,19 +4230,34 @@ async function writeAttendanceRecords(
       .upsert(chunk, { onConflict: "student_id,lesson_occurrence_id" })
       .select("student_id, lesson_occurrence_id");
     if (error) {
-      const detail = `${error.message ?? ""} ${error.details ?? ""}`.toLowerCase();
+      const detail = `${error.message ?? ""} ${error.details ?? ""} ${error.hint ?? ""}`.toLowerCase();
       if (detail.includes("attendance_reason") || (error.code === "23514" && detail.includes("reason"))) {
         return {
           error:
-            "הערה חופשית עדיין לא נשמרת. הריצי supabase/patches/036_absence_reason_text.sql ואז רענני. לא נשמר.",
+            "לא נשמר במסד. הערה חופשית דורשת להריץ supabase/patches/036_absence_reason_text.sql ואז לרענן.",
         };
       }
-      return { error: "השמירה נכשלה" };
+      if (error.code === "42501" || detail.includes("permission") || detail.includes("row-level")) {
+        return { error: "לא נשמר במסד: אין הרשאת כתיבה. התחברי מחדש או בדקי שהחשבון הוא עורכת." };
+      }
+      if (error.code === "23503" || detail.includes("foreign key")) {
+        return { error: "לא נשמר במסד: המפגש או התלמידה לא נמצאו. רענני את הדף." };
+      }
+      if (error.code === "57014" || detail.includes("timeout") || detail.includes("canceling statement")) {
+        return { error: "לא נשמר במסד: המסד לא ענה בזמן. נסי שוב בעוד רגע." };
+      }
+      return { error: "לא נשמר במסד. נסי שוב. אם זה חוזר — רענני את הדף והתחברי מחדש." };
     }
     if ((saved?.length ?? 0) !== chunk.length) {
-      return { error: "לא כל הסימונים נשמרו. נסי שוב." };
+      return {
+        error:
+          "לא נשמר במסד במלואו (חלק מהשורות לא חזרו). רענני ובדקי אם הסימון באמת נשמר.",
+      };
     }
     written += saved.length;
+  }
+  if (written !== unique.length) {
+    return { error: "לא נשמר במסד במלואו. נסי שוב." };
   }
   return { written };
 }
@@ -4465,7 +4490,7 @@ export async function bulkAttendanceAction(
     ? { updates: input, refresh: true }
     : input;
   const updates = payload.updates ?? [];
-  if (updates.length === 0) return { error: "אין סימונים לשמירה" };
+  if (updates.length === 0) return { error: "לא נשמר במסד: אין סימונים לשמירה." };
 
   const actionAuth = await createActionClient();
   if ("error" in actionAuth) return { error: actionAuth.error };
@@ -4480,6 +4505,9 @@ export async function bulkAttendanceAction(
   }));
   const written = await writeAttendanceRecords(supabase, records);
   if ("error" in written) return written;
+  if (written.written <= 0) {
+    return { error: "לא נשמר במסד: לא נכתבה אף שורה." };
+  }
 
   if (!refresh) {
     if (payload.markComplete) {
@@ -4487,14 +4515,14 @@ export async function bulkAttendanceAction(
       await Promise.all(occurrenceIds.map((occId) => tryMarkOccurrenceComplete(supabase, occId)));
     }
     bustPendingAttendanceCache();
-    return { success: true };
+    return { success: true, written: written.written };
   }
 
   const occurrenceIds = [...new Set(updates.map((u) => u.occurrenceId))];
   await Promise.all(occurrenceIds.map((occId) => tryMarkOccurrenceComplete(supabase, occId)));
 
   revalidatePath("/attendance");
-  return { success: true };
+  return { success: true, written: written.written };
 }
 
 /** Mark every assigned student on these meetings. Roster comes from the database, not the screen list. */

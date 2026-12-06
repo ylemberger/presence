@@ -343,6 +343,8 @@ export function AttendanceBoard({
   const [resetting, setResetting] = useState(false);
   const [cancellingId, setCancellingId] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
+  /** Sticky until dismissed — used when a mark did not land in the database. */
+  const [saveFailure, setSaveFailure] = useState<string | null>(null);
   /** Optimistic hide after «הסר שיוך» until refresh drops her from props. */
   const [hiddenStudentIds, setHiddenStudentIds] = useState<string[]>([]);
   const [note, setNote] = useState(noteBody);
@@ -825,6 +827,34 @@ export function AttendanceBoard({
     undoTimer.current = window.setTimeout(() => setUndo(null), 3500);
   }
 
+  const reportSaveFailure = useCallback((items: Array<{
+    k: DraftKey;
+    gen: number;
+    sid: string;
+    ids: string[];
+    previous: AttendanceStatus | null;
+    previousReason: string | null;
+  }>, text: string) => {
+    const msg = text.startsWith("לא נשמר") ? text : `לא נשמר במסד. ${text}`;
+    setSaveFailure(msg);
+    setMessage(msg);
+    try {
+      window.alert(msg);
+    } catch {
+      // alert may be blocked; sticky banner still shows
+    }
+    for (const item of items) {
+      if (saveGen.current[item.k] !== item.gen) continue;
+      setCellPhase((prev) => ({ ...prev, [item.k]: "error" }));
+      setDraft((prev) => ({ ...prev, [item.k]: item.previous }));
+      setReasons((prev) => ({ ...prev, [item.k]: item.previousReason }));
+      // Undo optimistic count bump when first mark failed.
+      if (item.previous === null) {
+        for (const occurrenceId of item.ids) bumpMarkedCount(occurrenceId, -1);
+      }
+    }
+  }, []);
+
   const flushWrites = useCallback(async () => {
     if (flushingWrites.current) return;
     flushingWrites.current = true;
@@ -836,14 +866,22 @@ export function AttendanceBoard({
         for (const item of batch) latest.set(item.k, item);
         const items = [...latest.values()];
         const updates = items.flatMap((item) =>
-          item.ids.map((occurrenceId) => ({
-            studentId: item.sid,
-            occurrenceId,
-            status: item.status,
-            reason: item.status === "absent" ? item.reason : null,
-          }))
+          item.ids
+            .filter(Boolean)
+            .map((occurrenceId) => ({
+              studentId: item.sid,
+              occurrenceId,
+              status: item.status,
+              reason: item.status === "absent" ? item.reason : null,
+            }))
         );
-        let result: { error?: string; success?: boolean };
+
+        if (updates.length === 0) {
+          reportSaveFailure(items, "לא נמצא מפגש לשמירה. רענני את הדף ונסי שוב.");
+          continue;
+        }
+
+        let result: { error?: string; success?: boolean; written?: number };
         try {
           result = await bulkAttendanceAction({
             updates,
@@ -852,27 +890,32 @@ export function AttendanceBoard({
             markComplete: items.some((item) => item.markComplete),
           });
         } catch {
-          writeQueue.current = items.concat(writeQueue.current);
-          setMessage("השמירה נכשלה. נסי שוב.");
+          reportSaveFailure(items, "השמירה נכשלה (שגיאת רשת או שרת). נסי שוב.");
           break;
+        }
+
+        const failed = Boolean(result && "error" in result && result.error);
+        const ok = Boolean(result && result.success === true && !failed);
+        if (!ok) {
+          reportSaveFailure(
+            items,
+            (result && "error" in result && result.error) || "השמירה לא אושרה על ידי השרת."
+          );
+          continue;
         }
 
         for (const item of items) {
           if (saveGen.current[item.k] !== item.gen) continue;
-          if (result && "error" in result && result.error) {
-            setCellPhase((prev) => ({ ...prev, [item.k]: "error" }));
-            setMessage(result.error);
-            continue;
-          }
           setCellPhase((prev) => ({ ...prev, [item.k]: "saved" }));
         }
+        setSaveFailure(null);
       }
     } finally {
       flushingWrites.current = false;
       if (writeQueue.current.length > 0) void flushWrites();
       else setSavePending(false);
     }
-  }, []);
+  }, [reportSaveFailure]);
 
   const pickStatus = useCallback(
     (
@@ -896,14 +939,23 @@ export function AttendanceBoard({
       if (status !== "absent") {
         setReasons((prev) => ({ ...prev, [k]: null }));
       }
-      setCellPhase((prev) => ({ ...prev, [k]: "saving" }));
       setMessage(null);
-      if (previous === null) bumpMarkedCount(occurrenceId, 1);
+      setSaveFailure(null);
 
       const block =
         dayOccurrencesRef.current.find((o) => o.id === occurrenceId) ||
         dayOccurrencesRef.current.find((o) => o.linkedOccurrenceIds?.includes(occurrenceId));
       const ids = attendanceTargetIds(block, occurrenceId);
+      if (ids.length === 0) {
+        reportSaveFailure(
+          [{ k, gen, sid, ids: [], previous, previousReason }],
+          "לא נמצא מפגש לשמירה. רענני את הדף."
+        );
+        return;
+      }
+
+      setCellPhase((prev) => ({ ...prev, [k]: "saving" }));
+      if (previous === null) bumpMarkedCount(occurrenceId, 1);
       writeQueue.current = writeQueue.current.filter((item) => item.k !== k);
       writeQueue.current.push({
         k,
@@ -939,7 +991,7 @@ export function AttendanceBoard({
       }
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [lessonStudents, flushWrites]
+    [lessonStudents, flushWrites, reportSaveFailure]
   );
 
   useEffect(() => {
@@ -2541,13 +2593,30 @@ export function AttendanceBoard({
             </div>
 
             <div className="flex-1 space-y-1 overflow-y-auto px-2 py-2">
-            {message && (
+            {saveFailure && (
+              <div
+                role="alert"
+                className="mb-2 flex flex-wrap items-start justify-between gap-2 rounded-lg border border-error/40 bg-error-container/70 px-3 py-2 font-body-sm text-body-sm text-on-error-container"
+              >
+                <p className="min-w-0 flex-1 font-semibold">{saveFailure}</p>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="secondary"
+                  onClick={() => setSaveFailure(null)}
+                >
+                  סגרי
+                </Button>
+              </div>
+            )}
+            {message && !saveFailure && (
               <p
                 className={cn(
                   "mb-2 rounded-lg px-3 py-1.5 font-body-sm text-body-sm",
                   message.includes("שגיא") ||
                     message.includes("אין הרשאה") ||
                     message.includes("נכשל") ||
+                    message.includes("לא נשמר") ||
                     message.includes("השלים") ||
                     message.includes("חסרה") ||
                     message.includes("לא ניתן")
