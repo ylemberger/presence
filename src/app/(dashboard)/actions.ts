@@ -2837,7 +2837,7 @@ async function copyMarksOntoAddedHours(
   const written = await writeAttendanceRecords(supabase, records);
   if ("error" in written) return written;
   if (written.written !== records.length) {
-    return { error: "לא כל הסימונים הועתקו לשעות החדשות. נסי לשמור שוב." };
+    return { error: "לא כל הסימונים הועתקו לשעות החדשות." };
   }
 
   const touched = [...new Set(records.map((row) => row.lesson_occurrence_id))];
