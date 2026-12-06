@@ -359,6 +359,7 @@ export function AttendanceBoard({
   const [yearFillMismatch, setYearFillMismatch] = useState<string | null>(null);
   const [occurrencesOpen, setOccurrencesOpen] = useState(true);
   const [dayPanelOpen, setDayPanelOpen] = useState(true);
+  const [calendarOpen, setCalendarOpen] = useState(false);
   const [openFilters, setOpenFilters] = useState<ExtraFilter[]>(() => {
     const open: ExtraFilter[] = [];
     if (classId) open.push("class");
@@ -455,8 +456,8 @@ export function AttendanceBoard({
     studentId && (lessonId || (subject && selectedLessonOccurrences.length > 0))
   );
 
-  // Only auto-fill catalog/psychology when the roster is empty.
   // Named-only never auto-assigns — that re-inflated whole-grade leftovers (~149).
+  // A class lesson still syncs once, so automatic links outside the class can close.
   useEffect(() => {
     if (!canWrite || !activeLesson) return;
     const meta = lessons.find((l) => l.id === activeLesson.lessonId);
@@ -2310,31 +2311,59 @@ export function AttendanceBoard({
         </section>
 
         <div className="order-1 xl:sticky xl:top-14 xl:order-2 xl:col-span-5">
-          <div className="rounded-xl border border-outline-variant/30 bg-surface-container-lowest p-2 shadow-tactile-md">
-            <HebrewMonthCalendar
-              compact
-              initialMonthIso={monthFrom}
-              selectedDate={selectedDate}
-              countsByDate={countsByDate}
-              completeDates={completeDates}
-              partialDates={partialDates}
-              holidayDates={holidayDates}
-              cancelledDates={cancelledDates}
-              studyRanges={studyRanges}
-              onSelectDate={selectDate}
-              onMonthRangeChange={(from, to) => {
-                const dateInMonth =
-                  selectedDate >= from && selectedDate <= to ? selectedDate : from;
-                navigate(
-                  buildParams({
-                    from,
-                    to,
-                    date: dateInMonth,
-                    occurrenceId: undefined,
-                  })
-                );
-              }}
-            />
+          <div className="overflow-hidden rounded-xl border border-outline-variant/30 bg-surface-container-lowest shadow-tactile-md">
+            <button
+              type="button"
+              aria-expanded={calendarOpen}
+              onClick={() => setCalendarOpen((v) => !v)}
+              className="flex w-full items-center justify-between gap-2 px-3 py-2.5 text-right hover:bg-surface-container-low/50"
+            >
+              <span className="min-w-0">
+                <span className="block font-label-md text-label-md text-primary">לוח שנה</span>
+                <span className="block font-caption text-caption text-on-surface-variant">
+                  {formatHebrewDate(selectedDate)}
+                  <span className="ms-1">({formatGregorianDate(selectedDate)})</span>
+                </span>
+              </span>
+              <Icon
+                name="expand_more"
+                className={cn(
+                  "shrink-0 text-[20px] text-primary transition-transform",
+                  calendarOpen && "rotate-180"
+                )}
+              />
+            </button>
+            {calendarOpen ? (
+              <div className="border-t border-outline-variant/25 p-2">
+                <HebrewMonthCalendar
+                  compact
+                  initialMonthIso={monthFrom}
+                  selectedDate={selectedDate}
+                  countsByDate={countsByDate}
+                  completeDates={completeDates}
+                  partialDates={partialDates}
+                  holidayDates={holidayDates}
+                  cancelledDates={cancelledDates}
+                  studyRanges={studyRanges}
+                  onSelectDate={(iso) => {
+                    selectDate(iso);
+                    setCalendarOpen(false);
+                  }}
+                  onMonthRangeChange={(from, to) => {
+                    const dateInMonth =
+                      selectedDate >= from && selectedDate <= to ? selectedDate : from;
+                    navigate(
+                      buildParams({
+                        from,
+                        to,
+                        date: dateInMonth,
+                        occurrenceId: undefined,
+                      })
+                    );
+                  }}
+                />
+              </div>
+            ) : null}
           </div>
         </div>
       </div>
