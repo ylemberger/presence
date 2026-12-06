@@ -38,6 +38,8 @@ import { teacherIdsSharingName } from "@/lib/teachers/name-group";
 import { chunkIds, fetchAllPages, fetchAssignmentsByLessons } from "@/lib/supabase/paged";
 import { compareStudentsByLastName } from "@/lib/students/sort";
 import { AttendanceBoard, type AttendanceMode } from "./AttendanceBoard";
+import { LessonsFormDialog } from "../lessons/LessonsFormDialog";
+import { loadLessonEditBundle } from "@/lib/lessons/edit-form";
 
 interface Props {
   searchParams: {
@@ -53,6 +55,7 @@ interface Props {
     studentId?: string;
     lessonId?: string;
     mode?: string;
+    editLesson?: string;
   };
 }
 
@@ -904,6 +907,21 @@ export default async function AttendancePage({ searchParams }: Props) {
     };
   }
 
+  const editLessonId = (params.editLesson ?? "").trim();
+  const editLessonRequested =
+    /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(editLessonId);
+  const lessonEdit = editLessonRequested
+    ? await loadLessonEditBundle(supabase, activeYear.id, editLessonId)
+    : null;
+  const attendanceBack = new URLSearchParams();
+  for (const [key, value] of Object.entries(params)) {
+    if (!value || key === "editLesson") continue;
+    attendanceBack.set(key, value);
+  }
+  const attendanceBackHref = attendanceBack.toString()
+    ? `/attendance?${attendanceBack.toString()}`
+    : "/attendance";
+
   return (
     <div className="flex flex-col gap-stack_lg print:gap-0">
       <PageHeader title="נוכחות" size="headline" />
@@ -994,6 +1012,33 @@ export default async function AttendancePage({ searchParams }: Props) {
         slotNotes={slotNotes}
         lessonPrintRoster={lessonPrintRoster}
       />
+      {editLessonRequested ? (
+        <div className="print:hidden">
+          <LessonsFormDialog
+            key={editLessonId}
+            startOpen
+            hideTrigger
+            noTeachers={(lessonEdit?.form.teachers.length ?? 0) === 0}
+            editNotFound={!lessonEdit}
+            attendanceRecorded={lessonEdit?.attendanceRecorded ?? false}
+            markedMeetings={lessonEdit?.markedMeetings ?? []}
+            {...(lessonEdit?.form ?? {
+              yearId: activeYear.id,
+              teachers: [],
+              grades: [],
+              classes: [],
+              tracks: [],
+              specializations: [],
+              ranges: [],
+              rules: [],
+              subjects: [],
+              students: [],
+            })}
+            initial={lessonEdit?.draft ?? null}
+            cancelHref={attendanceBackHref}
+          />
+        </div>
+      ) : null}
     </div>
   );
 }

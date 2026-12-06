@@ -18,6 +18,8 @@ interface LessonsFormDialogProps extends LessonsFormProps {
   editNotFound?: boolean;
   attendanceRecorded?: boolean;
   markedMeetings?: { id: string; date: string }[];
+  /** Attendance opens this from its own button. Do not add a second trigger. */
+  hideTrigger?: boolean;
 }
 
 export function LessonsFormDialog({
@@ -26,6 +28,7 @@ export function LessonsFormDialog({
   editNotFound = false,
   attendanceRecorded = false,
   markedMeetings = [],
+  hideTrigger = false,
   cancelHref,
   initial,
   ...formProps
@@ -58,7 +61,7 @@ export function LessonsFormDialog({
   const modal = (
     <Modal
       open={open}
-      title={editing ? "עריכת שיעור" : "יצירת שיעור חדש"}
+      title={editing || editNotFound ? "עריכת שיעור" : "יצירת שיעור חדש"}
       description={
         editing
           ? attendanceRecorded
@@ -124,10 +127,12 @@ export function LessonsFormDialog({
 
   return (
     <>
-      <Button type="button" onClick={() => setOpen(true)}>
-        <Icon name={editing ? "edit" : "add"} className="text-[18px]" />
-        {editing ? "עריכת שיעור" : "יצירת שיעור"}
-      </Button>
+      {hideTrigger ? null : (
+        <Button type="button" onClick={() => setOpen(true)}>
+          <Icon name={editing ? "edit" : "add"} className="text-[18px]" />
+          {editing ? "עריכת שיעור" : "יצירת שיעור"}
+        </Button>
+      )}
       {mounted ? createPortal(modal, document.body) : null}
     </>
   );

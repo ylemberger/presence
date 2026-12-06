@@ -712,6 +712,7 @@ export function AttendanceBoard({
     if ("occurrenceId" in patch) {
       filters.occurrenceId = patch.occurrenceId || undefined;
     }
+    if (patch.editLesson) params.set("editLesson", patch.editLesson);
     for (const [k, v] of Object.entries(filters)) {
       if (v) params.set(k, v);
     }
@@ -1935,6 +1936,20 @@ export function AttendanceBoard({
                   כל מפגש הוא שעה נפרדת. הסימון נשמר במסד לאותו מופע בלבד, רק לתלמידה זו.
                 </p>
               ) : null}
+              {canWrite && lessonId && (studentLessonSheet || !activeLesson) ? (
+                <div className="mb-2">
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="secondary"
+                    title="עריכת תבנית השיעור: שם, מורה, קהל, יום ושעה. כמו בלשונית שיעורים. הסימונים נשארים."
+                    onClick={() => navigate(buildParams({ editLesson: lessonId }))}
+                  >
+                    <Icon name="edit" className="text-[16px]" />
+                    עריכת השיעור
+                  </Button>
+                </div>
+              ) : null}
               {studentLessonSheet && message ? (
                 <p
                   className={cn(
@@ -2357,6 +2372,18 @@ export function AttendanceBoard({
                   />
                 ) : null}
                 <AddOccurrenceDate lessonId={activeLesson.lessonId} />
+                {canWrite && activeLesson.lessonId ? (
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="secondary"
+                    title="עריכת תבנית השיעור: שם, מורה, קהל, יום ושעה. כמו בלשונית שיעורים. הסימונים נשארים."
+                    onClick={() => navigate(buildParams({ editLesson: activeLesson.lessonId }))}
+                  >
+                    <Icon name="edit" className="text-[16px]" />
+                    עריכת השיעור
+                  </Button>
+                ) : null}
                 {canWrite && activeOccurrenceId && activeLesson.status !== "cancelled" && (
                   <ReassignOccurrenceLesson
                     occurrenceIds={linkedOccurrenceIds(activeLesson, activeOccurrenceId)}
