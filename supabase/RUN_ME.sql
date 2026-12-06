@@ -126,8 +126,10 @@ alter table attendance drop constraint if exists attendance_reason_check;
 alter table attendance add column if not exists reason text;
 alter table attendance drop constraint if exists attendance_reason_check;
 alter table attendance add constraint attendance_reason_check check (
-  reason is null or reason in ('illness', 'permission', 'family', 'unexcused')
+  reason is null or char_length(reason) <= 200
 );
+comment on column attendance.reason is
+  'Absence note: illness | permission | family | unexcused, or free text up to 200 characters';
 
 -- ========== טיפול בפער נוכחות ==========
 alter table lesson_occurrences add column if not exists gap_handling text;

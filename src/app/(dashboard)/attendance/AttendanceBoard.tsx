@@ -35,7 +35,7 @@ import {
 import { formatLessonHours } from "@/lib/lessons/hours";
 import { teacherIdsSharingName } from "@/lib/teachers/name-group";
 import { DAY_OF_WEEK_LABELS } from "@/lib/constants";
-import { ABSENCE_REASONS, type AbsenceReason } from "@/lib/attendance/reasons";
+import { AbsenceNoteField } from "./AbsenceNoteField";
 import { Icon } from "@/components/ui/Icon";
 import { PrintButton } from "@/components/ui/PrintButton";
 import { AssignStudentToLesson } from "../lessons/AssignStudentToLesson";
@@ -189,7 +189,7 @@ type UndoItem = {
   studentId: string;
   occurrenceId: string;
   previous: AttendanceStatus | null;
-  previousReason: AbsenceReason | null;
+  previousReason: string | null;
   label: string;
 };
 
@@ -292,7 +292,7 @@ export function AttendanceBoard({
   const { isPending, push, router } = usePendingRouter();
   const [printTarget, setPrintTarget] = useState<"blank" | "roster">("blank");
   const [draft, setDraft] = useState<Record<DraftKey, AttendanceStatus | null>>({});
-  const [reasons, setReasons] = useState<Record<DraftKey, AbsenceReason | null>>({});
+  const [reasons, setReasons] = useState<Record<DraftKey, string | null>>({});
   const [cellPhase, setCellPhase] = useState<Record<DraftKey, AttendancePickerPhase>>({});
   const teacherScope = useMemo(() => {
     if (!teacherId) return null;
@@ -363,9 +363,9 @@ export function AttendanceBoard({
       sid: string;
       ids: string[];
       status: AttendanceStatus;
-      reason: AbsenceReason | null;
+      reason: string | null;
       previous: AttendanceStatus | null;
-      previousReason: AbsenceReason | null;
+      previousReason: string | null;
       markComplete?: boolean;
     }>
   >([]);
@@ -458,13 +458,13 @@ export function AttendanceBoard({
   useEffect(() => {
     if (studentLessonSheet && studentId) {
       const nextDraft: Record<DraftKey, AttendanceStatus | null> = {};
-      const nextReasons: Record<DraftKey, AbsenceReason | null> = {};
-      const byOcc = new Map<string, { status: AttendanceStatus; reason: AbsenceReason | null }>();
+      const nextReasons: Record<DraftKey, string | null> = {};
+      const byOcc = new Map<string, { status: AttendanceStatus; reason: string | null }>();
       for (const a of attendance) {
         if (a.student_id !== studentId) continue;
         byOcc.set(a.lesson_occurrence_id, {
           status: a.status as AttendanceStatus,
-          reason: (a.reason as AbsenceReason | null) ?? null,
+          reason: (a.reason as string | null) ?? null,
         });
       }
       for (const o of selectedLessonOccurrences) {
@@ -516,16 +516,16 @@ export function AttendanceBoard({
       ? hourColumnKey.split("|").filter(Boolean)
       : [activeOccurrenceId];
     const columnIdSet = new Set(columnIds);
-    const byKey = new Map<string, { status: AttendanceStatus; reason: AbsenceReason | null }>();
+    const byKey = new Map<string, { status: AttendanceStatus; reason: string | null }>();
     for (const a of attendance) {
       if (!columnIdSet.has(a.lesson_occurrence_id)) continue;
       byKey.set(keyOf(a.student_id, a.lesson_occurrence_id), {
         status: a.status as AttendanceStatus,
-        reason: (a.reason as AbsenceReason | null) ?? null,
+        reason: (a.reason as string | null) ?? null,
       });
     }
     const nextDraft: Record<DraftKey, AttendanceStatus | null> = {};
-    const nextReasons: Record<DraftKey, AbsenceReason | null> = {};
+    const nextReasons: Record<DraftKey, string | null> = {};
     for (const student of lessonStudents) {
       for (const id of columnIds) {
         const k = keyOf(student.id, id);
@@ -860,7 +860,7 @@ export function AttendanceBoard({
       sid: string,
       occurrenceId: string,
       status: AttendanceStatus,
-      reason?: AbsenceReason | null,
+      reason?: string | null,
       opts?: { quiet?: boolean; markComplete?: boolean }
     ) => {
       const k = keyOf(sid, occurrenceId);
@@ -1024,7 +1024,7 @@ export function AttendanceBoard({
       const next = { ...prev };
       for (const row of records) {
         next[keyOf(row.student_id, occurrenceId)] =
-          row.status === "absent" ? ((row.reason as AbsenceReason | null) ?? null) : null;
+          row.status === "absent" ? ((row.reason as string | null) ?? null) : null;
       }
       return next;
     });
@@ -1364,17 +1364,18 @@ export function AttendanceBoard({
     }
   }
 
-  async function setReason(sid: string, occurrenceId: string, reason: AbsenceReason | "") {
+  async function setReason(sid: string, occurrenceId: string, reason: string | null) {
     const k = keyOf(sid, occurrenceId);
     const status = draft[k];
     if (status !== "absent") return;
     const nextReason = reason || null;
+    const previous = reasonsRef.current[k] ?? null;
     setReasons((prev) => ({ ...prev, [k]: nextReason }));
     const ids = attendanceTargetIds(
       dayOccurrences.find((o) => o.id === occurrenceId || o.linkedOccurrenceIds?.includes(occurrenceId)),
       occurrenceId
     );
-    await bulkAttendanceAction({
+    const result = await bulkAttendanceAction({
       updates: ids.map((id) => ({
         studentId: sid,
         occurrenceId: id,
@@ -1384,6 +1385,10 @@ export function AttendanceBoard({
       refresh: false,
       skipPreviousWeek: true,
     });
+    if (result && "error" in result && result.error) {
+      setReasons((prev) => ({ ...prev, [k]: previous }));
+      setMessage(result.error);
+    }
   }
 
   function openHourChoice(student: AttendanceStudent, status: "late" | "absent") {
@@ -2009,24 +2014,10 @@ export function AttendanceBoard({
                             compact
                           />
                           {draft[k] === "absent" ? (
-                            <select
-                              className="min-w-[8rem] rounded-md border border-outline-variant/60 bg-surface-container-lowest px-2 py-1 font-body-sm text-body-sm text-on-surface focus:border-secondary focus:outline-none focus:ring-1 focus:ring-secondary/30"
-                              value={reasons[k] ?? ""}
-                              onChange={(e) =>
-                                setReason(
-                                  studentId,
-                                  o.id,
-                                  e.target.value as AbsenceReason | ""
-                                )
-                              }
-                            >
-                              <option value="">הערה (אופציונלי)</option>
-                              {ABSENCE_REASONS.map((r) => (
-                                <option key={r.value} value={r.value}>
-                                  {r.label}
-                                </option>
-                              ))}
-                            </select>
+                            <AbsenceNoteField
+                              value={reasons[k] ?? null}
+                              onCommit={(reason) => void setReason(studentId, o.id, reason)}
+                            />
                           ) : null}
                           {canWrite ? (
                             <Button
@@ -2746,8 +2737,7 @@ export function AttendanceBoard({
                         />
                       )}
                       {(multiHour ? hourMarks.some((h) => h.status === "absent") : draft[k] === "absent") && (
-                        <select
-                          className="min-w-[10rem] rounded-md border border-outline-variant/60 bg-surface-container-lowest px-2 py-1 font-body-sm text-body-sm text-on-surface focus:border-secondary focus:outline-none focus:ring-1 focus:ring-secondary/30"
+                        <AbsenceNoteField
                           value={
                             (multiHour
                               ? reasons[
@@ -2757,23 +2747,15 @@ export function AttendanceBoard({
                                       activeOccurrenceId!
                                   )
                                 ]
-                              : reasons[k]) ?? ""
+                              : reasons[k]) ?? null
                           }
-                          onChange={(e) => {
-                            const reason = e.target.value as AbsenceReason | "";
+                          onCommit={(reason) => {
                             const ids = multiHour
                               ? hourMarks.filter((h) => h.status === "absent").map((h) => h.id)
                               : [activeOccurrenceId!];
                             for (const id of ids) void setReason(student.id, id, reason);
                           }}
-                        >
-                          <option value="">הערה (אופציונלי)</option>
-                          {ABSENCE_REASONS.map((r) => (
-                            <option key={r.value} value={r.value}>
-                              {r.label}
-                            </option>
-                          ))}
-                        </select>
+                        />
                       )}
                     </div>
                   </div>

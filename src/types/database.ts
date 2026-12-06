@@ -256,7 +256,7 @@ export interface Attendance {
   student_id: string;
   lesson_occurrence_id: string;
   status: AttendanceStatus;
-  reason?: AbsenceReason | null;
+  reason?: string | null;
 }
 
 export interface AttendanceChangeLog {

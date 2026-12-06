@@ -229,7 +229,7 @@ create table attendance (
   lesson_occurrence_id uuid references lesson_occurrences(id) on delete cascade,
   status text check (status in ('present', 'absent', 'late')) not null,
   reason text check (
-    reason is null or reason in ('illness', 'permission', 'family', 'unexcused')
+    reason is null or char_length(reason) <= 200
   ),
   unique(student_id, lesson_occurrence_id)
 );

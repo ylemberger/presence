@@ -1,6 +1,7 @@
 "use server";
 
 import { revalidatePath as nextRevalidatePath } from "next/cache";
+import { normalizeAbsenceReason } from "@/lib/attendance/reasons";
 import {
   bustAttendanceShellCache,
   bustPendingAttendanceCache,
@@ -4018,7 +4019,16 @@ async function writeAttendanceRecords(
       .from("attendance")
       .upsert(chunk, { onConflict: "student_id,lesson_occurrence_id" })
       .select("student_id, lesson_occurrence_id");
-    if (error) return { error: "השמירה נכשלה" };
+    if (error) {
+      const detail = `${error.message ?? ""} ${error.details ?? ""}`.toLowerCase();
+      if (detail.includes("attendance_reason") || (error.code === "23514" && detail.includes("reason"))) {
+        return {
+          error:
+            "הערה חופשית עדיין לא נשמרת. הריצי supabase/patches/036_absence_reason_text.sql ואז רענני. לא נשמר.",
+        };
+      }
+      return { error: "השמירה נכשלה" };
+    }
     if ((saved?.length ?? 0) !== chunk.length) {
       return { error: "לא כל הסימונים נשמרו. נסי שוב." };
     }
@@ -4266,7 +4276,7 @@ export async function bulkAttendanceAction(
     student_id: u.studentId,
     lesson_occurrence_id: u.occurrenceId,
     status: u.status,
-    reason: u.status === "absent" && u.reason ? u.reason : null,
+    reason: u.status === "absent" ? normalizeAbsenceReason(u.reason) : null,
   }));
   const written = await writeAttendanceRecords(supabase, records);
   if ("error" in written) return written;
@@ -4547,11 +4557,8 @@ function copiedAttendanceStatus(value: unknown): AttendanceStatus | null {
 }
 
 function copiedAbsenceReason(status: AttendanceStatus, value: unknown): string | null {
-  if (status !== "absent") return null;
-  if (value === "illness" || value === "permission" || value === "family" || value === "unexcused") {
-    return value;
-  }
-  return null;
+  if (status !== "absent" || typeof value !== "string") return null;
+  return normalizeAbsenceReason(value);
 }
 
 type PreviousAttendanceRow = {
