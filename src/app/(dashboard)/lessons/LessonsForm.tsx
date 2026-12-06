@@ -761,7 +761,7 @@ export function LessonsForm({
           </p>
           {attendanceRecorded ? (
             <p className="rounded-lg bg-surface-container-low px-4 py-3 font-body-md text-body-md text-on-surface-variant">
-              אפשר להוסיף יום או שעות לאותו שיעור, וגם להאריך את טווח הפעילות. יום ושעת התחלה של מפגש קיים, וגם התדירות, נשארים. טווח חדש חייב לכלול כל מפגש שסומן. שעה חדשה ביום שכבר סומן מקבלת את אותו סימון.
+              אפשר לשנות יום, להוסיף יום או שעות, וגם להאריך את טווח הפעילות. שעת ההתחלה והתדירות נשארות. טווח חדש חייב לכלול כל מפגש שסומן. שעה חדשה ביום שכבר סומן מקבלת את אותו סימון.
             </p>
           ) : null}
           <fieldset className="min-w-0 space-y-3 border-0 p-0">
@@ -805,7 +805,6 @@ export function LessonsForm({
                 id={`slot_day_of_week_${index}`}
                 name="slot_day_of_week"
                 required
-                disabled={slotLocked}
                 value={String(slot.dayOfWeek)}
                 onChange={(e) => {
                   const dayOfWeek = Number(e.target.value);
@@ -864,7 +863,7 @@ export function LessonsForm({
               />
               <p className="mt-1 font-caption text-caption text-on-surface-variant">
                 {slotLocked
-                  ? "אפשר רק להוסיף שעות. שעה חדשה ביום שכבר סומן מקבלת את אותו סימון."
+                  ? "אפשר לשנות את היום ולהוסיף שעות. שעת ההתחלה נשארת. שעה חדשה ביום שכבר סומן מקבלת את אותו סימון."
                   : isAfternoonLesson(slot.lessonNumber)
                     ? "גם באחר הצהריים: כל שעה היא מפגש נוכחות נפרד באותו יום."
                     : "כל שעה היא מפגש נוכחות נפרד. שלוש שעות = שלושה מפגשים באותו יום."}
@@ -873,7 +872,7 @@ export function LessonsForm({
               <div className="flex items-end">
                 {slotLocked ? (
                   <p className="pb-2 font-caption text-caption text-on-surface-variant">
-                    היום והשעה נשארים
+                    שעת ההתחלה נשארת
                   </p>
                 ) : weeklySlots.length > 1 ? (
                   <Button
