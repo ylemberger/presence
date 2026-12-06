@@ -67,7 +67,11 @@ export function LessonsByDate({
     <Section
       icon="calendar_month"
       title="שיעורים לפי לוח השנה"
-      subtitle="בחרי יום כדי לראות את המפגשים שחלים בו. הסינון למעלה חל גם על היומן."
+      subtitle={`${weekday}, ${formatHebrewDate(selectedDate)} · ${formatGregorianDate(selectedDate)} · ${
+        meetings.length === 1 ? "מפגש אחד" : `${meetings.length} מפגשים`
+      }`}
+      collapsible
+      defaultOpen={false}
     >
       <div className="grid items-start gap-4 lg:grid-cols-[minmax(16rem,22rem)_minmax(0,1fr)]">
         <HebrewMonthCalendar

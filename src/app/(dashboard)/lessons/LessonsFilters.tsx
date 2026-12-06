@@ -45,8 +45,34 @@ export function LessonsFilters({
     push(q ? `/lessons?${q}` : "/lessons", { scroll: false });
   }
 
+  const activeLabels = [
+    defaults.classId
+      ? `כיתה: ${classes.find((c) => c.id === defaults.classId)?.name ?? ""}`
+      : null,
+    defaults.trackId
+      ? `מסלול: ${tracks.find((t) => t.id === defaults.trackId)?.name ?? ""}`
+      : null,
+    defaults.specializationId
+      ? `התמחות: ${specializations.find((s) => s.id === defaults.specializationId)?.name ?? ""}`
+      : null,
+    defaults.teacherId
+      ? `מורה: ${teachers.find((t) => t.id === defaults.teacherId)?.name ?? ""}`
+      : null,
+    defaults.subject ? `מקצוע: ${defaults.subject}` : null,
+  ].filter(Boolean) as string[];
+
   return (
-    <Section icon="filter_list" title="סינון שיעורים">
+    <Section
+      icon="filter_list"
+      title="סינון שיעורים"
+      subtitle={
+        activeLabels.length > 0
+          ? activeLabels.join(" · ")
+          : "לחצי לפתיחת הסינון לפי כיתה, מסלול, התמחות, מורה או מקצוע"
+      }
+      collapsible
+      defaultOpen={false}
+    >
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-5">
         <Combobox
           label="כיתה"

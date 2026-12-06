@@ -1,3 +1,6 @@
+"use client";
+
+import { useState, type KeyboardEvent, type MouseEvent } from "react";
 import { cn } from "@/lib/cn";
 import { Icon } from "@/components/ui/Icon";
 
@@ -23,6 +26,10 @@ interface SectionProps {
   bodyBleed?: boolean;
   className?: string;
   headerClassName?: string;
+  /** Header is a toggle; body shows only when open. */
+  collapsible?: boolean;
+  /** Initial open state when `collapsible` is true. Default: false. */
+  defaultOpen?: boolean;
   children: React.ReactNode;
 }
 
@@ -47,9 +54,30 @@ export function Section({
   className,
   headerClassName,
   titleClassName,
+  collapsible = false,
+  defaultOpen = false,
   children,
 }: SectionProps) {
+  const [open, setOpen] = useState(collapsible ? defaultOpen : true);
   const hasHeader = Boolean(title || actions);
+  const showBody = !collapsible || open;
+
+  function toggle() {
+    if (!collapsible) return;
+    setOpen((v) => !v);
+  }
+
+  function onHeaderKeyDown(e: KeyboardEvent<HTMLDivElement>) {
+    if (!collapsible) return;
+    if (e.key === "Enter" || e.key === " ") {
+      e.preventDefault();
+      toggle();
+    }
+  }
+
+  function stopActions(e: MouseEvent | KeyboardEvent) {
+    e.stopPropagation();
+  }
 
   return (
     <section
@@ -63,10 +91,16 @@ export function Section({
         <div
           className={cn(
             "flex flex-wrap items-center justify-between gap-3 border-b border-outline-variant/30 bg-surface-container-low/60 px-6 py-4",
+            collapsible && "cursor-pointer select-none hover:bg-surface-container-low",
             headerClassName
           )}
+          role={collapsible ? "button" : undefined}
+          tabIndex={collapsible ? 0 : undefined}
+          aria-expanded={collapsible ? open : undefined}
+          onClick={collapsible ? toggle : undefined}
+          onKeyDown={collapsible ? onHeaderKeyDown : undefined}
         >
-          <div className="min-w-0">
+          <div className="min-w-0 flex-1">
             {title && (
               <h3
                 className={cn(
@@ -74,22 +108,39 @@ export function Section({
                   titleClassName
                 )}
               >
-                {icon && (
-                  <Icon name={icon} className="text-secondary" />
-                )}
-                {title}
+                {icon && <Icon name={icon} className="text-secondary" />}
+                <span className="min-w-0 flex-1 truncate">{title}</span>
+                {collapsible ? (
+                  <Icon
+                    name="expand_more"
+                    className={cn(
+                      "shrink-0 text-[22px] text-primary transition-transform",
+                      open && "rotate-180"
+                    )}
+                  />
+                ) : null}
               </h3>
             )}
-            {subtitle && (
+            {subtitle ? (
               <p className="mt-1 font-caption text-caption text-on-surface-variant">
                 {subtitle}
               </p>
-            )}
+            ) : null}
           </div>
-          {actions && <div className="flex flex-wrap items-center gap-2">{actions}</div>}
+          {actions && showBody ? (
+            <div
+              className="flex flex-wrap items-center gap-2"
+              onClick={stopActions}
+              onKeyDown={stopActions}
+            >
+              {actions}
+            </div>
+          ) : null}
         </div>
       )}
-      <div className={cn(bodyBleed ? "" : "p-6")}>{children}</div>
+      {showBody ? (
+        <div className={cn(bodyBleed ? "" : "p-6")}>{children}</div>
+      ) : null}
     </section>
   );
 }
