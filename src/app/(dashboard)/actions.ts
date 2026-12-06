@@ -59,7 +59,7 @@ import type { AttendanceStatus, HolidayKind } from "@/types/database";
 import { addDays, todayIso, formatHebrewDate, schoolYearIsoBounds } from "@/lib/dates/hebrew";
 import { embedOne } from "@/lib/supabase/embed";
 import { resolveOrCreateSubject } from "@/lib/lessons/subjects";
-import { formatLessonHours } from "@/lib/lessons/hours";
+import { formatLessonHours, occupiedLessonNumbers } from "@/lib/lessons/hours";
 import { fingerprintForLesson } from "@/lib/attendance/pools";
 import { uniqueCoveredStudentIds } from "@/lib/attendance/roster";
 import {
@@ -2660,6 +2660,193 @@ function scheduleKey(slots: WeeklySlot[], repeatEveryWeeks: number): string {
   return `${repeatEveryWeeks === 2 ? 2 : 1}|${body}`;
 }
 
+/** Existing meetings stay. New days or extra hours may be added. Frequency stays. */
+function scheduleAddsOnly(
+  stored: WeeklySlot[],
+  next: WeeklySlot[],
+  storedRepeat: number,
+  nextRepeat: number
+): boolean {
+  if ((storedRepeat === 2 ? 2 : 1) !== (nextRepeat === 2 ? 2 : 1)) return false;
+  const used = new Set<number>();
+  for (const old of stored) {
+    const idx = next.findIndex(
+      (slot, index) =>
+        !used.has(index) &&
+        slot.dayOfWeek === old.dayOfWeek &&
+        slot.lessonNumber === old.lessonNumber &&
+        slot.periodCount >= old.periodCount
+    );
+    if (idx < 0) return false;
+    used.add(idx);
+  }
+  return true;
+}
+
+/** A longer span on a day that was already marked keeps the same marks on the new hours. */
+async function copyMarksOntoAddedHours(
+  supabase: Awaited<ReturnType<typeof createClient>>,
+  lessonId: string,
+  stored: WeeklySlot[],
+  next: WeeklySlot[]
+): Promise<{ error: string } | { copied: number }> {
+  const used = new Set<number>();
+  const growth: { oldHours: number[]; newHours: number[] }[] = [];
+  for (const old of stored) {
+    const idx = next.findIndex(
+      (slot, index) =>
+        !used.has(index) &&
+        slot.dayOfWeek === old.dayOfWeek &&
+        slot.lessonNumber === old.lessonNumber &&
+        slot.periodCount >= old.periodCount
+    );
+    if (idx < 0) continue;
+    used.add(idx);
+    const oldHours = occupiedLessonNumbers(old.lessonNumber, old.periodCount);
+    const nextHours = occupiedLessonNumbers(next[idx].lessonNumber, next[idx].periodCount);
+    const added = nextHours.filter((hour) => !oldHours.includes(hour));
+    if (added.length > 0) growth.push({ oldHours, newHours: added });
+  }
+  if (growth.length === 0) return { copied: 0 };
+
+  const occs = await selectAllRows<{
+    id: string;
+    occurrence_date: string;
+    lesson_number: number | null;
+    status: string;
+  }>((from, to) =>
+    supabase
+      .from("lesson_occurrences")
+      .select("id, occurrence_date, lesson_number, status")
+      .eq("lesson_id", lessonId)
+      .neq("status", "cancelled")
+      .order("occurrence_date")
+      .order("lesson_number")
+      .range(from, to)
+  );
+  if ("error" in occs) {
+    return { error: "השעות החדשות נוצרו, אבל העתקת הסימונים נכשלה. נסי לשמור שוב." };
+  }
+
+  const byKey = new Map<string, string>();
+  for (const row of occs.rows) {
+    if (row.lesson_number == null) continue;
+    byKey.set(`${String(row.occurrence_date).slice(0, 10)}|${row.lesson_number}`, row.id);
+  }
+
+  const dates = [...new Set(occs.rows.map((row) => String(row.occurrence_date).slice(0, 10)))];
+  const sourceIds = new Set<string>();
+  const plans: { date: string; oldHours: number[]; newHours: number[] }[] = [];
+  for (const date of dates) {
+    for (const item of growth) {
+      const hasSource = item.oldHours.some((hour) => byKey.has(`${date}|${hour}`));
+      const hasTarget = item.newHours.some((hour) => byKey.has(`${date}|${hour}`));
+      if (!hasSource || !hasTarget) continue;
+      for (const hour of item.oldHours) {
+        const id = byKey.get(`${date}|${hour}`);
+        if (id) sourceIds.add(id);
+      }
+      plans.push({ date, oldHours: item.oldHours, newHours: item.newHours });
+    }
+  }
+  if (plans.length === 0) return { copied: 0 };
+
+  type Mark = {
+    student_id: string;
+    lesson_occurrence_id: string;
+    status: AttendanceStatus;
+    reason: string | null;
+  };
+  const sourceMarks: Mark[] = [];
+  for (const chunk of chunkIds([...sourceIds])) {
+    const page = await selectAllRows<Mark>((from, to) =>
+      supabase
+        .from("attendance")
+        .select("student_id, lesson_occurrence_id, status, reason")
+        .in("lesson_occurrence_id", chunk)
+        .order("student_id")
+        .order("lesson_occurrence_id")
+        .range(from, to)
+    );
+    if ("error" in page) {
+      return { error: "השעות החדשות נוצרו, אבל העתקת הסימונים נכשלה. נסי לשמור שוב." };
+    }
+    sourceMarks.push(...page.rows);
+  }
+
+  const marksBySource = new Map<string, Mark[]>();
+  for (const mark of sourceMarks) {
+    const list = marksBySource.get(mark.lesson_occurrence_id) ?? [];
+    list.push(mark);
+    marksBySource.set(mark.lesson_occurrence_id, list);
+  }
+
+  const targetIds = new Set<string>();
+  const copies: { sourceId: string; targetIds: string[] }[] = [];
+  for (const plan of plans) {
+    const sourceId = plan.oldHours
+      .map((hour) => byKey.get(`${plan.date}|${hour}`))
+      .find((id) => id && (marksBySource.get(id)?.length ?? 0) > 0);
+    if (!sourceId) continue;
+    const targets = plan.newHours
+      .map((hour) => byKey.get(`${plan.date}|${hour}`))
+      .filter((id): id is string => Boolean(id));
+    if (targets.length === 0) continue;
+    for (const id of targets) targetIds.add(id);
+    copies.push({ sourceId, targetIds: targets });
+  }
+  if (copies.length === 0) return { copied: 0 };
+
+  const already = new Set<string>();
+  for (const chunk of chunkIds([...targetIds])) {
+    const page = await selectAllRows<{ student_id: string; lesson_occurrence_id: string }>(
+      (from, to) =>
+        supabase
+          .from("attendance")
+          .select("student_id, lesson_occurrence_id")
+          .in("lesson_occurrence_id", chunk)
+          .order("student_id")
+          .order("lesson_occurrence_id")
+          .range(from, to)
+    );
+    if ("error" in page) {
+      return { error: "השעות החדשות נוצרו, אבל העתקת הסימונים נכשלה. נסי לשמור שוב." };
+    }
+    for (const row of page.rows) already.add(`${row.student_id}::${row.lesson_occurrence_id}`);
+  }
+
+  const records: Mark[] = [];
+  for (const copy of copies) {
+    for (const mark of marksBySource.get(copy.sourceId) ?? []) {
+      if (mark.status !== "present" && mark.status !== "absent" && mark.status !== "late") continue;
+      for (const targetId of copy.targetIds) {
+        const key = `${mark.student_id}::${targetId}`;
+        if (already.has(key)) continue;
+        already.add(key);
+        records.push({
+          student_id: mark.student_id,
+          lesson_occurrence_id: targetId,
+          status: mark.status,
+          reason: mark.status === "absent" ? mark.reason : null,
+        });
+      }
+    }
+  }
+  if (records.length === 0) return { copied: 0 };
+
+  const written = await writeAttendanceRecords(supabase, records);
+  if ("error" in written) return written;
+  if (written.written !== records.length) {
+    return { error: "לא כל הסימונים הועתקו לשעות החדשות. נסי לשמור שוב." };
+  }
+
+  const touched = [...new Set(records.map((row) => row.lesson_occurrence_id))];
+  for (let i = 0; i < touched.length; i += 8) {
+    await Promise.all(touched.slice(i, i + 8).map((id) => tryMarkOccurrenceComplete(supabase, id)));
+  }
+  return { copied: written.written };
+}
+
 async function markedOccurrenceDates(
   supabase: Awaited<ReturnType<typeof createClient>>,
   lessonId: string
@@ -2844,21 +3031,21 @@ export async function updateLessonAction(formData: FormData) {
       existing.specialization_id,
       ...(audienceRows ?? []).map((row) => row.specialization_id),
     ]) !== idKey(billing.specialization_ids);
-  const scheduleChanged =
-    scheduleKey(storedSlots, existing.repeat_every_weeks === 2 ? 2 : 1) !==
-    scheduleKey(formSlots, formRepeat);
+  const storedRepeat = existing.repeat_every_weeks === 2 ? 2 : 1;
+  const scheduleChanged = scheduleKey(storedSlots, storedRepeat) !== scheduleKey(formSlots, formRepeat);
+  const scheduleAdded = scheduleAddsOnly(storedSlots, formSlots, storedRepeat, formRepeat);
   const outsideMarks = markedDates.filter((date) => date < bounds.start || date > bounds.end);
 
   if (hasMarks && audienceChanged && !narrowingWholeGrade) {
     return {
       error:
-        "אי אפשר לשנות קהל יעד כל עוד יש נוכחות. אפשר לשנות שם, מורה וכלל נוכחות, וגם את טווח הפעילות אם כל מפגש שסומן נשאר בתוכו. שיעור שנפתח לכל השכבות בלי כיתה אפשר לצמצם לכיתה — הסימונים נשארים.",
+        "אי אפשר לשנות קהל יעד כל עוד יש נוכחות. אפשר לשנות שם, מורה וכלל נוכחות, להוסיף מפגשים לאותו שיעור, וגם להאריך או לקצר את טווח הפעילות אם כל מפגש שסומן נשאר בתוכו. שיעור שנפתח לכל השכבות בלי כיתה אפשר לצמצם לכיתה — הסימונים נשארים.",
     };
   }
-  if (hasMarks && scheduleChanged) {
+  if (hasMarks && scheduleChanged && !scheduleAdded) {
     return {
       error:
-        "אי אפשר לשנות יום, שעה, משך או תדירות כל עוד יש נוכחות. שינוי כזה היה משנה מפגשים שכבר סומנו.",
+        "אי אפשר לשנות יום, שעת התחלה, לקצר שעות או לשנות תדירות כל עוד יש נוכחות. אפשר להוסיף יום או שעות לאותו שיעור, וגם להאריך את טווח הפעילות, כל עוד כל מפגש שסומן נשאר.",
     };
   }
   if (outsideMarks.length > 0) {
@@ -2896,6 +3083,14 @@ export async function updateLessonAction(formData: FormData) {
         subject: payload.subject,
         activity_range_id: payload.activity_range_id,
         attendance_rule_id: payload.attendance_rule_id,
+        ...(scheduleChanged && scheduleAdded
+          ? {
+              day_of_week: payload.day_of_week,
+              lesson_number: payload.lesson_number,
+              period_count: payload.period_count,
+              repeat_every_weeks: payload.repeat_every_weeks,
+            }
+          : {}),
         ...(narrowingWholeGrade
           ? {
               grade_id: payload.grade_id,
@@ -2937,7 +3132,7 @@ export async function updateLessonAction(formData: FormData) {
     return { error: hebrewDbError(updateError, "עדכון השיעור נכשל. לא נשמר.") };
   }
 
-  if (!hasMarks) {
+  if (!hasMarks || (scheduleChanged && scheduleAdded)) {
     const slotsResult = await replaceLessonWeeklySlots(
       supabase,
       lessonId,
@@ -2972,6 +3167,11 @@ export async function updateLessonAction(formData: FormData) {
         "עדכון מופעי השיעור נכשל. השיעור לא נשמר כמו שביקשת."
       ),
     };
+  }
+
+  if (hasMarks && scheduleChanged && scheduleAdded) {
+    const copied = await copyMarksOntoAddedHours(supabase, lessonId, storedSlots, formSlots);
+    if ("error" in copied) return { error: copied.error };
   }
 
   const oldStart = oldRange?.start_date?.slice(0, 10) ?? "";

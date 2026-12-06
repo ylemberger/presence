@@ -115,20 +115,19 @@ function isMissingColumnError(error: { message?: string; code?: string } | null)
   );
 }
 
-/** Original presence columns only. Extra salary fields go in `payload` jsonb. */
+/** Dedicated salary_* columns only — do not duplicate into `payload` jsonb. */
 function sourceRecordWrite(row: SalaryRow, identity: string, fullName: string) {
   return {
     teacher_identity_number: identity,
     full_name: fullName,
     subject: text(row.subject) || "—",
     source_year: "salary",
-    payload: {
-      salary_subject: text(row.subject) || null,
-      salary_track: text(row.track) || null,
-      salary_grade_year: text(row.year) || null,
-      salary_semester: text(row.semester) || null,
-      salary_meetings: usableMeetings(row.meetings),
-    },
+    salary_subject: text(row.subject) || null,
+    salary_track: text(row.track) || null,
+    salary_grade_year: text(row.year) || null,
+    salary_semester: text(row.semester) || null,
+    salary_meetings: usableMeetings(row.meetings),
+    payload: null as null,
   };
 }
 
@@ -274,7 +273,15 @@ export async function syncTeacherSourceRecords(
         .update(sourceWrite)
         .eq("id", existing.id);
       if (updateError && isMissingColumnError(updateError)) {
-        const { payload: _ignored, teacher_id: _teacherId, ...coreOnly } = sourceWrite;
+        const {
+          payload: _ignored,
+          salary_subject: _ss,
+          salary_track: _st,
+          salary_grade_year: _sy,
+          salary_semester: _sse,
+          salary_meetings: _sm,
+          ...coreOnly
+        } = sourceWrite;
         ({ error: updateError } = await supabase
           .from("teacher_source_records")
           .update(coreOnly)
@@ -297,7 +304,15 @@ export async function syncTeacherSourceRecords(
       .select("id")
       .single();
     if (insertSourceError && isMissingColumnError(insertSourceError)) {
-      const { payload: _ignored, teacher_id: _teacherId, ...coreOnly } = sourceWrite;
+      const {
+        payload: _ignored,
+        salary_subject: _ss,
+        salary_track: _st,
+        salary_grade_year: _sy,
+        salary_semester: _sse,
+        salary_meetings: _sm,
+        ...coreOnly
+      } = sourceWrite;
       ({ data: inserted, error: insertSourceError } = await supabase
         .from("teacher_source_records")
         .insert({

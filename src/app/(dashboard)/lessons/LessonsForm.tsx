@@ -84,7 +84,7 @@ export interface LessonsFormProps {
   cancelHref?: string;
   onCreated?: () => void;
   onCancel?: () => void;
-  /** Some meetings already have marks. Audience and weekly hours stay as they are. */
+  /** Some meetings already have marks. Audience stays. Existing day and start hour stay. */
   attendanceRecorded?: boolean;
 }
 
@@ -140,17 +140,16 @@ export function LessonsForm({
   const [namedStudentIds, setNamedStudentIds] = useState<string[]>(
     initial?.namedStudentIds ?? []
   );
-  const [weeklySlots, setWeeklySlots] = useState<WeeklySlot[]>(() =>
-    initial?.weeklySlots?.length
-      ? initial.weeklySlots
-      : [
-          {
-            dayOfWeek: initial?.dayOfWeek ?? 0,
-            lessonNumber: initial?.lessonNumber ?? 1,
-            periodCount: initial?.periodCount ?? 1,
-          },
-        ]
-  );
+  const savedWeeklySlots: WeeklySlot[] = initial?.weeklySlots?.length
+    ? initial.weeklySlots
+    : [
+        {
+          dayOfWeek: initial?.dayOfWeek ?? 0,
+          lessonNumber: initial?.lessonNumber ?? 1,
+          periodCount: initial?.periodCount ?? 1,
+        },
+      ];
+  const [weeklySlots, setWeeklySlots] = useState<WeeklySlot[]>(savedWeeklySlots);
   const [repeatEveryWeeks, setRepeatEveryWeeks] = useState<1 | 2>(
     initial?.repeatEveryWeeks === 2 ? 2 : 1
   );
@@ -339,6 +338,7 @@ export function LessonsForm({
         "slot_period_count",
         weeklySlots.map((slot) => String(slot.periodCount))
       );
+      fd.set("repeat_every_weeks", String(repeatEveryWeeks));
       const classWins =
         classIds.length > 0 || trackIds.length > 0 || specializationIds.length > 0;
       if (audienceKind === "catalog" && wholeGrade && !classWins) fd.set("whole_grade", "1");
@@ -360,6 +360,9 @@ export function LessonsForm({
         fd.set("for_psychology", "");
       }
 
+      if (attendanceRecorded) {
+        fd.set("repeat_every_weeks", String(initial?.repeatEveryWeeks === 2 ? 2 : 1));
+      }
       if (editing) fd.set("lesson_id", initial!.id);
       const result = editing ? await updateLessonAction(fd) : await createLessonAction(fd);
 
@@ -530,7 +533,7 @@ export function LessonsForm({
           <p className="mb-3 rounded-lg bg-surface-container-low px-4 py-3 font-body-md text-body-md text-on-surface-variant">
             {initial?.wholeGrade
               ? "השיעור כולל כרגע את כל התלמידות בשכבות שנבחרו, בלי כיתה. אפשר לבחור כיתה ולצמצם. הסימונים נשארים, ובנות שלא בכיתה יורדות מהרשימה. אי אפשר להרחיב את השכבות כל עוד יש נוכחות."
-              : "קהל היעד נעול כי כבר סומנה נוכחות. אפשר עדיין לשנות שם, מורה, כלל נוכחות וטווח פעילות."}
+              : "קהל היעד נעול כי כבר סומנה נוכחות. אפשר עדיין לשנות שם, מורה, כלל נוכחות וטווח פעילות, ולהוסיף מפגשים לאותו שיעור."}
           </p>
         ) : null}
         <fieldset
@@ -758,15 +761,16 @@ export function LessonsForm({
           </p>
           {attendanceRecorded ? (
             <p className="rounded-lg bg-surface-container-low px-4 py-3 font-body-md text-body-md text-on-surface-variant">
-              יום, שעה, משך ותדירות נעולים כי יש נוכחות. את טווח הפעילות אפשר לקצר או להאריך, כל עוד כל מפגש שסומן נשאר בתוך הטווח.
+              אפשר להוסיף יום או שעות לאותו שיעור, וגם להאריך את טווח הפעילות. יום ושעת התחלה של מפגש קיים, וגם התדירות, נשארים. טווח חדש חייב לכלול כל מפגש שסומן. שעה חדשה ביום שכבר סומן מקבלת את אותו סימון.
             </p>
           ) : null}
-          <fieldset disabled={attendanceRecorded} className="min-w-0 space-y-3 border-0 p-0 disabled:opacity-70">
+          <fieldset className="min-w-0 space-y-3 border-0 p-0">
           <Select
             fieldSize="lg"
             label="תדירות"
             name="repeat_every_weeks"
             required
+            disabled={attendanceRecorded}
             value={String(repeatEveryWeeks)}
             onChange={(e) =>
               setRepeatEveryWeeks(e.target.value === "2" ? 2 : 1)
@@ -782,7 +786,15 @@ export function LessonsForm({
               תאריך ההתחלה של הטווח (או טווח גמיש) כדי לבחור באיזה שבוע מתחילים.
             </p>
           )}
-          {weeklySlots.map((slot, index) => (
+          {weeklySlots.map((slot, index) => {
+            const slotLocked = attendanceRecorded && index < savedWeeklySlots.length;
+            const maxCount = isAfternoonLesson(slot.lessonNumber)
+              ? MAX_AFTERNOON_PERIODS
+              : MAX_NUMBERED_LESSON;
+            const minCount = slotLocked
+              ? Math.min(maxCount, Math.max(1, savedWeeklySlots[index]?.periodCount ?? 1))
+              : 1;
+            return (
             <div
               key={`slot-${index}`}
               className="grid grid-cols-1 gap-3 rounded-xl border border-outline-variant/40 bg-surface-container-low/40 p-3 sm:grid-cols-2 xl:grid-cols-4"
@@ -793,6 +805,7 @@ export function LessonsForm({
                 id={`slot_day_of_week_${index}`}
                 name="slot_day_of_week"
                 required
+                disabled={slotLocked}
                 value={String(slot.dayOfWeek)}
                 onChange={(e) => {
                   const dayOfWeek = Number(e.target.value);
@@ -808,6 +821,7 @@ export function LessonsForm({
                 id={`slot_lesson_number_${index}`}
                 name="slot_lesson_number"
                 required
+                disabled={slotLocked}
                 value={String(slot.lessonNumber)}
                 onChange={(e) => {
                   const lessonNumber = Number(e.target.value);
@@ -840,26 +854,28 @@ export function LessonsForm({
                     prev.map((s, i) => (i === index ? { ...s, periodCount } : s))
                   );
                 }}
-                options={Array.from(
-                  {
-                    length: isAfternoonLesson(slot.lessonNumber)
-                      ? MAX_AFTERNOON_PERIODS
-                      : MAX_NUMBERED_LESSON,
-                  },
-                  (_, i) => ({
-                    value: String(i + 1),
-                    label: i === 0 ? "שעה אחת" : `${i + 1} שעות`,
-                  })
-                )}
+                options={Array.from({ length: maxCount - minCount + 1 }, (_, i) => {
+                  const count = minCount + i;
+                  return {
+                    value: String(count),
+                    label: count === 1 ? "שעה אחת" : `${count} שעות`,
+                  };
+                })}
               />
               <p className="mt-1 font-caption text-caption text-on-surface-variant">
-                {isAfternoonLesson(slot.lessonNumber)
-                  ? "גם באחר הצהריים: כל שעה היא מפגש נוכחות נפרד באותו יום."
-                  : "כל שעה היא מפגש נוכחות נפרד. שלוש שעות = שלושה מפגשים באותו יום."}
+                {slotLocked
+                  ? "אפשר רק להוסיף שעות. שעה חדשה ביום שכבר סומן מקבלת את אותו סימון."
+                  : isAfternoonLesson(slot.lessonNumber)
+                    ? "גם באחר הצהריים: כל שעה היא מפגש נוכחות נפרד באותו יום."
+                    : "כל שעה היא מפגש נוכחות נפרד. שלוש שעות = שלושה מפגשים באותו יום."}
               </p>
               </div>
               <div className="flex items-end">
-                {weeklySlots.length > 1 ? (
+                {slotLocked ? (
+                  <p className="pb-2 font-caption text-caption text-on-surface-variant">
+                    היום והשעה נשארים
+                  </p>
+                ) : weeklySlots.length > 1 ? (
                   <Button
                     type="button"
                     variant="outline"
@@ -877,7 +893,8 @@ export function LessonsForm({
                 )}
               </div>
             </div>
-          ))}
+            );
+          })}
           {weeklySlots.length < 7 && (
             <Button
               type="button"
@@ -931,6 +948,11 @@ export function LessonsForm({
             emptyLabel="בחרי כלל"
           />
         </div>
+        {attendanceRecorded ? (
+          <p className="mt-3 font-caption text-caption text-on-surface-variant">
+            אפשר לבחור טווח ארוך יותר או טווח גמיש. המפגשים החדשים נוצרים בטווח, והנוכחות שכבר סומנה נשארת. טווח שמשאיר מפגש מסומן בחוץ לא נשמר.
+          </p>
+        ) : null}
         {rangeChoice === FLEXIBLE_RANGE_FORM_VALUE && (
           <div className="mt-4 rounded-xl border border-outline-variant/40 bg-surface-container-low/60 p-4">
             <p className="mb-3 font-label-md text-label-md text-primary">טווח גמיש</p>

@@ -248,7 +248,7 @@ export function LessonsCalendar({
                 {canWrite && l.attendanceLocked && !l.wholeGrade ? (
                   <div className="mt-2 rounded-lg border border-outline-variant/40 bg-surface-container-lowest px-3 py-2">
                     <p className="font-caption text-caption text-on-surface">
-                      יש נוכחות בחלק מהמפגשים. אפשר לערוך שם, מורה, כלל וטווח. קהל יעד, יום ושעה נעולים עד שאין נוכחות. העריכה לא מוחקת סימונים.
+                      יש נוכחות בחלק מהמפגשים. אפשר לערוך שם, מורה, כלל וטווח, ולהוסיף יום או שעות. יום ושעה שכבר סומנו נשארים. העריכה לא מוחקת סימונים.
                     </p>
                     <div className="mt-2">
                       <ResetLessonAttendanceButton lessonId={l.id} />

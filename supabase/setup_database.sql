@@ -267,7 +267,7 @@ create index idx_lesson_occurrences_lesson on lesson_occurrences(lesson_id);
 create index idx_student_lesson_assignments_student on student_lesson_assignments(student_id);
 create index idx_student_lesson_assignments_lesson on student_lesson_assignments(lesson_id);
 create index idx_attendance_student on attendance(student_id);
-create index idx_attendance_occurrence on attendance(lesson_occurrence_id);
+-- occurrence lookups use idx_attendance_occurrence_student below (no separate single-column index).
 
 create unique index idx_academic_years_single_active
   on academic_years (is_active)
@@ -310,6 +310,57 @@ $$ language plpgsql security definer;
 create trigger trg_attendance_change_log
   after insert or update on attendance
   for each row execute function log_attendance_change();
+
+create or replace function attendance_mark_counts(
+  p_occurrence_ids uuid[],
+  p_student_ids uuid[] default null
+)
+returns table (lesson_occurrence_id uuid, mark_count bigint)
+language sql
+stable
+security invoker
+set search_path = public
+as $$
+  select a.lesson_occurrence_id, count(*)::bigint as mark_count
+  from attendance a
+  where a.lesson_occurrence_id = any (p_occurrence_ids)
+    and (
+      p_student_ids is null
+      or cardinality(p_student_ids) = 0
+      or a.student_id = any (p_student_ids)
+    )
+  group by a.lesson_occurrence_id;
+$$;
+
+revoke all on function attendance_mark_counts(uuid[], uuid[]) from public;
+grant execute on function attendance_mark_counts(uuid[], uuid[]) to authenticated;
+
+create or replace function maintain_presence_stats()
+returns jsonb
+language plpgsql
+security definer
+set search_path = public
+as $$
+begin
+  analyze academic_years;
+  analyze students;
+  analyze student_assignments;
+  analyze lessons;
+  analyze lesson_occurrences;
+  analyze student_lesson_assignments;
+  analyze attendance;
+  analyze attendance_change_log;
+  analyze teachers;
+  analyze teacher_source_records;
+  return jsonb_build_object(
+    'ok', true,
+    'analyzed_at', timezone('utc', now())
+  );
+end;
+$$;
+
+revoke all on function maintain_presence_stats() from public;
+grant execute on function maintain_presence_stats() to service_role;
 
 alter table academic_years enable row level security;
 alter table grades enable row level security;
@@ -1108,7 +1159,9 @@ end $$;
 create index if not exists idx_makeup_exams_year on makeup_exams (academic_year_id);
 create index if not exists idx_makeup_exams_student on makeup_exams (student_id);
 create index if not exists idx_makeup_exams_subject on makeup_exams (subject_id);
-create index if not exists idx_lo_gap_handling on lesson_occurrences (gap_handling);
+create index if not exists idx_lo_gap_handling
+  on lesson_occurrences (gap_handling)
+  where gap_handling is not null;
 
 create table if not exists attendance_pools (
   id uuid primary key default gen_random_uuid(),

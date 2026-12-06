@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import dynamic from "next/dynamic";
 import Link from "next/link";
 import { Button } from "@/components/ui/Button";
 import { Combobox } from "@/components/ui/Combobox";
@@ -38,24 +39,41 @@ import { DAY_OF_WEEK_LABELS } from "@/lib/constants";
 import { AbsenceNoteField } from "./AbsenceNoteField";
 import { Icon } from "@/components/ui/Icon";
 import { PrintButton } from "@/components/ui/PrintButton";
-import { AssignStudentToLesson } from "../lessons/AssignStudentToLesson";
 import { compareByFamilyName } from "@/lib/students/sort";
 import {
   AttendanceStatusPicker,
   type AttendancePickerPhase,
 } from "./AttendanceStatusPicker";
-import { AttendanceBlankSheet } from "./AttendanceBlankSheet";
-import {
-  AttendanceLessonRosterPrint,
-  type LessonPrintStudent,
-} from "./AttendanceLessonRosterPrint";
+import type { LessonPrintStudent } from "./AttendanceLessonRosterPrint";
 import { AddOccurrenceDate } from "./AddOccurrenceDate";
-import { ReassignOccurrenceLesson } from "./ReassignOccurrenceLesson";
 import type { GapItem } from "./AttendanceGapModal";
 import { HebrewDateInput } from "@/components/ui/HebrewDateInput";
 import { useAccess } from "@/components/auth/AccessProvider";
 import { Modal } from "@/components/ui/Modal";
 import { usePendingRouter } from "@/lib/ui/nav-pending";
+
+const AssignStudentToLesson = dynamic(
+  () =>
+    import("../lessons/AssignStudentToLesson").then((m) => m.AssignStudentToLesson),
+  { ssr: false }
+);
+const ReassignOccurrenceLesson = dynamic(
+  () => import("./ReassignOccurrenceLesson").then((m) => m.ReassignOccurrenceLesson),
+  { ssr: false }
+);
+const AttendanceBlankSheet = dynamic(
+  () => import("./AttendanceBlankSheet").then((m) => m.AttendanceBlankSheet),
+  { ssr: false }
+);
+const AttendanceLessonRosterPrint = dynamic(
+  () =>
+    import("./AttendanceLessonRosterPrint").then((m) => m.AttendanceLessonRosterPrint),
+  { ssr: false }
+);
+const AttendanceScanSheet = dynamic(
+  () => import("./AttendanceScanSheet").then((m) => m.AttendanceScanSheet),
+  { ssr: false }
+);
 
 export type AttendanceMode = "single" | "group";
 
@@ -2369,6 +2387,19 @@ export function AttendanceBoard({
                     label="הדפסת הרשימה"
                     documentTitle={`רשימה-${lessonPrintRoster.subject}`}
                     onBeforePrint={() => setPrintTarget("roster")}
+                  />
+                ) : null}
+                {canWrite && activeOccurrenceId && activeLesson.status !== "cancelled" ? (
+                  <AttendanceScanSheet
+                    occurrenceId={activeOccurrenceId}
+                    students={visibleLessonStudents}
+                    existingMarks={Object.fromEntries(
+                      visibleLessonStudents.map((student) => [
+                        student.id,
+                        draft[keyOf(student.id, activeOccurrenceId)] ?? null,
+                      ])
+                    )}
+                    onApplied={() => router.refresh()}
                   />
                 ) : null}
                 <AddOccurrenceDate lessonId={activeLesson.lessonId} />

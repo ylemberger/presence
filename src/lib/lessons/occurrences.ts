@@ -90,6 +90,183 @@ function expectedMeetingKeys(
   return keys;
 }
 
+type NewMeeting = {
+  id: string;
+  lesson_id: string;
+  occurrence_date: string;
+  lesson_number: number;
+};
+
+/**
+ * A new hour on a date that already has marks copies those marks from the first hour
+ * of that date, so a week that was already filled stays filled.
+ */
+async function copyMarksOntoNewHours(supabase: SupabaseClient, created: NewMeeting[]) {
+  if (created.length === 0) return;
+
+  const byLesson = new Map<string, NewMeeting[]>();
+  for (const row of created) {
+    const date = row.occurrence_date.slice(0, 10);
+    const list = byLesson.get(row.lesson_id) ?? [];
+    list.push({ ...row, occurrence_date: date });
+    byLesson.set(row.lesson_id, list);
+  }
+
+  for (const [lessonId, meetings] of byLesson) {
+    const dates = [...new Set(meetings.map((meeting) => meeting.occurrence_date))];
+    const newIds = new Set(meetings.map((meeting) => meeting.id));
+    const siblings: {
+      id: string;
+      occurrence_date: string;
+      lesson_number: number;
+      status: string;
+    }[] = [];
+
+    for (let i = 0; i < dates.length; i += 40) {
+      const dateChunk = dates.slice(i, i + 40);
+      let page: {
+        id: string;
+        occurrence_date: string;
+        lesson_number: number | null;
+        status: string;
+      }[];
+      try {
+        page = await fetchAllPages((from, to) =>
+          supabase
+            .from("lesson_occurrences")
+            .select("id, occurrence_date, lesson_number, status")
+            .eq("lesson_id", lessonId)
+            .in("occurrence_date", dateChunk)
+            .order("occurrence_date")
+            .order("lesson_number")
+            .range(from, to),
+          { strict: true }
+        );
+      } catch {
+        throw new Error("העתקת הסימונים לשעה החדשה נכשלה");
+      }
+      for (const row of page) {
+        if (row.lesson_number == null || newIds.has(row.id)) continue;
+        siblings.push({
+          id: row.id,
+          occurrence_date: String(row.occurrence_date).slice(0, 10),
+          lesson_number: row.lesson_number,
+          status: row.status,
+        });
+      }
+    }
+    if (siblings.length === 0) continue;
+
+    const startByDate = new Map<string, { id: string; lesson_number: number; status: string }>();
+    for (const row of siblings) {
+      const prev = startByDate.get(row.occurrence_date);
+      if (!prev || row.lesson_number < prev.lesson_number) startByDate.set(row.occurrence_date, row);
+    }
+
+    const startIds = [...new Set([...startByDate.values()].map((row) => row.id))];
+    const marks: {
+      student_id: string;
+      lesson_occurrence_id: string;
+      status: "present" | "absent" | "late";
+      reason: string | null;
+    }[] = [];
+    await chunkedIn(startIds, 80, async (chunk) => {
+      let page: {
+        student_id: string | null;
+        lesson_occurrence_id: string;
+        status: string;
+        reason: string | null;
+      }[];
+      try {
+        page = await fetchAllPages((from, to) =>
+          supabase
+            .from("attendance")
+            .select("student_id, lesson_occurrence_id, status, reason")
+            .in("lesson_occurrence_id", chunk)
+            .order("lesson_occurrence_id")
+            .order("student_id")
+            .range(from, to),
+          { strict: true }
+        );
+      } catch {
+        throw new Error("העתקת הסימונים לשעה החדשה נכשלה");
+      }
+      for (const row of page) {
+        if (!row.student_id) continue;
+        if (row.status !== "present" && row.status !== "absent" && row.status !== "late") continue;
+        marks.push({
+          student_id: row.student_id,
+          lesson_occurrence_id: row.lesson_occurrence_id,
+          status: row.status,
+          reason: row.reason ?? null,
+        });
+      }
+    });
+
+    const marksByOcc = new Map<string, typeof marks>();
+    for (const mark of marks) {
+      const list = marksByOcc.get(mark.lesson_occurrence_id) ?? [];
+      list.push(mark);
+      marksByOcc.set(mark.lesson_occurrence_id, list);
+    }
+
+    const toWrite: typeof marks = [];
+    const seen = new Set<string>();
+    const completeIds: string[] = [];
+    for (const meeting of meetings) {
+      const start = startByDate.get(meeting.occurrence_date);
+      if (!start || start.lesson_number === meeting.lesson_number) continue;
+      const source = marksByOcc.get(start.id) ?? [];
+      for (const mark of source) {
+        const key = `${mark.student_id}::${meeting.id}`;
+        if (seen.has(key)) continue;
+        seen.add(key);
+        toWrite.push({
+          student_id: mark.student_id,
+          lesson_occurrence_id: meeting.id,
+          status: mark.status,
+          reason: mark.status === "absent" ? mark.reason : null,
+        });
+      }
+      if (start.status === "completed" && source.length > 0) completeIds.push(meeting.id);
+    }
+
+    let written = 0;
+    for (let i = 0; i < toWrite.length; i += 200) {
+      const chunk = toWrite.slice(i, i + 200);
+      const { data, error } = await supabase.from("attendance").insert(chunk).select("student_id");
+      if (error?.code === "23505") {
+        for (const row of chunk) {
+          const { error: oneErr } = await supabase.from("attendance").insert(row);
+          if (!oneErr || oneErr.code === "23505") written += 1;
+          else throw new Error("העתקת הסימונים לשעה החדשה נכשלה");
+        }
+        continue;
+      }
+      if (error || (data?.length ?? 0) !== chunk.length) {
+        throw new Error("העתקת הסימונים לשעה החדשה נכשלה");
+      }
+      written += data?.length ?? 0;
+    }
+    if (written !== toWrite.length) throw new Error("העתקת הסימונים לשעה החדשה נכשלה");
+
+    let completed = 0;
+    for (let i = 0; i < completeIds.length; i += 200) {
+      const chunk = completeIds.slice(i, i + 200);
+      const { data, error } = await supabase
+        .from("lesson_occurrences")
+        .update({ status: "completed", gap_handling: null })
+        .in("id", chunk)
+        .select("id");
+      if (error || (data?.length ?? 0) !== chunk.length) {
+        throw new Error("העתקת הסימונים לשעה החדשה נכשלה");
+      }
+      completed += data?.length ?? 0;
+    }
+    if (completed !== completeIds.length) throw new Error("העתקת הסימונים לשעה החדשה נכשלה");
+  }
+}
+
 /**
  * Activity-range window clipped to the school year, plus expected date|hour keys.
  * Used to hide stale meetings that no longer match the lesson schedule.
@@ -309,28 +486,57 @@ export async function generateLessonOccurrences(
     }
   }
 
+  const createdMeetings: NewMeeting[] = [];
   const chunkSize = 200;
   for (let i = 0; i < rowsToInsert.length; i += chunkSize) {
     const chunk = rowsToInsert.slice(i, i + chunkSize);
-    const { error: insertError } = await supabase.from("lesson_occurrences").insert(chunk);
+    const { data: inserted, error: insertError } = await supabase
+      .from("lesson_occurrences")
+      .insert(chunk)
+      .select("id, lesson_id, occurrence_date, lesson_number");
     if (insertError) {
       if (isMissingOccurrenceHourColumn(insertError)) {
         throw new Error(OCCURRENCE_HOUR_PATCH);
       }
       if (insertError.code === "23505") {
         for (const row of chunk) {
-          const { error: oneErr } = await supabase.from("lesson_occurrences").insert(row);
-          if (!oneErr) result.created++;
-          else if (oneErr.code === "23505") result.skipped++;
-          else if (isMissingOccurrenceHourColumn(oneErr)) throw new Error(OCCURRENCE_HOUR_PATCH);
+          const { data: one, error: oneErr } = await supabase
+            .from("lesson_occurrences")
+            .insert(row)
+            .select("id, lesson_id, occurrence_date, lesson_number")
+            .maybeSingle();
+          if (!oneErr && one?.id && one.lesson_number != null) {
+            result.created++;
+            createdMeetings.push({
+              id: one.id,
+              lesson_id: one.lesson_id,
+              occurrence_date: String(one.occurrence_date),
+              lesson_number: one.lesson_number,
+            });
+          } else if (!oneErr && one?.id) {
+            result.created++;
+          } else if (oneErr?.code === "23505") result.skipped++;
+          else if (oneErr && isMissingOccurrenceHourColumn(oneErr)) throw new Error(OCCURRENCE_HOUR_PATCH);
           else throw new Error("יצירת המופעים נכשלה");
         }
         continue;
       }
       throw new Error("יצירת המופעים נכשלה");
     }
-    result.created += chunk.length;
+    if (!inserted || inserted.length !== chunk.length) throw new Error("יצירת המופעים נכשלה");
+    result.created += inserted.length;
+    for (const row of inserted) {
+      if (row.lesson_number == null) continue;
+      createdMeetings.push({
+        id: row.id,
+        lesson_id: row.lesson_id,
+        occurrence_date: String(row.occurrence_date),
+        lesson_number: row.lesson_number,
+      });
+    }
   }
+
+  await copyMarksOntoNewHours(supabase, createdMeetings);
 
   return result;
 }

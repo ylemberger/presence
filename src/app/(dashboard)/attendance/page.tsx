@@ -20,7 +20,6 @@ import { holidayDatesByKind } from "@/lib/lessons/holidays";
 import {
   audienceForLesson,
   closeAutomaticLinksByIds,
-  repairOpenLessonRosters,
   isNamedOnlyLesson,
   lessonMatchesAudienceFilter,
 } from "@/lib/lessons/autoAssign";
@@ -76,9 +75,7 @@ export default async function AttendancePage({ searchParams }: Props) {
     );
   }
 
-  const rosterRepair = await repairOpenLessonRosters(supabase, activeYear.id);
-  if (rosterRepair.error) console.error("open lesson rosters were not repaired");
-  if (rosterRepair.narrowed > 0) bustAttendanceShellCache();
+  // Roster repair runs on lessons/students pages and after placement mutations — not on every attendance load.
 
   const mode: AttendanceMode = params.mode === "single" ? "single" : "group";
   const selectedDate = params.date || todayIso();
@@ -367,6 +364,8 @@ export default async function AttendancePage({ searchParams }: Props) {
   /** Lesson search: count marks for the year list; full rows only for the open meeting. */
   const lessonSearchCounts = Boolean(params.lessonId) && !params.studentId;
   const yearOccIdsForCounts = lessonSearchCounts ? rawOccs.map((o) => o.id) : [];
+  /** Calendar dots for a selected lesson: counts only, not full month attendance rows. */
+  let calendarCountOccIds: string[] = [];
   const studentYearSheet = Boolean(params.studentId && yearSheetMode);
 
   if (params.lessonId || studentYearSheet) {
@@ -385,12 +384,23 @@ export default async function AttendancePage({ searchParams }: Props) {
   } else if (clickedOcc) {
     linkLessonIds = lessonIdsInCalcUnit(clickedOcc.lessonId, poolCatalog);
     const focus = new Set(linkLessonIds);
-    attendanceOccIds = monthOccurrences.filter((o) => focus.has(o.lessonId)).map((o) => o.id);
+    // Full rows only for today's meetings of this calc unit (sheet + same-day hours).
+    attendanceOccIds = dayOccurrences.filter((o) => focus.has(o.lessonId)).map((o) => o.id);
+    if (params.occurrenceId && !attendanceOccIds.includes(params.occurrenceId)) {
+      attendanceOccIds.push(params.occurrenceId);
+    }
+    calendarCountOccIds = monthOccurrences
+      .filter((o) => focus.has(o.lessonId))
+      .map((o) => o.id);
   } else {
     linkLessonIds = dayLessonIds;
     attendanceOccIds = dayOccIds;
     calendarFromStatus = true;
   }
+
+  const countOccIds = lessonSearchCounts
+    ? yearOccIdsForCounts
+    : calendarCountOccIds;
 
   const namedLessonIds = new Set(
     shell.lessons
@@ -441,8 +451,8 @@ export default async function AttendancePage({ searchParams }: Props) {
       "student_id, lesson_occurrence_id, status, reason",
       params.studentId
     ),
-    lessonSearchCounts
-      ? fetchAttendanceCountsByOccurrence(supabase, yearOccIdsForCounts)
+    countOccIds.length > 0
+      ? fetchAttendanceCountsByOccurrence(supabase, countOccIds)
       : Promise.resolve(new Map<string, number>()),
     linkLessonIds.length > 0
       ? Promise.all(
@@ -547,7 +557,7 @@ export default async function AttendancePage({ searchParams }: Props) {
     return rosterIds(lessonId, date).size;
   }
 
-  if (!lessonSearchCounts) {
+  if (!lessonSearchCounts && calendarCountOccIds.length === 0) {
     for (const row of monthAttendance) {
       const meta = occLessonDate.get(row.lesson_occurrence_id);
       if (meta && !rosterIds(meta.lessonId, meta.date).has(row.student_id)) continue;
@@ -556,7 +566,7 @@ export default async function AttendancePage({ searchParams }: Props) {
         (markedCountByOccurrence.get(row.lesson_occurrence_id) ?? 0) + 1
       );
     }
-  } else {
+  } else if (lessonSearchCounts) {
     const countedIds = new Set(yearOccIdsForCounts);
     const namedOccIds = [...countedIds].filter((id) => {
       const meta = occLessonDate.get(id);
@@ -975,7 +985,7 @@ export default async function AttendancePage({ searchParams }: Props) {
           };
         })}
         selectedLessonOccurrences={selectedLessonOccurrences}
-        allStudents={allStudents}
+        allStudents={allStudents.map((s) => ({ id: s.id, full_name: s.full_name }))}
         monthOccurrences={monthOccurrences.map((o) => ({ id: o.id, date: o.date }))}
         studentLessonIds={[...new Set((studentLinks.data ?? []).map((row) => row.lesson_id))]}
         dayOccurrences={dayBlocks.map((o) => {
@@ -998,7 +1008,7 @@ export default async function AttendancePage({ searchParams }: Props) {
             linkedLessonIds: o.linkedLessonIds,
           };
         })}
-        lessonStudents={lessonStudents}
+        lessonStudents={lessonStudents.map((s) => ({ id: s.id, full_name: s.full_name }))}
         attendance={attendanceRecords}
         noteBody={noteBody}
         noteOccurrenceId={openOccurrenceId ?? null}

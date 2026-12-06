@@ -13,6 +13,9 @@ export type SkinnyOccurrence = {
 /** After the first probe, skip the extra round-trip for lesson_number column presence. */
 let occurrenceHourColumn: "yes" | "no" | "unknown" = "unknown";
 
+/** Prefer SQL aggregate RPC; fall back to row download if the function is missing. */
+let attendanceCountRpc: "yes" | "no" | "unknown" = "unknown";
+
 function occurrenceQuery(
   supabase: SupabaseClient,
   opts: {
@@ -95,7 +98,10 @@ async function loadOccurrencePages(
   return pages.flat();
 }
 
-/** Month/day calendar: one date-range query instead of chunking every lesson id. */
+/**
+ * Month/day calendar: date-range query scoped to this year's lesson ids in SQL
+ * (chunked `.in`), not "all dates then filter in memory".
+ */
 async function loadOccurrencesByDateRange(
   supabase: SupabaseClient,
   opts: {
@@ -106,23 +112,14 @@ async function loadOccurrencesByDateRange(
     withHour: boolean;
   }
 ): Promise<OccRow[]> {
-  const yearSet = new Set(opts.yearLessonIds);
-  const columns = opts.withHour
-    ? "id, occurrence_date, status, lesson_number, lesson_id"
-    : "id, occurrence_date, status, lesson_id";
-  const rows = await fetchAllPages<OccRow>((from, to) => {
-    let query = supabase
-      .from("lesson_occurrences")
-      .select(columns)
-      .gte("occurrence_date", opts.fromDate)
-      .lte("occurrence_date", opts.toDate)
-      .order("occurrence_date");
-    if (opts.withHour) query = query.order("lesson_number");
-    query = query.range(from, to);
-    if (!opts.includeCancelled) query = query.neq("status", "cancelled");
-    return query as PromiseLike<{ data: OccRow[] | null; error: { message: string } | null }>;
+  if (opts.yearLessonIds.length === 0) return [];
+  return loadOccurrencePages(supabase, {
+    lessonChunks: chunkIds(opts.yearLessonIds),
+    fromDate: opts.fromDate,
+    toDate: opts.toDate,
+    includeCancelled: opts.includeCancelled,
+    withHour: opts.withHour,
   });
-  return rows.filter((row) => yearSet.has(row.lesson_id));
 }
 
 /** All matching occurrences, past the 1000-row cap. Skinny rows — lesson metadata comes from the shell. */
@@ -216,7 +213,46 @@ export async function fetchAttendanceForOccurrences<T extends Record<string, unk
   return pages.flat();
 }
 
-/** How many marks per meeting — skinny ids only, for lesson search lists. */
+function isMissingRpcError(error: { message?: string; code?: string } | null): boolean {
+  if (!error) return false;
+  const code = error.code ?? "";
+  const msg = (error.message ?? "").toLowerCase();
+  return (
+    code === "PGRST202" ||
+    code === "42883" ||
+    msg.includes("could not find the function") ||
+    msg.includes("attendance_mark_counts")
+  );
+}
+
+async function fetchAttendanceCountsViaRpc(
+  supabase: SupabaseClient,
+  occurrenceIds: string[],
+  studentFilter: string[]
+): Promise<Map<string, number> | null> {
+  const counts = new Map<string, number>();
+  const chunks = chunkIds(occurrenceIds);
+  for (const chunk of chunks) {
+    const { data, error } = await supabase.rpc("attendance_mark_counts", {
+      p_occurrence_ids: chunk,
+      p_student_ids: studentFilter.length > 0 ? studentFilter : null,
+    });
+    if (error) {
+      if (isMissingRpcError(error)) return null;
+      console.error("attendance mark counts rpc failed");
+      return null;
+    }
+    for (const row of (data ?? []) as Array<{
+      lesson_occurrence_id: string;
+      mark_count: number | string;
+    }>) {
+      counts.set(row.lesson_occurrence_id, Number(row.mark_count) || 0);
+    }
+  }
+  return counts;
+}
+
+/** How many marks per meeting — SQL aggregate when available; otherwise skinny ids. */
 export async function fetchAttendanceCountsByOccurrence(
   supabase: SupabaseClient,
   occurrenceIds: string[],
@@ -224,11 +260,26 @@ export async function fetchAttendanceCountsByOccurrence(
 ): Promise<Map<string, number>> {
   const counts = new Map<string, number>();
   if (occurrenceIds.length === 0) return counts;
+  const studentFilter = Array.isArray(studentIds)
+    ? studentIds.filter(Boolean)
+    : studentIds
+      ? [studentIds]
+      : [];
+
+  if (attendanceCountRpc !== "no") {
+    const viaRpc = await fetchAttendanceCountsViaRpc(supabase, occurrenceIds, studentFilter);
+    if (viaRpc) {
+      attendanceCountRpc = "yes";
+      return viaRpc;
+    }
+    if (attendanceCountRpc === "unknown") attendanceCountRpc = "no";
+  }
+
   const rows = await fetchAttendanceForOccurrences<{ lesson_occurrence_id: string }>(
     supabase,
     occurrenceIds,
     "lesson_occurrence_id",
-    studentIds
+    studentFilter
   );
   for (const row of rows) {
     counts.set(row.lesson_occurrence_id, (counts.get(row.lesson_occurrence_id) ?? 0) + 1);

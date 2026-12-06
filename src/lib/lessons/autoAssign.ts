@@ -753,6 +753,7 @@ async function loadChunks<T>(
  * One read of the year's lessons, audience, open automatic links, and open placements.
  * Closes open automatic links that do not match the lesson.
  * Does not scan attendance, does not delete students or marks, and does not add links.
+ * Call from lessons/students screens or after placement mutations — not on every attendance load.
  */
 export async function repairOpenLessonRosters(
   supabase: Supabase,
