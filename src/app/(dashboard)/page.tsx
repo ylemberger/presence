@@ -76,7 +76,7 @@ export default async function DashboardPage() {
           `id, lesson_id,
            lessons!inner(
              subject, academic_year_id, attendance_rule_id, grade_id, class_id, track_id,
-             specialization_id, for_psychology, lesson_number,
+             specialization_id, for_psychology, audience_kind, lesson_number,
              classes(name), subjects(name),
              teacher_teaching_assignments(teachers(full_name))
            )`
@@ -145,6 +145,7 @@ export default async function DashboardPage() {
           ? lesson.subjects[0]?.name
           : lesson.subjects?.name;
         const namedOnly = isNamedOnlyLesson({
+          audience_kind: (lesson as { audience_kind?: string | null }).audience_kind,
           grade_id: lesson.grade_id,
           class_id: lesson.class_id,
           track_id: lesson.track_id,

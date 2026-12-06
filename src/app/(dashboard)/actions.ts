@@ -2287,6 +2287,12 @@ async function buildLessonPayload(formData: FormData) {
         : (catalogBilling?.billing_type ??
           (teaching.billing_type as "mandatory" | "specialization")),
     for_psychology: forPsychology,
+    audience_kind:
+      audienceKind === "named"
+        ? ("named" as const)
+        : audienceKind === "psychology"
+          ? ("psychology" as const)
+          : ("catalog" as const),
     day_of_week: first.dayOfWeek,
     lesson_number: first.lessonNumber,
     period_count: first.periodCount,
@@ -2420,11 +2426,24 @@ export async function createLessonAction(formData: FormData) {
   const actionAuth = await createActionClient();
   if ("error" in actionAuth) return { error: actionAuth.error };
   const supabase = actionAuth.supabase;
-  const { data: lesson, error } = await supabase
+  let { data: lesson, error } = await supabase
     .from("lessons")
     .insert(lessonInsert)
     .select("id")
     .single();
+  if (
+    error &&
+    /audience_kind|schema cache|PGRST204|42703/i.test(`${error.message ?? ""} ${error.code ?? ""}`)
+  ) {
+    const { audience_kind: _kind, ...withoutKind } = lessonInsert as typeof lessonInsert & {
+      audience_kind?: string;
+    };
+    ({ data: lesson, error } = await supabase
+      .from("lessons")
+      .insert(withoutKind)
+      .select("id")
+      .single());
+  }
   if (error || !lesson) {
     await rollbackFailedLessonCreate(supabase, {
       assignmentId,
@@ -2608,13 +2627,15 @@ async function assignNamedStudentsToLesson(
       const open = overlapping.find((row) => !row.end_date);
       if (open) {
         const openStart = String(open.start_date).slice(0, 10);
-        if (startDate < openStart) {
-          const { error } = await supabase
-            .from("student_lesson_assignments")
-            .update({ start_date: startDate, assignment_type: "manual" })
-            .eq("id", open.id);
-          if (error) return { error: hebrewDbError(error, "שיוך התלמידות לשיעור נכשל"), assigned };
-        }
+        const patch: { assignment_type: "manual"; start_date?: string } = {
+          assignment_type: "manual",
+        };
+        if (startDate < openStart) patch.start_date = startDate;
+        const { error } = await supabase
+          .from("student_lesson_assignments")
+          .update(patch)
+          .eq("id", open.id);
+        if (error) return { error: hebrewDbError(error, "שיוך התלמידות לשיעור נכשל"), assigned };
         assigned += 1;
         continue;
       }
@@ -3039,10 +3060,11 @@ export async function updateLessonAction(formData: FormData) {
   const scheduleAdded = scheduleAddsOnly(storedSlots, formSlots, storedRepeat, formRepeat);
   const outsideMarks = markedDates.filter((date) => date < bounds.start || date > bounds.end);
 
-  if (hasMarks && audienceChanged && !narrowingWholeGrade) {
+  const convertingToNamed = audienceKind === "named";
+  if (hasMarks && audienceChanged && !narrowingWholeGrade && !convertingToNamed) {
     return {
       error:
-        "אי אפשר לשנות קהל יעד כל עוד יש נוכחות. אפשר לשנות שם, מורה וכלל נוכחות, להוסיף מפגשים לאותו שיעור, וגם להאריך או לקצר את טווח הפעילות אם כל מפגש שסומן נשאר בתוכו. שיעור שנפתח לכל השכבות בלי כיתה אפשר לצמצם לכיתה — הסימונים נשארים.",
+        "אי אפשר לשנות קהל יעד כל עוד יש נוכחות. אפשר לשנות שם, מורה וכלל נוכחות, להוסיף מפגשים לאותו שיעור, וגם להאריך או לקצר את טווח הפעילות אם כל מפגש שסומן נשאר בתוכו. שיעור שנפתח לכל השכבות בלי כיתה אפשר לצמצם לכיתה — הסימונים נשארים. אפשר גם לעבור ל«תלמידות בשם» — הסימונים נשארים.",
     };
   }
   if (hasMarks && scheduleChanged && !scheduleAdded) {
@@ -3086,6 +3108,7 @@ export async function updateLessonAction(formData: FormData) {
         subject: payload.subject,
         activity_range_id: payload.activity_range_id,
         attendance_rule_id: payload.attendance_rule_id,
+        audience_kind: payload.audience_kind,
         ...(scheduleChanged && scheduleAdded
           ? {
               day_of_week: payload.day_of_week,
@@ -3094,7 +3117,7 @@ export async function updateLessonAction(formData: FormData) {
               repeat_every_weeks: payload.repeat_every_weeks,
             }
           : {}),
-        ...(narrowingWholeGrade
+        ...(narrowingWholeGrade || convertingToNamed
           ? {
               grade_id: payload.grade_id,
               class_id: payload.class_id,
@@ -3114,6 +3137,7 @@ export async function updateLessonAction(formData: FormData) {
         specialization_id: payload.specialization_id,
         billing_type: payload.billing_type,
         for_psychology: payload.for_psychology,
+        audience_kind: payload.audience_kind,
         day_of_week: payload.day_of_week,
         lesson_number: payload.lesson_number,
         period_count: payload.period_count,
@@ -3144,7 +3168,7 @@ export async function updateLessonAction(formData: FormData) {
     if ("error" in slotsResult) return slotsResult;
   }
 
-  if (!hasMarks || narrowingWholeGrade) {
+  if (!hasMarks || narrowingWholeGrade || convertingToNamed) {
     const { error: clearAudienceError } = await supabase
       .from("lesson_audience")
       .delete()

@@ -154,6 +154,8 @@ export interface TeacherTeachingAssignment {
   source_record_id: string | null;
 }
 
+export type LessonAudienceKind = "catalog" | "psychology" | "named";
+
 export interface Lesson {
   id: string;
   academic_year_id: string;
@@ -166,6 +168,7 @@ export interface Lesson {
   specialization_id: string | null;
   billing_type: BillingType;
   for_psychology: boolean;
+  audience_kind: LessonAudienceKind | null;
   day_of_week: number;
   lesson_number: number;
   period_count: number;

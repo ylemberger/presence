@@ -45,6 +45,7 @@ export type ShellLesson = {
   period_count: number | null;
   billing_type: string | null;
   for_psychology: boolean;
+  audience_kind: "catalog" | "psychology" | "named" | null;
   attendance_rule_id: string | null;
 };
 
@@ -104,6 +105,7 @@ export const loadAttendanceShell = cache(async (yearId: string): Promise<Attenda
       period_count: number | null;
       billing_type: string | null;
       for_psychology: boolean | null;
+      audience_kind?: string | null;
       grade_id: string | null;
       class_id: string | null;
       track_id: string | null;
@@ -116,7 +118,7 @@ export const loadAttendanceShell = cache(async (yearId: string): Promise<Attenda
         .from("lessons")
         .select(
           `id, subject, subject_id, day_of_week, lesson_number, period_count, billing_type, for_psychology,
-           grade_id, class_id, track_id, specialization_id, attendance_rule_id, subjects(name),
+           audience_kind, grade_id, class_id, track_id, specialization_id, attendance_rule_id, subjects(name),
            teacher_teaching_assignments(teacher_id, teachers(full_name))`
         )
         .eq("academic_year_id", yearId)
@@ -211,6 +213,12 @@ export const loadAttendanceShell = cache(async (yearId: string): Promise<Attenda
       period_count: l.period_count,
       billing_type: l.billing_type,
       for_psychology: Boolean(l.for_psychology),
+      audience_kind:
+        l.audience_kind === "named" ||
+        l.audience_kind === "psychology" ||
+        l.audience_kind === "catalog"
+          ? l.audience_kind
+          : null,
       attendance_rule_id: l.attendance_rule_id,
     };
   });

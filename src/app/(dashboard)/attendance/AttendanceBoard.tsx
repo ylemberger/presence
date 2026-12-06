@@ -148,6 +148,7 @@ interface Props {
     day_of_week?: number;
     lesson_number?: number;
     period_count?: number;
+    namedOnly?: boolean;
   }>;
   allStudents: AttendanceStudent[];
   monthOccurrences: Array<{ id: string; date: string }>;
@@ -452,10 +453,12 @@ export function AttendanceBoard({
     studentId && (lessonId || (subject && selectedLessonOccurrences.length > 0))
   );
 
-  // Only auto-fill when the roster is empty. Never re-run after «הסר שיוך» —
-  // that was putting excluded students back when sync raced the refresh.
+  // Only auto-fill catalog/psychology when the roster is empty.
+  // Named-only never auto-assigns — that re-inflated whole-grade leftovers (~149).
   useEffect(() => {
     if (!canWrite || !activeLesson || lessonStudents.length > 0) return;
+    const meta = lessons.find((l) => l.id === activeLesson.lessonId);
+    if (meta?.namedOnly) return;
     const lessonIdToSync = activeLesson.lessonId;
     if (autoSyncedLesson.current === lessonIdToSync) return;
     autoSyncedLesson.current = lessonIdToSync;
@@ -469,7 +472,7 @@ export function AttendanceBoard({
         router.refresh();
       }
     })();
-  }, [canWrite, activeLesson, yearId, router, lessonStudents.length]);
+  }, [canWrite, activeLesson, yearId, router, lessonStudents.length, lessons]);
 
   useEffect(() => {
     setNote(noteBody);

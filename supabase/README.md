@@ -22,6 +22,7 @@
 | **הערת היעדרות חופשית** | [`patches/036_absence_reason_text.sql`](patches/036_absence_reason_text.sql) — בנוסף למחלה / רשות / משפחתי / לא מוצדק. לא מוחק סימונים. |
 | **ספירות נוכחות** | [`patches/037_attendance_counts_and_storage.sql`](patches/037_attendance_counts_and_storage.sql) — פונקציית ספירה ואינדקסים. לא נוגע במערכת השכר ולא מוחק נוכחות. |
 | **תחזוקת סטטיסטיקות (keepalive)** | [`patches/038_maintain_presence_stats.sql`](patches/038_maintain_presence_stats.sql) — `ANALYZE` בלבד לcron. לא מוחק שורות. |
+| **שיעור «תלמידות בשם»** | [`patches/039_lesson_audience_kind.sql`](patches/039_lesson_audience_kind.sql) — `audience_kind` + ניקוי שאריות אוטומטיות. לא מוחק נוכחות. |
 | **מפגש נוכחות לכל שעה** | [`patches/031_occurrence_per_hour.sql`](patches/031_occurrence_per_hour.sql) — שעה 3 למשך 3 יוצרת מפגשים 3, 4 ו־5. לא מוחק סימונים. |
 | **אחרי צהריים — כמה שעות** | [`patches/034_afternoon_multi_hour.sql`](patches/034_afternoon_multi_hour.sql) — משך 3 באחה״צ = מפגשים 14, 15 ו־16. |
 | **סנכרון למערכת מבחנים** | [`EXAM_SYNC.md`](EXAM_SYNC.md) — API קריאה בלבד `/api/sync/exam` + סוד משותף (בלי לחשוף מפתחות Supabase). |

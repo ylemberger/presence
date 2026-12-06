@@ -1040,6 +1040,41 @@ create index if not exists idx_students_cohort on students (cohort_number);
 create index if not exists idx_sa_secondary_spec on student_assignments (secondary_specialization_id);
 create index if not exists idx_lessons_psychology on lessons (for_psychology);
 
+alter table lessons
+  add column if not exists audience_kind text;
+
+do $$
+begin
+  if not exists (
+    select 1 from pg_constraint where conname = 'lessons_audience_kind_check'
+  ) then
+    alter table lessons
+      add constraint lessons_audience_kind_check
+      check (audience_kind is null or audience_kind in ('catalog', 'psychology', 'named'));
+  end if;
+end $$;
+
+update lessons
+set audience_kind = 'psychology'
+where audience_kind is null and coalesce(for_psychology, false) = true;
+
+update lessons
+set audience_kind = 'named'
+where audience_kind is null
+  and coalesce(for_psychology, false) = false
+  and grade_id is null
+  and class_id is null
+  and track_id is null
+  and specialization_id is null
+  and not exists (select 1 from lesson_audience la where la.lesson_id = lessons.id);
+
+update lessons
+set audience_kind = 'catalog'
+where audience_kind is null;
+
+create index if not exists idx_lessons_audience_kind
+  on lessons (academic_year_id, audience_kind);
+
 -- Ensure each existing year has grades ׳ ׳‘ ׳’
 insert into grades (academic_year_id, name)
 select y.id, g.name

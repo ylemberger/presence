@@ -25,6 +25,7 @@ export type LessonScope = {
   billing_type: string;
   grade_id: string;
   for_psychology?: boolean;
+  audience_kind?: string | null;
   audience?: LessonAudienceIds;
 };
 
@@ -61,11 +62,12 @@ function audienceOf(lesson: LessonScope): LessonAudienceIds {
 }
 
 /**
- * Named-only lesson: no catalog audience (no grade / class / track / specialization).
- * Roster comes only from manual named assignments — never from auto-match.
+ * Named-only lesson: roster is manual names only — never auto-matched by grade/class.
+ * Prefer durable `audience_kind`; fall back to empty catalog audience for older rows.
  */
 export function isNamedOnlyLesson(
   lesson: {
+    audience_kind?: string | null;
     grade_id?: string | null;
     class_id?: string | null;
     track_id?: string | null;
@@ -75,6 +77,10 @@ export function isNamedOnlyLesson(
   },
   audienceRows?: AudienceRow[]
 ): boolean {
+  if (lesson.audience_kind === "named") return true;
+  if (lesson.audience_kind === "catalog" || lesson.audience_kind === "psychology") {
+    return false;
+  }
   if (lesson.for_psychology) return false;
   const audience = lesson.audience
     ? audienceOf(lesson as LessonScope)
@@ -1241,7 +1247,7 @@ export async function autoAssignStudentsToLesson(
     supabase
       .from("lessons")
       .select(
-        "id, class_id, track_id, specialization_id, billing_type, grade_id, for_psychology, activity_ranges(start_date)"
+        "id, class_id, track_id, specialization_id, billing_type, grade_id, for_psychology, audience_kind, activity_ranges(start_date)"
       )
       .eq("id", lessonId)
       .single(),

@@ -19,7 +19,6 @@ import { mergeAttendanceBlocks } from "@/lib/attendance/blocks";
 import { holidayDatesByKind } from "@/lib/lessons/holidays";
 import {
   audienceForLesson,
-  closeAutomaticLinksByIds,
   isNamedOnlyLesson,
   lessonMatchesAudienceFilter,
 } from "@/lib/lessons/autoAssign";
@@ -406,6 +405,7 @@ export default async function AttendancePage({ searchParams }: Props) {
     shell.lessons
       .filter((lesson) =>
         isNamedOnlyLesson({
+          audience_kind: lesson.audience_kind,
           grade_id: lesson.gradeId,
           class_id: lesson.classId,
           track_id: lesson.trackId,
@@ -475,18 +475,8 @@ export default async function AttendancePage({ searchParams }: Props) {
     exclusionRows.map((row) => `${row.lesson_id}::${row.student_id}`)
   );
 
-  const leftoverAutomatic = monthLinks.filter(
-    (link) =>
-      namedLessonIds.has(link.lesson_id) &&
-      link.assignment_type !== "manual" &&
-      !link.end_date
-  );
-  if (leftoverAutomatic.length > 0) {
-    const closed = await closeAutomaticLinksByIds(supabase, leftoverAutomatic);
-    if (closed.error) {
-      console.error("named lesson automatic links were not closed");
-    }
-  }
+  // Named leftovers are closed by patch 039 / lesson save — never on every attendance render
+  // (closing hundreds of rows here was freezing the page). Count still ignores them below.
 
   function rosterStudent(link: {
     student_id: string;
@@ -979,6 +969,7 @@ export default async function AttendancePage({ searchParams }: Props) {
           specializationId: audience.specialization_ids[0] ?? l.specializationId,
           specializationIds: audience.specialization_ids,
           groupLabel: l.groupLabel,
+          namedOnly: namedLessonIds.has(l.id),
           day_of_week: l.day_of_week ?? undefined,
           lesson_number: l.lesson_number ?? undefined,
           period_count: l.period_count ?? undefined,

@@ -240,7 +240,11 @@ export default async function LessonsPage({ searchParams }: Props) {
     filteredLessons
       .filter((l) => {
         const aud = audienceForLesson(l, audienceByLesson);
-        return isNamedOnlyLesson({ ...l, audience: aud });
+        return isNamedOnlyLesson({
+          ...l,
+          audience_kind: (l as { audience_kind?: string | null }).audience_kind,
+          audience: aud,
+        });
       })
       .map((l) => l.id)
   );
