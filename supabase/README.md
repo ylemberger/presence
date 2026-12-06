@@ -20,7 +20,7 @@
 | **הערה למופע אחד** | [`patches/030_occurrence_notes.sql`](patches/030_occurrence_notes.sql) |
 | **הערה לכל השיעורים ביום ובשעה** | [`patches/035_slot_notes.sql`](patches/035_slot_notes.sql) — נפרדת מהערת המופע. לא מוחקת הערות. |
 | **הערת היעדרות חופשית** | [`patches/036_absence_reason_text.sql`](patches/036_absence_reason_text.sql) — בנוסף למחלה / רשות / משפחתי / לא מוצדק. לא מוחק סימונים. |
-| **ספירות נוכחות + אחסון רזה** | [`patches/037_attendance_counts_and_storage.sql`](patches/037_attendance_counts_and_storage.sql) — RPC לספירות, אינדקסים כפולים, ניקוי `payload` של שכר. לא מוחק נוכחות. |
+| **ספירות נוכחות** | [`patches/037_attendance_counts_and_storage.sql`](patches/037_attendance_counts_and_storage.sql) — פונקציית ספירה ואינדקסים. לא נוגע במערכת השכר ולא מוחק נוכחות. |
 | **תחזוקת סטטיסטיקות (keepalive)** | [`patches/038_maintain_presence_stats.sql`](patches/038_maintain_presence_stats.sql) — `ANALYZE` בלבד לcron. לא מוחק שורות. |
 | **מפגש נוכחות לכל שעה** | [`patches/031_occurrence_per_hour.sql`](patches/031_occurrence_per_hour.sql) — שעה 3 למשך 3 יוצרת מפגשים 3, 4 ו־5. לא מוחק סימונים. |
 | **אחרי צהריים — כמה שעות** | [`patches/034_afternoon_multi_hour.sql`](patches/034_afternoon_multi_hour.sql) — משך 3 באחה״צ = מפגשים 14, 15 ו־16. |

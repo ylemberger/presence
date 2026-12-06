@@ -38,28 +38,9 @@ create index if not exists idx_lo_gap_handling
   on lesson_occurrences (gap_handling)
   where gap_handling is not null;
 
--- Move compact salary fields out of jsonb duplication, then clear payload bytes.
-update teacher_source_records
-set
-  salary_subject = coalesce(salary_subject, nullif(payload->>'salary_subject', '')),
-  salary_track = coalesce(salary_track, nullif(payload->>'salary_track', '')),
-  salary_grade_year = coalesce(salary_grade_year, nullif(payload->>'salary_grade_year', '')),
-  salary_semester = coalesce(salary_semester, nullif(payload->>'salary_semester', '')),
-  salary_meetings = coalesce(
-    salary_meetings,
-    case
-      when coalesce(payload->>'salary_meetings', '') ~ '^-?[0-9]+$'
-      then (payload->>'salary_meetings')::integer
-      else null
-    end
-  ),
-  payload = null
-where payload is not null;
-
 analyze lesson_occurrences;
 analyze attendance;
 analyze student_lesson_assignments;
-analyze teacher_source_records;
 
 notify pgrst, 'reload schema';
 
