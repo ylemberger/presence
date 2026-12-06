@@ -2725,7 +2725,7 @@ async function copyMarksOntoAddedHours(
       .range(from, to)
   );
   if ("error" in occs) {
-    return { error: "השעות החדשות נוצרו, אבל העתקת הסימונים נכשלה. נסי לשמור שוב." };
+    return { error: "השעות החדשות נוצרו, אבל העתקת הסימונים נכשלה." };
   }
 
   const byKey = new Map<string, string>();
@@ -2769,7 +2769,7 @@ async function copyMarksOntoAddedHours(
         .range(from, to)
     );
     if ("error" in page) {
-      return { error: "השעות החדשות נוצרו, אבל העתקת הסימונים נכשלה. נסי לשמור שוב." };
+      return { error: "השעות החדשות נוצרו, אבל העתקת הסימונים נכשלה." };
     }
     sourceMarks.push(...page.rows);
   }
@@ -2810,7 +2810,7 @@ async function copyMarksOntoAddedHours(
           .range(from, to)
     );
     if ("error" in page) {
-      return { error: "השעות החדשות נוצרו, אבל העתקת הסימונים נכשלה. נסי לשמור שוב." };
+      return { error: "השעות החדשות נוצרו, אבל העתקת הסימונים נכשלה." };
     }
     for (const row of page.rows) already.add(`${row.student_id}::${row.lesson_occurrence_id}`);
   }
