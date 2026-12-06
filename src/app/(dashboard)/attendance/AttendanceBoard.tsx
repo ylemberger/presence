@@ -357,6 +357,8 @@ export function AttendanceBoard({
   const [yearFillSaving, setYearFillSaving] = useState(false);
   const [yearFillMessage, setYearFillMessage] = useState<string | null>(null);
   const [yearFillMismatch, setYearFillMismatch] = useState<string | null>(null);
+  const [occurrencesOpen, setOccurrencesOpen] = useState(true);
+  const [dayPanelOpen, setDayPanelOpen] = useState(true);
   const [openFilters, setOpenFilters] = useState<ExtraFilter[]>(() => {
     const open: ExtraFilter[] = [];
     if (classId) open.push("class");
@@ -456,9 +458,15 @@ export function AttendanceBoard({
   // Only auto-fill catalog/psychology when the roster is empty.
   // Named-only never auto-assigns — that re-inflated whole-grade leftovers (~149).
   useEffect(() => {
-    if (!canWrite || !activeLesson || lessonStudents.length > 0) return;
+    if (!canWrite || !activeLesson) return;
     const meta = lessons.find((l) => l.id === activeLesson.lessonId);
     if (meta?.namedOnly) return;
+    const narrowedAudience =
+      (meta?.classIds?.length ?? 0) > 0 ||
+      (meta?.trackIds?.length ?? 0) > 0 ||
+      (meta?.specializationIds?.length ?? 0) > 0;
+    // A class lesson can already list the whole grade. Sync once so those leftovers close.
+    if (lessonStudents.length > 0 && !narrowedAudience) return;
     const lessonIdToSync = activeLesson.lessonId;
     if (autoSyncedLesson.current === lessonIdToSync) return;
     autoSyncedLesson.current = lessonIdToSync;
@@ -1614,44 +1622,39 @@ export function AttendanceBoard({
     },
   ];
 
-  return (
-    <div className="flex flex-col gap-stack_lg" onTouchStart={onTouchStart} onTouchEnd={onTouchEnd}>
-      <div className="flex flex-wrap items-center gap-2 font-body-md text-body-md text-on-surface-variant print:hidden">
-        <span className={cn(!lessonId && "font-bold text-primary")}>
-          {studentId || teacherId ? "שלב 1: סינון ותאריך" : "שלב 1: מורה ושיעור"}
-        </span>
-        <Icon name="arrow_back" className="text-[16px]" />
-        <span className={cn(Boolean(lessonId && !activeOccurrenceId) && "font-bold text-primary")}>
-          שלב 2: מופע
-        </span>
-        <Icon name="arrow_back" className="text-[16px]" />
-        <span className={cn(Boolean(activeOccurrenceId) && "font-bold text-primary")}>
-          שלב 3: רישום
-        </span>
-      </div>
+  const hasActiveFilter = Boolean(
+    classId || trackId || specializationId || teacherId || subject || studentId || lessonId
+  );
 
-      <div className="overflow-hidden rounded-2xl border border-outline-variant/40 bg-surface-container-lowest shadow-tactile-sm print:hidden">
-        <div className="border-b border-outline-variant/25 bg-secondary-container/30 px-4 py-3">
-          <p className="font-title-lg text-title-lg text-primary">
+  function clearFilters() {
+    const params = new URLSearchParams();
+    params.set("date", selectedDate);
+    params.set("from", monthFrom);
+    params.set("to", monthTo);
+    params.set("mode", mode);
+    navigate(params);
+  }
+
+  return (
+    <div className="flex flex-col gap-4" onTouchStart={onTouchStart} onTouchEnd={onTouchEnd}>
+      <div className="overflow-hidden rounded-xl border border-outline-variant/40 bg-surface-container-lowest shadow-tactile-sm print:hidden">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-outline-variant/25 bg-secondary-container/25 px-3 py-2">
+          <p className="font-label-md text-label-md text-primary">
             {studentId && teacherId
-              ? "נוכחות לפי מורה ותלמידה"
+              ? "מורה ותלמידה"
               : studentId
-                ? "נוכחות לפי תלמידה"
+                ? "חיפוש לפי תלמידה"
                 : teacherId && !lessonId
-                  ? "נוכחות לפי מורה"
+                  ? "חיפוש לפי מורה"
                   : "חיפוש מורה ושיעור"}
           </p>
-          <p className="mt-0.5 font-body-sm text-body-sm text-on-surface-variant">
-            {studentId && teacherId
-              ? "כל שיעורי המורה, גם אם התלמידה לא הייתה משויכת. אפשר לסמן נוכחת על כולם מתחילת השנה."
-              : studentId
-                ? "בחרי תאריך בלוח — יופיעו כל השיעורים של התלמידה ביום הזה. אפשר גם לבחור מורה כדי לראות את כל השיעורים שלה."
-                : teacherId && !lessonId
-                  ? "בחרי תאריך בלוח — יופיעו כל השיעורים של המורה ביום הזה. אפשר גם לבחור תלמידה להשלמת נוכחות."
-                  : "הקלידי שם מורה (כל השיעורים שלה) או שיעור/מקצוע. אחרי בחירת מורה — בחרי תאריך בלוח, ואפשר להוסיף שם תלמידה."}
-          </p>
+          {hasActiveFilter ? (
+            <Button type="button" size="sm" variant="secondary" onClick={clearFilters}>
+              נקה סינון
+            </Button>
+          ) : null}
         </div>
-        <div className="px-4 py-4">
+        <div className="px-3 py-3">
           <Combobox
             label={
               studentId && teacherId
@@ -1708,19 +1711,12 @@ export function AttendanceBoard({
                   ? "אין שיעורים משויכים לתלמידה"
                   : "אין שיעורים לפי הסינון"
             }
-            fieldSize="lg"
+            fieldSize="md"
             loading={isPending}
           />
-          <p className="mt-2 font-caption text-caption text-on-surface-variant">
-            {studentId
-              ? "אחרי הסינון — בחרי תאריך בלוח. יוצגו רק השיעורים של התלמידה ביום הזה."
-              : teacherId && !lessonId
-                ? "אחרי הסינון — בחרי תאריך בלוח. יוצגו רק השיעורים של המורה ביום הזה."
-                : "בחירת מורה בלבד = כל השיעורים שלה ביום שנבחר בלוח. שורה של שיעור = שיעור ספציפי."}
-          </p>
 
-          <div className="mt-4">
-            <p className="mb-2 font-label-md text-label-md text-primary">סינון מדויק</p>
+          <div className="mt-3">
+            <p className="mb-1.5 font-caption text-caption text-on-surface-variant">סינון מדויק</p>
             <div className="flex flex-wrap gap-2">
               {filterChips.map((chip) => {
                 const open = openFilters.includes(chip.key);
@@ -1877,14 +1873,11 @@ export function AttendanceBoard({
                   placeholder="הקלידי שם מקצוע…"
                 />
               )}
-              <p className="font-caption text-caption text-on-surface-variant sm:col-span-2">
-                הסינון מצמצם את היומן לימים ולשיעורים שתואמים לחיפוש — כולל שיוכים של תלמידה ספציפית.
-              </p>
             </div>
           )}
-          <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
+          <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
             <p className="font-caption text-caption text-on-surface-variant/70">
-              מקלדת: נ/N נוכחת · ע/A איחור · ן/X נעדרה · ↑↓ מעבר
+              מקלדת: נ/N · ע/A · ן/X · ↑↓
             </p>
             {lessonPrintRoster && lessonPrintRoster.students.length > 0 ? (
               <PrintButton
@@ -1897,37 +1890,6 @@ export function AttendanceBoard({
           </div>
         </div>
       </div>
-
-      {(classId || trackId || specializationId || teacherId || subject || studentId || lessonId) && (
-        <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-primary/20 bg-primary/5 px-4 py-2.5 print:hidden">
-          <p className="font-body-sm text-body-sm text-primary">
-            היומן מציג רק שיעורים לפי הסינון הפעיל
-            {selectedLessonMeta?.teacherName
-              ? ` · מורה: ${selectedLessonMeta.teacherName}`
-              : teacherId
-                ? ` · מורה: ${teachers.find((t) => t.id === teacherId)?.name ?? ""}`
-                : ""}
-            {selectedLessonMeta?.subject ? ` · מקצוע: ${selectedLessonMeta.subject}` : ""}
-            {selectedLessonMeta?.groupLabel ? ` · קבוצה: ${selectedLessonMeta.groupLabel}` : ""}
-            .
-          </p>
-          <Button
-            type="button"
-            size="sm"
-            variant="secondary"
-            onClick={() => {
-              const params = new URLSearchParams();
-              params.set("date", selectedDate);
-              params.set("from", monthFrom);
-              params.set("to", monthTo);
-              params.set("mode", mode);
-              navigate(params);
-            }}
-          >
-            נקה סינון
-          </Button>
-        </div>
-      )}
 
       {canWrite && studentId && (teacherId || lessonId) ? (
         <div className="rounded-xl border border-primary/25 bg-primary/5 px-4 py-3 print:hidden">
@@ -1995,15 +1957,31 @@ export function AttendanceBoard({
             </p>
           ) : null}
           {(lessonId || studentLessonSheet) && selectedLessonOccurrences.length > 0 && (
-            <div className="mb-3 rounded-md border border-outline-variant/40 bg-surface-container-low/40 p-2">
-              <p className="mb-1 font-label-md text-label-md text-primary">
-                מופעים של{" "}
-                {selectedLessonMeta?.subject ?? subject ?? "השיעור"}
-                {selectedLessonMeta?.groupLabel ? ` · ${selectedLessonMeta.groupLabel}` : ""}
-                {studentLessonSheet
-                  ? ` · ${allStudents.find((s) => s.id === studentId)?.full_name ?? "התלמידה"}`
-                  : ""}
-              </p>
+            <div className="mb-3 overflow-hidden rounded-lg border border-outline-variant/40 bg-surface-container-low/40">
+              <button
+                type="button"
+                aria-expanded={occurrencesOpen}
+                onClick={() => setOccurrencesOpen((v) => !v)}
+                className="flex w-full items-center justify-between gap-2 px-2.5 py-2 text-right hover:bg-surface-container-low/80"
+              >
+                <span className="min-w-0 font-label-md text-label-md text-primary">
+                  מופעים של{" "}
+                  {selectedLessonMeta?.subject ?? subject ?? "השיעור"}
+                  {selectedLessonMeta?.groupLabel ? ` · ${selectedLessonMeta.groupLabel}` : ""}
+                  {studentLessonSheet
+                    ? ` · ${allStudents.find((s) => s.id === studentId)?.full_name ?? "התלמידה"}`
+                    : ""}
+                  <span className="ms-1 font-caption text-caption text-on-surface-variant">
+                    ({selectedLessonOccurrences.length})
+                  </span>
+                </span>
+                <Icon
+                  name="expand_more"
+                  className={cn("shrink-0 text-[20px] text-primary transition-transform", occurrencesOpen && "rotate-180")}
+                />
+              </button>
+              {occurrencesOpen ? (
+              <div className="border-t border-outline-variant/30 px-2 pb-2 pt-1.5">
               {studentLessonSheet ? (
                 <p className="mb-2 font-caption text-caption text-on-surface-variant">
                   כל מפגש הוא שעה נפרדת. הסימון נשמר במסד לאותו מופע בלבד, רק לתלמידה זו.
@@ -2038,12 +2016,7 @@ export function AttendanceBoard({
                   {message}
                 </p>
               ) : null}
-              <div
-                className={cn(
-                  "flex flex-col gap-1 overflow-y-auto",
-                  studentLessonSheet ? "max-h-[70vh]" : "max-h-48"
-                )}
-              >
+              <div className="flex flex-col gap-1">
                 {selectedLessonOccurrences.map((o) => {
                   const tone = lessonAttendanceTone(o.markedCount, o.studentCount);
                   const selected = o.id === activeOccurrenceId;
@@ -2156,36 +2129,50 @@ export function AttendanceBoard({
                   );
                 })}
               </div>
+              </div>
+              ) : null}
             </div>
           )}
           {!studentLessonSheet && (
           <>
-          <div className="mb-2 flex flex-wrap items-center gap-2 border-b border-outline-variant/30 pb-2">
-            <h3 className="flex flex-wrap items-center gap-1.5 font-label-md text-label-md text-primary">
-              <Icon name="today" className="text-[16px] text-secondary" />
-              {formatHebrewDate(selectedDate)}
-              <span className="font-caption text-caption text-on-surface-variant">
-                ({formatGregorianDate(selectedDate)})
-              </span>
-              {studentId ? (
+          <div className="mb-2 overflow-hidden rounded-lg border border-outline-variant/30">
+            <button
+              type="button"
+              aria-expanded={dayPanelOpen}
+              onClick={() => setDayPanelOpen((v) => !v)}
+              className="flex w-full flex-wrap items-center justify-between gap-2 bg-surface-container-low/40 px-2.5 py-2 text-right hover:bg-surface-container-low/70"
+            >
+              <span className="flex min-w-0 flex-wrap items-center gap-1.5 font-label-md text-label-md text-primary">
+                <Icon name="today" className="text-[16px] text-secondary" />
+                {formatHebrewDate(selectedDate)}
                 <span className="font-caption text-caption text-on-surface-variant">
-                  ·{" "}
-                  {allStudents.find((s) => s.id === studentId)?.full_name ?? "התלמידה"}
+                  ({formatGregorianDate(selectedDate)})
                 </span>
-              ) : null}
-              {teacherId && !lessonId ? (
-                <span className="font-caption text-caption text-on-surface-variant">
-                  · מורה {teachers.find((t) => t.id === teacherId)?.name ?? ""}
-                </span>
-              ) : null}
-            </h3>
-            {completeDateSet.has(selectedDate) && dayOccurrences.length > 0 && (
-              <span className="inline-flex items-center gap-1 rounded-full bg-attendance-present/10 px-2 py-0.5 text-caption font-semibold text-attendance-present">
-                <Icon name="task_alt" className="text-[12px]" />
-                הושלם
+                {studentId ? (
+                  <span className="font-caption text-caption text-on-surface-variant">
+                    ·{" "}
+                    {allStudents.find((s) => s.id === studentId)?.full_name ?? "התלמידה"}
+                  </span>
+                ) : null}
+                {teacherId && !lessonId ? (
+                  <span className="font-caption text-caption text-on-surface-variant">
+                    · מורה {teachers.find((t) => t.id === teacherId)?.name ?? ""}
+                  </span>
+                ) : null}
+                {completeDateSet.has(selectedDate) && dayOccurrences.length > 0 ? (
+                  <span className="inline-flex items-center gap-1 rounded-full bg-attendance-present/10 px-2 py-0.5 text-caption font-semibold text-attendance-present">
+                    <Icon name="task_alt" className="text-[12px]" />
+                    הושלם
+                  </span>
+                ) : null}
               </span>
-            )}
-          </div>
+              <Icon
+                name="expand_more"
+                className={cn("shrink-0 text-[20px] text-primary transition-transform", dayPanelOpen && "rotate-180")}
+              />
+            </button>
+          {dayPanelOpen ? (
+          <div className="border-t border-outline-variant/25 px-2.5 py-2">
           {weekWarning.thisWeekPartial.length > 0 && (
             <p className="mb-2 rounded-md bg-attendance-late/10 px-2 py-1 font-caption text-caption text-attendance-late">
               בשבוע זה יש שיעורים שסומנו רק חלקית.
@@ -2315,6 +2302,9 @@ export function AttendanceBoard({
               </div>
             </>
           )}
+          </div>
+          ) : null}
+          </div>
           </>
           )}
         </section>
@@ -2351,41 +2341,34 @@ export function AttendanceBoard({
 
       <div className="print:hidden">
       {studentLessonSheet ? null : activeLesson ? (
-        <div className="mt-2 flex max-h-[70vh] min-h-[12rem] flex-col overflow-hidden rounded-xl border border-outline-variant/30 bg-surface-container-lowest shadow-tactile-md">
-          <div className="sticky top-0 z-10 border-b border-outline-variant/30 bg-surface-container-lowest px-3 py-2">
-            <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+        <div className="mt-2 rounded-xl border border-outline-variant/30 bg-surface-container-lowest shadow-tactile-md">
+          <div className="border-b border-outline-variant/30 px-3 py-2.5">
+            <div className="flex flex-wrap items-start justify-between gap-3">
               <div className="min-w-0 flex-1">
                 <p className="font-caption text-caption text-on-surface-variant">מסמנים נוכחות עבור</p>
-                <h3 className="truncate font-title-lg text-title-lg text-primary">
+                <h3 className="truncate font-title-md text-title-md text-primary">
                   {activeLesson.subject}
                 </h3>
-                <dl className="mt-1 grid gap-0.5 font-body-md text-body-md text-on-surface">
-                  <div>
-                    <span className="text-on-surface-variant">קבוצה: </span>
-                    {activeLesson.groupLabel || "—"}
-                  </div>
-                  <div>
-                    <span className="text-on-surface-variant">מורה: </span>
-                    {activeLesson.teacherName || "ללא מורה"}
-                  </div>
-                  <div>
-                    <span className="text-on-surface-variant">תאריך: </span>
-                    {formatHebrewDate(selectedDate)}
-                    {multiHour
-                      ? ` · ${dayHourColumns
-                          .map((o) => formatLessonHours(o.lessonNumber || 1, 1))
-                          .join(" · ")}`
-                      : activeLesson.lessonNumber
-                        ? ` · ${formatLessonHours(
-                            activeLesson.lessonNumber,
-                            (activeLesson.linkedLessonIds?.length ?? 0) > 1
-                              ? (activeLesson.periodCount ?? 1)
-                              : 1
-                          )}`
-                        : ""}
-                  </div>
-                </dl>
-                <div className="mt-1 max-w-[14rem]">
+                <p className="mt-0.5 font-body-sm text-body-sm text-on-surface-variant">
+                  {activeLesson.groupLabel || "—"}
+                  {" · "}
+                  {activeLesson.teacherName || "ללא מורה"}
+                  {" · "}
+                  {formatHebrewDate(selectedDate)}
+                  {multiHour
+                    ? ` · ${dayHourColumns
+                        .map((o) => formatLessonHours(o.lessonNumber || 1, 1))
+                        .join(" · ")}`
+                    : activeLesson.lessonNumber
+                      ? ` · ${formatLessonHours(
+                          activeLesson.lessonNumber,
+                          (activeLesson.linkedLessonIds?.length ?? 0) > 1
+                            ? (activeLesson.periodCount ?? 1)
+                            : 1
+                        )}`
+                      : ""}
+                </p>
+                <div className="mt-1.5 max-w-[14rem]">
                   <HebrewDateInput
                     name="attendance_sheet_date"
                     value={selectedDate}
@@ -2410,7 +2393,14 @@ export function AttendanceBoard({
                   </p>
                 ) : null}
               </div>
-              <div className="flex flex-wrap items-center gap-1.5 print:hidden">
+              <span className="shrink-0 rounded-lg bg-primary px-3 py-1.5 font-label-md text-label-md text-white shadow-tactile-sm">
+                {savePending ? "שומרת… " : ""}
+                {markedInLesson}/{visibleLessonStudents.length}
+              </span>
+            </div>
+
+            <div className="mt-3 flex flex-col gap-2 print:hidden">
+              <div className="flex flex-wrap items-center gap-1.5">
                 <Button
                   type="button"
                   size="sm"
@@ -2458,6 +2448,9 @@ export function AttendanceBoard({
                   />
                 ) : null}
                 <AddOccurrenceDate lessonId={activeLesson.lessonId} />
+              </div>
+
+              <div className="flex flex-wrap items-center gap-1.5">
                 {canWrite && activeLesson.lessonId ? (
                   <Button
                     type="button"
@@ -2550,12 +2543,13 @@ export function AttendanceBoard({
                 )}
               </div>
             </div>
+
             {activeLesson.status === "completed" && (
-              <p className="mb-2 font-caption text-caption text-on-surface-variant">
+              <p className="mt-2 font-caption text-caption text-on-surface-variant">
                 השיעור סומן כהושלם. «החזירי לעריכה» שומרת את הסימונים. «אפסי נוכחות» מוחקת את הסימונים ומשאירה את השיעור בלוח.
               </p>
             )}
-            <div className="flex flex-wrap items-center gap-1.5">
+            <div className="mt-2 flex flex-wrap items-center gap-1.5 border-t border-outline-variant/25 pt-2">
               <button
                 type="button"
                 disabled={!canMark}
@@ -2588,14 +2582,10 @@ export function AttendanceBoard({
               >
                 {copying ? "מעתיק…" : "העתק קודם"}
               </button>
-              <span className="ms-auto font-caption text-caption text-on-surface-variant">
-                {savePending ? "שומרת… " : ""}
-                {markedInLesson}/{visibleLessonStudents.length}
-                </span>
-              </div>
+            </div>
             </div>
 
-            <div className="flex-1 space-y-1 overflow-y-auto px-2 py-2">
+            <div className="space-y-1 px-2 py-2">
             {saveFailure && (
               <div
                 role="alert"
@@ -2903,7 +2893,7 @@ export function AttendanceBoard({
               </div>
             )}
           </div>
-          <div className="mt-auto flex justify-end gap-2 border-t border-outline-variant/30 bg-surface-container-lowest px-3 py-2">
+          <div className="flex justify-end gap-2 border-t border-outline-variant/30 px-3 py-2">
             <button
               type="button"
               onClick={() => navigate(buildParams({ occurrenceId: undefined }))}
@@ -2911,9 +2901,6 @@ export function AttendanceBoard({
             >
               סגור
             </button>
-            <span className="rounded-lg bg-primary px-4 py-1.5 font-label-md text-label-md text-white shadow-tactile-sm">
-              {markedInLesson}/{visibleLessonStudents.length}
-            </span>
           </div>
         </div>
       ) : (
