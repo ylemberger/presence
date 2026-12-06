@@ -2017,7 +2017,12 @@ export function AttendanceBoard({
                   {message}
                 </p>
               ) : null}
-              <div className="flex flex-col gap-1">
+              <div
+                className={cn(
+                  "flex flex-col gap-1 overflow-y-auto",
+                  studentLessonSheet ? "max-h-[70vh]" : "max-h-48"
+                )}
+              >
                 {selectedLessonOccurrences.map((o) => {
                   const tone = lessonAttendanceTone(o.markedCount, o.studentCount);
                   const selected = o.id === activeOccurrenceId;
