@@ -2449,6 +2449,12 @@ export async function createLessonAction(formData: FormData) {
       assignmentId,
       removeAssignment: isNewAssignment,
     });
+    if (error && /audience_kind/i.test(`${error.message ?? ""} ${error.details ?? ""}`)) {
+      return {
+        error:
+          "חסרה במסד העמודה audience_kind. הריצי ב-Supabase את supabase/patches/039_lesson_audience_kind.sql ואז רענני את הדף.",
+      };
+    }
     return { error: hebrewDbError(error, "יצירת שיעור נכשלה. לא נשמר.") };
   }
 
@@ -3145,15 +3151,39 @@ export async function updateLessonAction(formData: FormData) {
         activity_range_id: payload.activity_range_id,
         attendance_rule_id: payload.attendance_rule_id,
       };
-  const { error: updateError } = await supabase
+  let { error: updateError } = await supabase
     .from("lessons")
     .update(lessonUpdate)
     .eq("id", lessonId);
+  if (
+    updateError &&
+    /audience_kind|PGRST204|42703/i.test(`${updateError.message ?? ""} ${updateError.code ?? ""}`)
+  ) {
+    const { audience_kind: _kind, ...withoutKind } = lessonUpdate as typeof lessonUpdate & {
+      audience_kind?: string;
+    };
+    ({ error: updateError } = await supabase
+      .from("lessons")
+      .update(withoutKind)
+      .eq("id", lessonId));
+    if (updateError && /audience_kind/i.test(updateError.message ?? "")) {
+      return {
+        error:
+          "חסרה במסד העמודה audience_kind. הריצי ב-Supabase את supabase/patches/039_lesson_audience_kind.sql ואז רענני את הדף.",
+      };
+    }
+  }
   if (updateError) {
-    if (/repeat_every_weeks|schema cache/i.test(updateError.message)) {
+    if (/repeat_every_weeks/i.test(updateError.message ?? "")) {
       return {
         error:
           "חסרה במסד העמודה של תדירות השיעור. הריצי ב-Supabase את supabase/patches/024_lesson_number_13_and_fortnightly.sql ואז רענני את הדף.",
+      };
+    }
+    if (/audience_kind/i.test(updateError.message ?? "")) {
+      return {
+        error:
+          "חסרה במסד העמודה audience_kind. הריצי ב-Supabase את supabase/patches/039_lesson_audience_kind.sql ואז רענני את הדף.",
       };
     }
     return { error: hebrewDbError(updateError, "עדכון השיעור נכשל. לא נשמר.") };
