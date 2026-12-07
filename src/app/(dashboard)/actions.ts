@@ -4279,9 +4279,9 @@ async function writeAttendanceRecords(
   let written = 0;
   for (let i = 0; i < unique.length; i += ATTENDANCE_WRITE_CHUNK) {
     const chunk = unique.slice(i, i + ATTENDANCE_WRITE_CHUNK);
-    // Upsert is all-or-nothing per statement. Do not treat a short/empty RETURNING
-    // payload as failure — PostgREST can omit rows even when the write succeeded,
-    // and that used to revert marks in the UI.
+    // Upsert is all-or-nothing per statement. Do not use RETURNING length as proof —
+    // PostgREST can omit rows even when the write succeeded (that used to revert marks).
+    // Skip a follow-up SELECT: Nano in Singapore adds a full RTT per mark.
     const { error } = await supabase
       .from("attendance")
       .upsert(chunk, { onConflict: "student_id,lesson_occurrence_id" });
@@ -4303,27 +4303,6 @@ async function writeAttendanceRecords(
         return { error: "לא נשמר במסד: המסד לא ענה בזמן. נסי שוב בעוד רגע." };
       }
       return { error: "לא נשמר במסד. נסי שוב. אם זה חוזר — רענני את הדף והתחברי מחדש." };
-    }
-
-    // Confirm the planned keys exist after the write (read path, not RETURNING).
-    const occIds = [...new Set(chunk.map((row) => row.lesson_occurrence_id))];
-    const studentIds = [...new Set(chunk.map((row) => row.student_id))];
-    const expected = new Set(chunk.map((row) => `${row.student_id}::${row.lesson_occurrence_id}`));
-    const { data: verified, error: verifyError } = await supabase
-      .from("attendance")
-      .select("student_id, lesson_occurrence_id")
-      .in("lesson_occurrence_id", occIds)
-      .in("student_id", studentIds);
-    if (verifyError) {
-      return { error: "נכתב במסד אבל לא ניתן לאשר את השמירה. רענני ובדקי את הסימון." };
-    }
-    const found = new Set(
-      (verified ?? []).map((row) => `${row.student_id}::${row.lesson_occurrence_id}`)
-    );
-    for (const key of expected) {
-      if (!found.has(key)) {
-        return { error: "לא נשמר במסד במלואו. רענני ונסי שוב." };
-      }
     }
     written += chunk.length;
   }

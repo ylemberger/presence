@@ -6,7 +6,8 @@
 
 type Entry<T> = { at: number; value: T };
 
-const TTL_MS = 90_000;
+/** Longer TTL: Nano DB in Singapore; shell (catalog/lessons/names) is stable between writes. */
+const TTL_MS = 5 * 60_000;
 const store = new Map<string, Entry<unknown>>();
 
 export function readShellCache<T>(key: string, ttlMs = TTL_MS): T | null {

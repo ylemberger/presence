@@ -12,7 +12,6 @@ import {
 import {
   generateLessonOccurrences,
   lessonScheduleWindow,
-  scrubScheduledOccurrencesOnDate,
   syncLessonOccurrences,
 } from "@/lib/lessons/occurrences";
 import { mergeAttendanceBlocks } from "@/lib/attendance/blocks";
@@ -88,35 +87,9 @@ export default async function AttendancePage({ searchParams }: Props) {
   const schoolBounds = schoolYearIsoBounds(selectedDate);
 
   // Lesson search: clip to activity range; soft-sync only when schedule and DB diverge.
+  // Shell + student links + lesson window run together — Nano in Singapore costs per round-trip.
   let lessonWindow: Awaited<ReturnType<typeof lessonScheduleWindow>> = null;
-  if (params.lessonId) {
-    try {
-      lessonWindow = await lessonScheduleWindow(params.lessonId, schoolBounds, supabase);
-      const fromDate = lessonWindow?.fromDate ?? schoolBounds.start;
-      const toDate = lessonWindow?.toDate ?? schoolBounds.end;
-      const { count, error: countError } = await supabase
-        .from("lesson_occurrences")
-        .select("id", { count: "exact", head: true })
-        .eq("lesson_id", params.lessonId)
-        .gte("occurrence_date", fromDate)
-        .lte("occurrence_date", toDate);
-      if (!countError && (count ?? 0) === 0) {
-        await generateLessonOccurrences(params.lessonId, undefined, supabase);
-      }
-    } catch {
-      // Keep listing meetings that already exist.
-    }
-  }
-
-  const lessonSheetFrom = params.lessonId
-    ? (lessonWindow?.fromDate ?? schoolBounds.start)
-    : schoolBounds.start;
-  const lessonSheetTo = params.lessonId
-    ? (lessonWindow?.toDate ?? schoolBounds.end)
-    : schoolBounds.end;
-
-  // Pending banner lives in the layout Suspense — keep it off this page's critical path.
-  const [shell, studentLinks] = await Promise.all([
+  const [shell, studentLinks, lessonWindowParallel] = await Promise.all([
     loadAttendanceShell(activeYear.id),
     params.studentId
       ? fetchAllPages<{ lesson_id: string; start_date: string; end_date: string | null }>((from, to) =>
@@ -127,7 +100,11 @@ export default async function AttendancePage({ searchParams }: Props) {
             .range(from, to)
         ).then((rows) => ({ data: rows }))
       : Promise.resolve({ data: [] as { lesson_id: string; start_date: string; end_date: string | null }[] }),
+    params.lessonId
+      ? lessonScheduleWindow(params.lessonId, schoolBounds, supabase).catch(() => null)
+      : Promise.resolve(null),
   ]);
+  lessonWindow = lessonWindowParallel;
 
   const yearLessonIds = shell.lessons.map((l) => l.id);
   const studentLinkedLessonIds = new Set(
@@ -156,18 +133,104 @@ export default async function AttendancePage({ searchParams }: Props) {
     ? [params.lessonId]
     : subjectSheetLessonIds;
 
-  let rawOccs = await fetchSkinnyOccurrences(supabase, {
-    yearLessonIds: yearSheetMode && !params.lessonId ? yearSheetLessonIds : yearLessonIds,
-    lessonId: params.lessonId,
-    fromDate: yearSheetMode
-      ? params.lessonId
-        ? lessonSheetFrom
-        : schoolBounds.start
-      : monthFrom,
-    toDate: yearSheetMode ? (params.lessonId ? lessonSheetTo : schoolBounds.end) : monthTo,
-    includeCancelled: yearSheetMode,
-    chunkByLesson: Boolean(params.studentId && params.subject && !params.lessonId),
-  });
+  const teacherFilterIds = params.teacherId
+    ? teacherIdsSharingName(
+        shell.catalog.teachers.map((teacher) => ({ id: teacher.id, full_name: teacher.name })),
+        params.teacherId
+      )
+    : null;
+  const hasAudienceFilter = Boolean(
+    params.classId || params.trackId || params.specializationId
+  );
+  const hasListFilter = Boolean(
+    params.lessonId ||
+      params.studentId ||
+      params.teacherId ||
+      params.subject ||
+      hasAudienceFilter
+  );
+
+  // Scope lesson ids BEFORE the occurrence query. Never download the whole year then filter.
+  let scopedLessonIds: string[] = yearLessonIds;
+  if (params.lessonId) {
+    scopedLessonIds = [params.lessonId];
+  } else if (yearSheetMode) {
+    scopedLessonIds = yearSheetLessonIds;
+  } else {
+    scopedLessonIds = shell.lessons
+      .filter((lesson) => {
+        if (teacherFilterIds && (!lesson.teacherId || !teacherFilterIds.has(lesson.teacherId))) {
+          return false;
+        }
+        if (params.subject && !subjectMatchesLesson(lesson)) return false;
+        if (params.studentId && !params.teacherId && !studentLinkedLessonIds.has(lesson.id)) {
+          return false;
+        }
+        if (hasAudienceFilter) {
+          return lessonMatchesAudienceFilter(
+            audienceForLesson(
+              {
+                id: lesson.id,
+                class_id: lesson.classId,
+                track_id: lesson.trackId,
+                specialization_id: lesson.specializationId,
+              },
+              shell.audienceByLesson
+            ),
+            {
+              classId: params.classId,
+              trackId: params.trackId,
+              specializationId: params.specializationId,
+            }
+          );
+        }
+        return true;
+      })
+      .map((lesson) => lesson.id);
+  }
+
+  // No lesson/student/teacher focus: only today's meetings (not the whole month × all lessons).
+  const occFromDate = yearSheetMode
+    ? params.lessonId
+      ? (lessonWindow?.fromDate ?? schoolBounds.start)
+      : schoolBounds.start
+    : hasListFilter
+      ? monthFrom
+      : selectedDate;
+  const occToDate = yearSheetMode
+    ? params.lessonId
+      ? (lessonWindow?.toDate ?? schoolBounds.end)
+      : schoolBounds.end
+    : hasListFilter
+      ? monthTo
+      : selectedDate;
+
+  let rawOccs =
+    scopedLessonIds.length === 0
+      ? []
+      : await fetchSkinnyOccurrences(supabase, {
+          yearLessonIds: scopedLessonIds,
+          lessonId: params.lessonId,
+          fromDate: occFromDate,
+          toDate: occToDate,
+          includeCancelled: yearSheetMode,
+          chunkByLesson: Boolean(params.studentId && params.subject && !params.lessonId),
+        });
+
+  if (params.lessonId && rawOccs.length === 0) {
+    try {
+      await generateLessonOccurrences(params.lessonId, undefined, supabase);
+      rawOccs = await fetchSkinnyOccurrences(supabase, {
+        yearLessonIds: scopedLessonIds,
+        lessonId: params.lessonId,
+        fromDate: occFromDate,
+        toDate: occToDate,
+        includeCancelled: true,
+      });
+    } catch {
+      // Keep empty list; user can open the lesson editor if needed.
+    }
+  }
 
   // Soft-sync drops unmarked off-schedule meetings. Display always matches the lesson schedule
   // (same dates as the calendar), even if marked leftovers remain in the DB.
@@ -182,10 +245,10 @@ export default async function AttendancePage({ searchParams }: Props) {
       try {
         await syncLessonOccurrences(params.lessonId, supabase, { keepMarked: true });
         rawOccs = await fetchSkinnyOccurrences(supabase, {
-          yearLessonIds,
+          yearLessonIds: scopedLessonIds,
           lessonId: params.lessonId,
-          fromDate: lessonSheetFrom,
-          toDate: lessonSheetTo,
+          fromDate: occFromDate,
+          toDate: occToDate,
           includeCancelled: true,
         });
       } catch {
@@ -328,15 +391,8 @@ export default async function AttendancePage({ searchParams }: Props) {
   const holidaySetsEarly = holidayDatesByKind(shell.holidayRows);
   const cancelledDateSet = new Set(holidaySetsEarly.cancelled);
   const vacationDateSet = new Set(holidaySetsEarly.vacation);
-  // Repair leftover scheduled rows on a cancelled/vacation day (saved before paging fix).
-  if (cancelledDateSet.has(selectedDate) || vacationDateSet.has(selectedDate)) {
-    try {
-      await scrubScheduledOccurrencesOnDate(activeYear.id, selectedDate, supabase);
-    } catch {
-      // UI still hides the day; DB cleanup can wait for the next holiday save.
-    }
-  }
   // Keep cancelled/vacation days off the month calendar and day roster.
+  // Do not scrub the DB here — that was an extra multi-query hit on every holiday open.
   monthOccurrences = monthOccurrences.filter(
     (o) => !cancelledDateSet.has(o.date) && !vacationDateSet.has(o.date)
   );
