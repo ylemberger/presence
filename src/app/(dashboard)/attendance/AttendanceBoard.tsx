@@ -173,6 +173,8 @@ interface Props {
   }[];
   noteBody?: string;
   noteOccurrenceId?: string | null;
+  /** Note on the whole lesson template — shown on every meeting of this lesson. */
+  lessonNoteBody?: string;
   completeDates?: string[];
   partialDates?: string[];
   holidayDates?: string[];
@@ -297,6 +299,7 @@ export function AttendanceBoard({
   attendance,
   noteBody = "",
   noteOccurrenceId = null,
+  lessonNoteBody = "",
   completeDates = [],
   partialDates = [],
   holidayDates = [],
@@ -351,6 +354,9 @@ export function AttendanceBoard({
   const [note, setNote] = useState(noteBody);
   const [noteSaving, setNoteSaving] = useState(false);
   const [noteModalOpen, setNoteModalOpen] = useState(false);
+  const [lessonNote, setLessonNote] = useState(lessonNoteBody);
+  const [lessonNoteSaving, setLessonNoteSaving] = useState(false);
+  const [lessonNoteModalOpen, setLessonNoteModalOpen] = useState(false);
   const [slotNote, setSlotNote] = useState("");
   const [slotNoteSaving, setSlotNoteSaving] = useState(false);
   const [slotNoteModalOpen, setSlotNoteModalOpen] = useState(false);
@@ -460,7 +466,11 @@ export function AttendanceBoard({
 
   useEffect(() => {
     setNote(noteBody);
-  }, [noteBody, noteOccurrenceId]);
+  }, [noteBody, noteOccurrenceId, activeOccurrenceId]);
+
+  useEffect(() => {
+    setLessonNote(lessonNoteBody);
+  }, [lessonNoteBody, lessonId, activeLesson?.lessonId]);
 
   useEffect(() => {
     if (studentLessonSheet && studentId) {
@@ -1313,12 +1323,16 @@ export function AttendanceBoard({
   }
 
   async function saveNote() {
-    if (!noteOccurrenceId) return false;
+    const targetOccurrenceId = activeOccurrenceId || noteOccurrenceId;
+    if (!targetOccurrenceId) {
+      setMessage("לא נמצא מפגש להערה. בחרי מפגש מהרשימה ונסי שוב.");
+      return false;
+    }
     setNoteSaving(true);
     const fd = new FormData();
     fd.set("academic_year_id", yearId);
     fd.set("body", note);
-    fd.set("lesson_occurrence_id", noteOccurrenceId);
+    fd.set("lesson_occurrence_id", targetOccurrenceId);
     const result = await upsertAttendanceNoteAction(fd);
     setNoteSaving(false);
     if (result && "error" in result && result.error) {
@@ -1326,6 +1340,32 @@ export function AttendanceBoard({
       return false;
     }
     setMessage(note.trim() ? "ההערה נשמרה למופע הזה" : "ההערה הוסרה מהמופע הזה");
+    router.refresh();
+    return true;
+  }
+
+  async function saveLessonNote() {
+    const targetLessonId = activeLesson?.lessonId || lessonId;
+    if (!targetLessonId) {
+      setMessage("לא נמצא שיעור להערה. בחרי שיעור ונסי שוב.");
+      return false;
+    }
+    setLessonNoteSaving(true);
+    const fd = new FormData();
+    fd.set("academic_year_id", yearId);
+    fd.set("body", lessonNote);
+    fd.set("lesson_id", targetLessonId);
+    const result = await upsertAttendanceNoteAction(fd);
+    setLessonNoteSaving(false);
+    if (result && "error" in result && result.error) {
+      setMessage(result.error);
+      return false;
+    }
+    setMessage(
+      lessonNote.trim()
+        ? "ההערה נשמרה לכל השיעור (כל המופעים)"
+        : "הערת השיעור הכללית הוסרה"
+    );
     router.refresh();
     return true;
   }
@@ -2386,6 +2426,11 @@ export function AttendanceBoard({
                     }}
                   />
                 </div>
+                {lessonNote.trim() ? (
+                  <p className="mt-2 rounded-md bg-secondary/10 px-2 py-1 font-body-sm text-body-sm text-primary">
+                    הערה לשיעור (כל המופעים): {lessonNote.trim()}
+                  </p>
+                ) : null}
                 {activeSlotBody ? (
                   <p
                     className={cn(
@@ -2401,6 +2446,11 @@ export function AttendanceBoard({
                     {activeSlotBody}
                   </p>
                 ) : null}
+                {note.trim() ? (
+                  <p className="mt-2 rounded-md bg-surface-container-high px-2 py-1 font-body-sm text-body-sm text-on-surface">
+                    הערה למופע הזה: {note.trim()}
+                  </p>
+                ) : null}
               </div>
               <span className="shrink-0 rounded-lg bg-primary px-3 py-1.5 font-label-md text-label-md text-white shadow-tactile-sm">
                 {savePending ? "שומרת… " : ""}
@@ -2414,10 +2464,21 @@ export function AttendanceBoard({
                   type="button"
                   size="sm"
                   variant="secondary"
+                  disabled={!activeOccurrenceId && !noteOccurrenceId}
                   onClick={() => setNoteModalOpen(true)}
                 >
                   <Icon name="edit_note" className="text-[16px]" />
-                  {note.trim() ? "הערת שיעור ✓" : "הערת שיעור"}
+                  {note.trim() ? "הערת מופע ✓" : "הערת מופע"}
+                </Button>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="secondary"
+                  disabled={!activeLesson?.lessonId && !lessonId}
+                  onClick={() => setLessonNoteModalOpen(true)}
+                >
+                  <Icon name="edit_note" className="text-[16px]" />
+                  {lessonNote.trim() ? "הערה לשיעור ✓" : "הערה לשיעור"}
                 </Button>
                 {activeSlotHour ? (
                   <Button
@@ -3019,7 +3080,7 @@ export function AttendanceBoard({
       </Modal>
 
       <Modal
-        open={noteModalOpen && Boolean(noteOccurrenceId)}
+        open={noteModalOpen && Boolean(activeOccurrenceId || noteOccurrenceId)}
         title="הערה למופע הזה"
         description={
           activeLesson
@@ -3034,7 +3095,7 @@ export function AttendanceBoard({
             onChange={(e) => setNote(e.target.value)}
             rows={5}
             className="w-full rounded-lg border border-outline-variant/60 bg-surface-container-lowest px-3 py-2 font-body-sm text-body-sm text-on-surface focus:border-secondary focus:outline-none focus:ring-2 focus:ring-secondary/30"
-            placeholder="נשמרת רק על המפגש הזה, לא על שאר המופעים של המקצוע. אפשר למחוק את הטקסט ולשמור כדי להסיר."
+            placeholder="נשמרת רק על המפגש הזה. הערה לשיעור הכללי והערת יום־ושעה נשארות בנפרד. מחקי את הטקסט ושמרי כדי להסיר."
           />
           <div className="flex justify-end gap-2">
             <Button type="button" variant="secondary" onClick={() => setNoteModalOpen(false)}>
@@ -3055,11 +3116,47 @@ export function AttendanceBoard({
       </Modal>
 
       <Modal
+        open={lessonNoteModalOpen && Boolean(activeLesson?.lessonId || lessonId)}
+        title="הערה לשיעור (כללי)"
+        description={
+          activeLesson
+            ? `${activeLesson.subject} · תופיע בכל המופעים של השיעור הזה`
+            : "תופיע בכל המופעים של השיעור"
+        }
+        onClose={() => setLessonNoteModalOpen(false)}
+      >
+        <div className="space-y-3">
+          <textarea
+            value={lessonNote}
+            onChange={(e) => setLessonNote(e.target.value)}
+            rows={5}
+            className="w-full rounded-lg border border-outline-variant/60 bg-surface-container-lowest px-3 py-2 font-body-sm text-body-sm text-on-surface focus:border-secondary focus:outline-none focus:ring-2 focus:ring-secondary/30"
+            placeholder="הערה כללית לכל השיעור — לא רק למופע של היום. מחקי את הטקסט ושמרי כדי להסיר."
+          />
+          <div className="flex justify-end gap-2">
+            <Button type="button" variant="secondary" onClick={() => setLessonNoteModalOpen(false)}>
+              סגור
+            </Button>
+            <Button
+              type="button"
+              disabled={lessonNoteSaving}
+              onClick={async () => {
+                const saved = await saveLessonNote();
+                if (saved) setLessonNoteModalOpen(false);
+              }}
+            >
+              {lessonNoteSaving ? "שומר…" : "שמור"}
+            </Button>
+          </div>
+        </div>
+      </Modal>
+
+      <Modal
         open={slotNoteModalOpen && Boolean(activeSlotHour)}
         title="הערה לכל השיעורים ביום ובשעה"
         description={
           activeLesson
-            ? `${formatHebrewDate(selectedDate)} · ${formatLessonHours(activeSlotHour ?? 1, 1)} · כל השיעורים בשעה הזאת, בנפרד מהערת השיעור`
+            ? `${formatHebrewDate(selectedDate)} · ${formatLessonHours(activeSlotHour ?? 1, 1)} · כל השיעורים בשעה הזאת, בנפרד מהערת המופע ומהערת השיעור`
             : "כל השיעורים ביום ובשעה הזאת"
         }
         onClose={() => setSlotNoteModalOpen(false)}

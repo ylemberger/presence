@@ -893,6 +893,9 @@ export default async function AttendancePage({ searchParams }: Props) {
     o.linkedOccurrenceIds?.length ? o.linkedOccurrenceIds : [o.id]
   );
 
+  const noteLessonId =
+    params.lessonId || selectedOcc?.lessonId || selectedRaw?.lessonId || null;
+
   const noteQuery = selectedOcc
     ? supabase
         .from("attendance_notes")
@@ -907,6 +910,15 @@ export default async function AttendancePage({ searchParams }: Props) {
           .eq("student_id", params.studentId)
           .maybeSingle()
       : Promise.resolve({ data: null as { body: string | null } | null });
+
+  const lessonNoteQuery = noteLessonId
+    ? supabase
+        .from("attendance_notes")
+        .select("body")
+        .eq("academic_year_id", activeYear.id)
+        .eq("lesson_id", noteLessonId)
+        .maybeSingle()
+    : Promise.resolve({ data: null as { body: string | null } | null });
 
   const dayNotesQuery =
     dayOccurrenceIds.length > 0
@@ -923,13 +935,15 @@ export default async function AttendancePage({ searchParams }: Props) {
     .eq("academic_year_id", activeYear.id)
     .eq("slot_date", selectedDate);
 
-  const [noteRes, dayNotesRes, slotNotesRes] = await Promise.all([
+  const [noteRes, lessonNoteRes, dayNotesRes, slotNotesRes] = await Promise.all([
     noteQuery,
+    lessonNoteQuery,
     dayNotesQuery,
     slotNotesQuery,
   ]);
 
   const noteBody = noteRes.data?.body ?? "";
+  const lessonNoteBody = lessonNoteRes.data?.body ?? "";
   const holidaySets = holidaySetsEarly;
 
   const occurrenceIdsWithNotes = (dayNotesRes.data ?? [])
@@ -1137,6 +1151,7 @@ export default async function AttendancePage({ searchParams }: Props) {
         attendance={attendanceRecords}
         noteBody={noteBody}
         noteOccurrenceId={openOccurrenceId ?? null}
+        lessonNoteBody={lessonNoteBody}
         completeDates={completeDates}
         partialDates={partialDates}
         holidayDates={holidaySets.vacation}

@@ -3601,6 +3601,14 @@ function slotNoteError(error: { message?: string; code?: string } | null): strin
   return hebrewDbError(error, "שמירת ההערה נכשלה. לא נשמר.");
 }
 
+function lessonOrStudentNoteError(error: { message?: string; code?: string } | null): string {
+  const msg = error?.message ?? "";
+  if (/attendance_notes_one_target|check constraint|schema cache|PGRST204/i.test(msg)) {
+    return "לא נשמר במסד: סוג ההערה לא תואם. רענני ונסי שוב.";
+  }
+  return hebrewDbError(error, "שמירת ההערה נכשלה. לא נשמר.");
+}
+
 export async function upsertAttendanceNoteAction(formData: FormData) {
   const yearId = requireId(formData.get("academic_year_id"), "שנה");
   if (isError(yearId)) return yearId;
@@ -3643,27 +3651,21 @@ export async function upsertAttendanceNoteAction(formData: FormData) {
     }
     const row = {
       academic_year_id: yearId,
-      student_id: null,
-      lesson_id: null,
-      lesson_occurrence_id: null,
+      student_id: null as string | null,
+      lesson_id: null as string | null,
+      lesson_occurrence_id: null as string | null,
       slot_date: slotDate,
       slot_lesson_number: slotHour,
       body,
       updated_at: new Date().toISOString(),
     };
+    // Do not require RETURNING length — empty representation used to block a successful write.
     if (existing) {
-      const { data: updated, error } = await supabase
-        .from("attendance_notes")
-        .update(row)
-        .eq("id", existing.id)
-        .select("id");
-      if (error || (updated?.length ?? 0) !== 1) return { error: slotNoteError(error) };
+      const { error } = await supabase.from("attendance_notes").update(row).eq("id", existing.id);
+      if (error) return { error: slotNoteError(error) };
     } else {
-      const { data: inserted, error } = await supabase
-        .from("attendance_notes")
-        .insert(row)
-        .select("id");
-      if (error || (inserted?.length ?? 0) !== 1) return { error: slotNoteError(error) };
+      const { error } = await supabase.from("attendance_notes").insert(row);
+      if (error) return { error: slotNoteError(error) };
     }
     revalidatePath("/attendance");
     return { success: true };
@@ -3701,9 +3703,11 @@ export async function upsertAttendanceNoteAction(formData: FormData) {
 
     const row = {
       academic_year_id: yearId,
-      student_id: null,
-      lesson_id: null,
+      student_id: null as string | null,
+      lesson_id: null as string | null,
       lesson_occurrence_id: occurrenceId,
+      slot_date: null as string | null,
+      slot_lesson_number: null as number | null,
       body,
       updated_at: new Date().toISOString(),
     };
@@ -3718,47 +3722,53 @@ export async function upsertAttendanceNoteAction(formData: FormData) {
     return { success: true };
   }
 
-  const body = requireText(formData.get("body"), "הערה");
-  if (isError(body)) return body;
+  // General note on a whole lesson template, or on one student (not both).
   if (!studentId && !lessonId) return { error: "חסר הקשר להערה" };
   if (studentId && lessonId) return { error: "הערה כללית היא לתלמידה או לשיעור, לא לשניהם" };
+
+  const body = String(formData.get("body") ?? "").trim();
+  const targetQuery = studentId
+    ? supabase
+        .from("attendance_notes")
+        .select("id")
+        .eq("academic_year_id", yearId)
+        .eq("student_id", studentId)
+    : supabase
+        .from("attendance_notes")
+        .select("id")
+        .eq("academic_year_id", yearId)
+        .eq("lesson_id", lessonId!);
+  const { data: existing, error: loadError } = await targetQuery.maybeSingle();
+  if (loadError) return { error: lessonOrStudentNoteError(loadError) };
+
+  if (!body) {
+    if (!existing) {
+      revalidatePath("/attendance");
+      return { success: true };
+    }
+    const { error } = await supabase.from("attendance_notes").delete().eq("id", existing.id);
+    if (error) return { error: lessonOrStudentNoteError(error) };
+    revalidatePath("/attendance");
+    return { success: true };
+  }
 
   const row = {
     academic_year_id: yearId,
     student_id: studentId,
     lesson_id: lessonId,
+    lesson_occurrence_id: null as string | null,
+    slot_date: null as string | null,
+    slot_lesson_number: null as number | null,
     body,
     updated_at: new Date().toISOString(),
   };
 
-  if (studentId) {
-    const { data: existing } = await supabase
-      .from("attendance_notes")
-      .select("id")
-      .eq("academic_year_id", yearId)
-      .eq("student_id", studentId)
-      .maybeSingle();
-    if (existing) {
-      const { error } = await supabase.from("attendance_notes").update(row).eq("id", existing.id);
-      if (error) return { error: error.message };
-    } else {
-      const { error } = await supabase.from("attendance_notes").insert(row);
-      if (error) return { error: error.message };
-    }
+  if (existing) {
+    const { error } = await supabase.from("attendance_notes").update(row).eq("id", existing.id);
+    if (error) return { error: lessonOrStudentNoteError(error) };
   } else {
-    const { data: existing } = await supabase
-      .from("attendance_notes")
-      .select("id")
-      .eq("academic_year_id", yearId)
-      .eq("lesson_id", lessonId!)
-      .maybeSingle();
-    if (existing) {
-      const { error } = await supabase.from("attendance_notes").update(row).eq("id", existing.id);
-      if (error) return { error: error.message };
-    } else {
-      const { error } = await supabase.from("attendance_notes").insert(row);
-      if (error) return { error: error.message };
-    }
+    const { error } = await supabase.from("attendance_notes").insert(row);
+    if (error) return { error: lessonOrStudentNoteError(error) };
   }
 
   revalidatePath("/attendance");
