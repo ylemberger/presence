@@ -402,7 +402,6 @@ export function AttendanceBoard({
   const reasonsRef = useRef(reasons);
   reasonsRef.current = reasons;
   const hydratedOccurrenceId = useRef<string | undefined>(undefined);
-  const autoSyncedLesson = useRef<string | null>(null);
 
   useEffect(() => {
     setDayOccurrences(forThisTeacher(dayOccurrencesProp));
@@ -456,32 +455,8 @@ export function AttendanceBoard({
     studentId && (lessonId || (subject && selectedLessonOccurrences.length > 0))
   );
 
-  // Named-only never auto-assigns — that re-inflated whole-grade leftovers (~149).
-  // A class lesson still syncs once, so automatic links outside the class can close.
-  useEffect(() => {
-    if (!canWrite || !activeLesson) return;
-    const meta = lessons.find((l) => l.id === activeLesson.lessonId);
-    if (meta?.namedOnly) return;
-    const narrowedAudience =
-      (meta?.classIds?.length ?? 0) > 0 ||
-      (meta?.trackIds?.length ?? 0) > 0 ||
-      (meta?.specializationIds?.length ?? 0) > 0;
-    // A class lesson can already list the whole grade. Sync once so those leftovers close.
-    if (lessonStudents.length > 0 && !narrowedAudience) return;
-    const lessonIdToSync = activeLesson.lessonId;
-    if (autoSyncedLesson.current === lessonIdToSync) return;
-    autoSyncedLesson.current = lessonIdToSync;
-    void (async () => {
-      const result = await syncLessonStudentsAction(lessonIdToSync, yearId);
-      if (
-        result &&
-        "success" in result &&
-        ((result.assigned ?? 0) > 0 || (result.closed ?? 0) > 0)
-      ) {
-        router.refresh();
-      }
-    })();
-  }, [canWrite, activeLesson, yearId, router, lessonStudents.length, lessons]);
+  // Roster leftovers are filtered on the server (lessonRosterKeepsLink).
+  // Do not sync+refresh here — that reloaded the page mid-marking and felt like saves were lost.
 
   useEffect(() => {
     setNote(noteBody);

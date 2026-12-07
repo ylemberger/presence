@@ -4279,10 +4279,12 @@ async function writeAttendanceRecords(
   let written = 0;
   for (let i = 0; i < unique.length; i += ATTENDANCE_WRITE_CHUNK) {
     const chunk = unique.slice(i, i + ATTENDANCE_WRITE_CHUNK);
-    const { data: saved, error } = await supabase
+    // Upsert is all-or-nothing per statement. Do not treat a short/empty RETURNING
+    // payload as failure — PostgREST can omit rows even when the write succeeded,
+    // and that used to revert marks in the UI.
+    const { error } = await supabase
       .from("attendance")
-      .upsert(chunk, { onConflict: "student_id,lesson_occurrence_id" })
-      .select("student_id, lesson_occurrence_id");
+      .upsert(chunk, { onConflict: "student_id,lesson_occurrence_id" });
     if (error) {
       const detail = `${error.message ?? ""} ${error.details ?? ""} ${error.hint ?? ""}`.toLowerCase();
       if (detail.includes("attendance_reason") || (error.code === "23514" && detail.includes("reason"))) {
@@ -4302,13 +4304,28 @@ async function writeAttendanceRecords(
       }
       return { error: "לא נשמר במסד. נסי שוב. אם זה חוזר — רענני את הדף והתחברי מחדש." };
     }
-    if ((saved?.length ?? 0) !== chunk.length) {
-      return {
-        error:
-          "לא נשמר במסד במלואו (חלק מהשורות לא חזרו). רענני ובדקי אם הסימון באמת נשמר.",
-      };
+
+    // Confirm the planned keys exist after the write (read path, not RETURNING).
+    const occIds = [...new Set(chunk.map((row) => row.lesson_occurrence_id))];
+    const studentIds = [...new Set(chunk.map((row) => row.student_id))];
+    const expected = new Set(chunk.map((row) => `${row.student_id}::${row.lesson_occurrence_id}`));
+    const { data: verified, error: verifyError } = await supabase
+      .from("attendance")
+      .select("student_id, lesson_occurrence_id")
+      .in("lesson_occurrence_id", occIds)
+      .in("student_id", studentIds);
+    if (verifyError) {
+      return { error: "נכתב במסד אבל לא ניתן לאשר את השמירה. רענני ובדקי את הסימון." };
     }
-    written += saved.length;
+    const found = new Set(
+      (verified ?? []).map((row) => `${row.student_id}::${row.lesson_occurrence_id}`)
+    );
+    for (const key of expected) {
+      if (!found.has(key)) {
+        return { error: "לא נשמר במסד במלואו. רענני ונסי שוב." };
+      }
+    }
+    written += chunk.length;
   }
   if (written !== unique.length) {
     return { error: "לא נשמר במסד במלואו. נסי שוב." };

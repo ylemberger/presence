@@ -6,7 +6,7 @@ import { LessonsByDate, type CalendarMeeting } from "./LessonsByDate";
 import { type LessonFormDraft } from "./LessonsForm";
 import { LessonsFormDialog } from "./LessonsFormDialog";
 import { LessonsFilters } from "./LessonsFilters";
-import { filterFixedGrades } from "@/lib/years/grades";
+import { filterFixedGrades, isYearGGradeName } from "@/lib/years/grades";
 import type { Lesson } from "@/types/database";
 import {
   audienceForLesson,
@@ -14,6 +14,8 @@ import {
   repairOpenLessonRosters,
   isNamedOnlyLesson,
   lessonMatchesAudienceFilter,
+  lessonRosterKeepsLink,
+  type LessonScope,
 } from "@/lib/lessons/autoAssign";
 import { describeAudienceScope } from "@/lib/validation";
 import { formatLessonOptionLabel } from "@/lib/lessons/hours";
@@ -158,7 +160,9 @@ export default async function LessonsPage({ searchParams }: Props) {
       supabase.from("lesson_audience").select("lesson_id, grade_id, class_id, track_id, specialization_id"),
       supabase
         .from("student_assignments")
-        .select("student_id, students(id, full_name, is_active)")
+        .select(
+          "student_id, class_id, track_id, specialization_id, secondary_specialization_id, grade_id, is_psychology, students(id, full_name, is_active)"
+        )
         .eq("academic_year_id", activeYear.id)
         .is("end_date", null),
       supabase
@@ -276,6 +280,47 @@ export default async function LessonsPage({ searchParams }: Props) {
   const excludedPairs = new Set(
     exclusionRows.map((row) => `${row.lesson_id}::${row.student_id}`)
   );
+  const yearGGradeIds = new Set(
+    (grades.data ?? []).filter((grade) => isYearGGradeName(grade.name)).map((grade) => grade.id)
+  );
+  const placementByStudent = new Map<
+    string,
+    {
+      class_id: string;
+      track_id: string;
+      specialization_id: string | null;
+      secondary_specialization_id: string | null;
+      grade_id: string;
+      is_psychology: boolean | null;
+    }
+  >();
+  for (const row of yearStudentsRes.data ?? []) {
+    if (!row.student_id || !row.class_id || !row.track_id || !row.grade_id) continue;
+    placementByStudent.set(row.student_id, {
+      class_id: row.class_id,
+      track_id: row.track_id,
+      specialization_id: row.specialization_id,
+      secondary_specialization_id: row.secondary_specialization_id,
+      grade_id: row.grade_id,
+      is_psychology: row.is_psychology,
+    });
+  }
+  const scopeByLesson = new Map<string, LessonScope>(
+    filteredLessons.map((lesson) => [
+      lesson.id,
+      {
+        id: lesson.id,
+        class_id: lesson.class_id,
+        track_id: lesson.track_id,
+        specialization_id: lesson.specialization_id,
+        billing_type: lesson.billing_type,
+        grade_id: lesson.grade_id ?? "",
+        for_psychology: Boolean(lesson.for_psychology),
+        audience_kind: (lesson as { audience_kind?: string | null }).audience_kind,
+        audience: audienceForLesson(lesson, audienceByLesson),
+      },
+    ])
+  );
 
   const studentCountByLesson = new Map<string, number>();
   const studentsByLesson = new Map<
@@ -292,8 +337,18 @@ export default async function LessonsPage({ searchParams }: Props) {
   >();
   for (const row of slaRows) {
     if (excludedPairs.has(`${row.lesson_id}::${row.student_id}`)) continue;
-    // Named-only roster is the manual list — ignore leftover automatic whole-grade links.
-    if (namedLessonIds.has(row.lesson_id) && row.assignment_type !== "manual") continue;
+    const scope = scopeByLesson.get(row.lesson_id);
+    if (
+      scope &&
+      !lessonRosterKeepsLink(
+        row.assignment_type,
+        placementByStudent.get(row.student_id) ?? null,
+        scope,
+        yearGGradeIds
+      )
+    ) {
+      continue;
+    }
     const embedded = embedOne<{
       id: string;
       full_name: string;

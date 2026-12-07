@@ -172,6 +172,37 @@ export function studentMatchesLesson(placement: Placement, lesson: LessonScope):
   return true;
 }
 
+/**
+ * Roster count for a class, track, specialization, or psychology lesson.
+ * Manual names stay. Automatic links stay only when the open placement still matches.
+ * A whole-grade lesson keeps its automatic links. Named lessons keep only manual names.
+ */
+export function lessonRosterKeepsLink(
+  assignmentType: string | null | undefined,
+  placement: {
+    class_id: string;
+    track_id: string;
+    specialization_id: string | null;
+    secondary_specialization_id?: string | null;
+    grade_id: string;
+    is_psychology?: boolean | null;
+  } | null,
+  lesson: LessonScope,
+  yearGGradeIds?: Set<string>
+): boolean {
+  if (assignmentType === "manual") return true;
+  if (isNamedOnlyLesson(lesson)) return false;
+  const audience = audienceOf(lesson);
+  const narrowed =
+    Boolean(lesson.for_psychology) ||
+    audience.class_ids.length > 0 ||
+    audience.track_ids.length > 0 ||
+    audience.specialization_ids.length > 0;
+  if (!narrowed) return true;
+  if (!placement?.class_id || !placement.track_id || !placement.grade_id) return false;
+  return studentMatchesLesson(placementFromRow(placement, yearGGradeIds), lesson);
+}
+
 export function lessonMismatchMessage(placement: Placement, lesson: LessonScope): string | null {
   if (studentMatchesLesson(placement, lesson)) return null;
   if (lesson.for_psychology) {

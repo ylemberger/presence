@@ -27,6 +27,17 @@ export type ShellStudent = {
   is_active?: boolean;
 };
 
+/** Open placement used to drop whole-grade leftovers from a class lesson's roster. */
+export type ShellPlacement = {
+  studentId: string;
+  classId: string;
+  trackId: string;
+  specializationId: string | null;
+  secondarySpecializationId: string | null;
+  gradeId: string;
+  isPsychology: boolean;
+};
+
 export type ShellLesson = {
   id: string;
   subject: string;
@@ -55,6 +66,7 @@ export type AttendanceShell = {
   lessons: ShellLesson[];
   subjects: string[];
   allStudents: ShellStudent[];
+  placements: ShellPlacement[];
   audienceByLesson: Map<string, LessonAudienceIds>;
   poolCatalog: PoolCatalog;
   holidayRows: Array<{ start_date: string; end_date: string; kind?: string | null }>;
@@ -66,6 +78,7 @@ type CachedShell = {
   lessons: ShellLesson[];
   subjects: string[];
   allStudents: ShellStudent[];
+  placements: ShellPlacement[];
   audienceRows: AudienceRow[];
   pools: PoolCatalog["pools"];
   members: PoolCatalog["members"];
@@ -80,6 +93,7 @@ function inflate(yearId: string, cached: CachedShell): AttendanceShell {
     lessons: cached.lessons,
     subjects: cached.subjects,
     allStudents: cached.allStudents,
+    placements: cached.placements ?? [],
     audienceByLesson: audienceMapFromRows(cached.audienceRows),
     poolCatalog: buildPoolCatalog(cached.pools, cached.members),
     holidayRows: cached.holidayRows,
@@ -88,7 +102,7 @@ function inflate(yearId: string, cached: CachedShell): AttendanceShell {
 }
 
 export const loadAttendanceShell = cache(async (yearId: string): Promise<AttendanceShell> => {
-  const key = `attendance-shell:${yearId}`;
+  const key = `attendance-shell:v2:${yearId}`;
   const cached = readShellCache<CachedShell>(key);
   if (cached) return inflate(yearId, cached);
 
@@ -130,12 +144,15 @@ export const loadAttendanceShell = cache(async (yearId: string): Promise<Attenda
       class_id: string | null;
       track_id: string | null;
       specialization_id: string | null;
+      secondary_specialization_id: string | null;
+      grade_id: string | null;
+      is_psychology: boolean | null;
       students: unknown;
     }>((from, to) =>
       supabase
         .from("student_assignments")
         .select(
-          "student_id, class_id, track_id, specialization_id, students(id, full_name, first_name, last_name, is_active)"
+          "student_id, class_id, track_id, specialization_id, secondary_specialization_id, grade_id, is_psychology, students(id, full_name, first_name, last_name, is_active)"
         )
         .eq("academic_year_id", yearId)
         .is("end_date", null)
@@ -228,9 +245,20 @@ export const loadAttendanceShell = cache(async (yearId: string): Promise<Attenda
   );
 
   const allStudentsMap = new Map<string, ShellStudent>();
+  const placements: ShellPlacement[] = [];
   for (const row of studentRows) {
     const s = embedOne<ShellStudent>(row.students);
     if (s?.is_active) allStudentsMap.set(s.id, s);
+    if (!row.student_id || !row.class_id || !row.track_id || !row.grade_id) continue;
+    placements.push({
+      studentId: row.student_id,
+      classId: row.class_id,
+      trackId: row.track_id,
+      specializationId: row.specialization_id,
+      secondarySpecializationId: row.secondary_specialization_id,
+      gradeId: row.grade_id,
+      isPsychology: Boolean(row.is_psychology),
+    });
   }
   const allStudents = [...allStudentsMap.values()].sort(compareStudentsByLastName);
 
@@ -239,6 +267,7 @@ export const loadAttendanceShell = cache(async (yearId: string): Promise<Attenda
     lessons,
     subjects,
     allStudents,
+    placements,
     audienceRows,
     pools: poolCatalog.pools,
     members: poolCatalog.members,

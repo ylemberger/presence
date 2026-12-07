@@ -21,7 +21,10 @@ import {
   audienceForLesson,
   isNamedOnlyLesson,
   lessonMatchesAudienceFilter,
+  lessonRosterKeepsLink,
+  type LessonScope,
 } from "@/lib/lessons/autoAssign";
+import { isYearGGradeName } from "@/lib/years/grades";
 import { audienceKey } from "@/lib/lessons/group-label";
 import { calcUnitForLesson, lessonIdsInCalcUnit } from "@/lib/attendance/pools";
 import { loadAttendanceShell, type ShellLesson, type ShellStudent } from "@/lib/attendance/load-shell";
@@ -340,6 +343,37 @@ export default async function AttendancePage({ searchParams }: Props) {
   const dayOccurrences = monthOccurrences.filter((o) => o.date === selectedDate);
   const allStudentsMap = new Map(shell.allStudents.map((s) => [s.id, s]));
   const allStudents = shell.allStudents;
+  const yearGGradeIds = new Set(
+    (catalog.grades ?? [])
+      .filter((grade) => isYearGGradeName(grade.name))
+      .map((grade) => grade.id)
+  );
+  const placementByStudent = new Map(shell.placements.map((row) => [row.studentId, row]));
+
+  function scopeForLesson(lessonId: string): LessonScope | null {
+    const lesson = lessonById.get(lessonId);
+    if (!lesson) return null;
+    return {
+      id: lesson.id,
+      class_id: lesson.classId,
+      track_id: lesson.trackId,
+      specialization_id: lesson.specializationId,
+      billing_type: lesson.billing_type ?? "mandatory",
+      grade_id: lesson.gradeId ?? "",
+      for_psychology: lesson.for_psychology,
+      audience_kind: lesson.audience_kind,
+      audience: audienceForLesson(
+        {
+          id: lesson.id,
+          grade_id: lesson.gradeId,
+          class_id: lesson.classId,
+          track_id: lesson.trackId,
+          specialization_id: lesson.specializationId,
+        },
+        audienceByLesson
+      ),
+    };
+  }
 
   const selectedRaw =
     params.occurrenceId && dayOccurrences.find((o) => o.id === params.occurrenceId)
@@ -502,8 +536,30 @@ export default async function AttendancePage({ searchParams }: Props) {
   const linksByLesson = new Map<string, typeof monthLinks>();
   for (const link of monthLinks) {
     if (excludedPairs.has(`${link.lesson_id}::${link.student_id}`)) continue;
-    // Named lessons keep only the hand-picked list. Leftover whole-grade links stay off the count.
-    if (namedLessonIds.has(link.lesson_id) && link.assignment_type !== "manual") continue;
+    // A class / track / specialization lesson does not count leftover whole-grade links.
+    // Named lessons keep only the hand-picked list. Marks on the dropped links stay in the database.
+    const scope = scopeForLesson(link.lesson_id);
+    const placement = placementByStudent.get(link.student_id);
+    if (
+      scope &&
+      !lessonRosterKeepsLink(
+        link.assignment_type,
+        placement
+          ? {
+              class_id: placement.classId,
+              track_id: placement.trackId,
+              specialization_id: placement.specializationId,
+              secondary_specialization_id: placement.secondarySpecializationId,
+              grade_id: placement.gradeId,
+              is_psychology: placement.isPsychology,
+            }
+          : null,
+        scope,
+        yearGGradeIds
+      )
+    ) {
+      continue;
+    }
     const list = linksByLesson.get(link.lesson_id);
     if (list) list.push(link);
     else linksByLesson.set(link.lesson_id, [link]);
@@ -557,29 +613,40 @@ export default async function AttendancePage({ searchParams }: Props) {
       );
     }
   } else if (lessonSearchCounts) {
-    const countedIds = new Set(yearOccIdsForCounts);
-    const namedOccIds = [...countedIds].filter((id) => {
-      const meta = occLessonDate.get(id);
-      return Boolean(meta && namedLessonIds.has(meta.lessonId));
-    });
-    if (namedOccIds.length > 0) {
-      const studentIds = new Set<string>();
-      for (const lessonId of linkLessonIds) {
-        if (!namedLessonIds.has(lessonId)) continue;
-        for (const link of linksFor(lessonId)) {
-          const student = rosterStudent(link);
-          if (student) studentIds.add(student.id);
-        }
+    // One selected lesson only — recount with the filtered roster so class leftovers
+    // do not inflate year-list numbers. Avoid scanning every narrowed lesson in the year.
+    const studentIds = new Set<string>();
+    let needsRosterFilter = false;
+    for (const lessonId of linkLessonIds) {
+      const scope = scopeForLesson(lessonId);
+      const audience = scope?.audience;
+      const narrowed = Boolean(
+        namedLessonIds.has(lessonId) ||
+          scope?.for_psychology ||
+          (audience &&
+            (audience.class_ids.length > 0 ||
+              audience.track_ids.length > 0 ||
+              audience.specialization_ids.length > 0))
+      );
+      if (!narrowed) continue;
+      needsRosterFilter = true;
+      for (const link of linksFor(lessonId)) {
+        const student = rosterStudent(link);
+        if (student) studentIds.add(student.id);
       }
+    }
+    if (needsRosterFilter) {
       if (studentIds.size === 0) {
-        for (const id of namedOccIds) markedCountByOccurrence.set(id, 0);
+        for (const id of yearOccIdsForCounts) markedCountByOccurrence.set(id, 0);
       } else {
         const recount = await fetchAttendanceCountsByOccurrence(
           supabase,
-          namedOccIds,
+          yearOccIdsForCounts,
           [...studentIds]
         );
-        for (const id of namedOccIds) markedCountByOccurrence.set(id, recount.get(id) ?? 0);
+        for (const id of yearOccIdsForCounts) {
+          markedCountByOccurrence.set(id, recount.get(id) ?? 0);
+        }
       }
     }
   }
@@ -587,8 +654,19 @@ export default async function AttendancePage({ searchParams }: Props) {
   const studentCounts = new Map<string, number>();
   const markedCounts = new Map<string, number>();
   for (const occ of dayOccurrences) {
-    studentCounts.set(occ.id, countRoster(occ.lessonId, occ.date));
-    markedCounts.set(occ.id, markedCountByOccurrence.get(occ.id) ?? 0);
+    const roster = rosterIds(occ.lessonId, occ.date);
+    studentCounts.set(occ.id, roster.size);
+    let marked = 0;
+    let sawLoadedRow = false;
+    for (const row of monthAttendance) {
+      if (row.lesson_occurrence_id !== occ.id) continue;
+      sawLoadedRow = true;
+      if (roster.has(row.student_id)) marked += 1;
+    }
+    markedCounts.set(
+      occ.id,
+      sawLoadedRow ? marked : (markedCountByOccurrence.get(occ.id) ?? 0)
+    );
   }
 
   const dayBlocks = mergeAttendanceBlocks(
