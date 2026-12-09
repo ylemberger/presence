@@ -3587,16 +3587,24 @@ export async function setOccurrenceGapHandlingAction(
 
 function occurrenceNoteError(error: { message?: string; code?: string } | null): string {
   const msg = error?.message ?? "";
-  if (/lesson_occurrence_id|schema cache|PGRST204|attendance_notes_one_target|check constraint/i.test(msg)) {
-    return "הערת מופע עדיין לא פתוחה במסד. הריצי supabase/patches/030_occurrence_notes.sql ואז רענני. לא נשמר.";
+  if (
+    /lesson_occurrence_id|schema cache|PGRST204|PGRST205|attendance_notes_one_target|check constraint|column .* does not exist/i.test(
+      msg
+    )
+  ) {
+    return "הערת מופע עדיין לא במסד. ב-Supabase → SQL Editor הריצי את supabase/patches/030_occurrence_notes.sql (בטוח להריץ שוב), ואז רענני. לא נשמר.";
   }
   return hebrewDbError(error, "שמירת ההערה נכשלה. לא נשמר.");
 }
 
 function slotNoteError(error: { message?: string; code?: string } | null): string {
   const msg = error?.message ?? "";
-  if (/slot_date|slot_lesson_number|schema cache|PGRST204|attendance_notes_one_target|check constraint/i.test(msg)) {
-    return "הערת יום ושעה עדיין לא פתוחה במסד. הריצי supabase/patches/035_slot_notes.sql ואז רענני. לא נשמר.";
+  if (
+    /slot_date|slot_lesson_number|schema cache|PGRST204|PGRST205|attendance_notes_one_target|check constraint|column .* does not exist/i.test(
+      msg
+    )
+  ) {
+    return "הערת יום ושעה עדיין לא במסד. ב-Supabase → SQL Editor הריצי את הקובץ supabase/patches/035_slot_notes.sql (בטוח להריץ שוב), ואז רענני את האתר. לא נשמר.";
   }
   return hebrewDbError(error, "שמירת ההערה נכשלה. לא נשמר.");
 }
@@ -4031,11 +4039,12 @@ export async function reassignOccurrenceLessonAction(payload: {
   }
 
   const toMoveIds = toMove.map((row) => row.id);
-  const { data: updated, error: updateError } = await supabase
+  // Do not require RETURNING length — empty representation used to report failure
+  // after the lesson_id was already updated, so the meeting vanished from both views.
+  const { error: updateError } = await supabase
     .from("lesson_occurrences")
     .update({ lesson_id: targetLessonId })
-    .in("id", toMoveIds)
-    .select("id");
+    .in("id", toMoveIds);
   if (updateError) {
     if (updateError.code === "23505") {
       return {
@@ -4044,8 +4053,23 @@ export async function reassignOccurrenceLessonAction(payload: {
     }
     return { error: hebrewDbError(updateError, "העברת המופע נכשלה. לא נשמר.") };
   }
-  if ((updated?.length ?? 0) !== toMoveIds.length) {
-    return { error: "לא כל המופעים הועברו. נסי שוב." };
+
+  const { data: confirmed, error: confirmError } = await supabase
+    .from("lesson_occurrences")
+    .select("id, lesson_id")
+    .in("id", toMoveIds);
+  if (confirmError) {
+    return {
+      error:
+        "ייתכן שהמופע הועבר אבל לא ניתן לאשר. רענני וחפשי בשיעור היעד לפי תאריך.",
+    };
+  }
+  const movedOk = (confirmed ?? []).filter((row) => row.lesson_id === targetLessonId);
+  if (movedOk.length !== toMoveIds.length) {
+    return {
+      error:
+        "לא כל המופעים הועברו לשיעור היעד. רענני ובדקי את שני השיעורים לפי התאריך.",
+    };
   }
 
   const marks: { student_id: string; lesson_occurrence_id: string }[] = [];
@@ -4139,10 +4163,9 @@ export async function reassignOccurrenceLessonAction(payload: {
     }
 
     if (toInsert.length > 0) {
-      const { data: inserted, error: insertError } = await supabase
+      const { error: insertError } = await supabase
         .from("student_lesson_assignments")
-        .insert(toInsert)
-        .select("id");
+        .insert(toInsert);
       if (insertError) {
         return {
           error: hebrewDbError(
@@ -4151,10 +4174,7 @@ export async function reassignOccurrenceLessonAction(payload: {
           ),
         };
       }
-      if ((inserted?.length ?? 0) !== toInsert.length) {
-        return { error: "המופע הועבר, אבל לא כל השיוכים נשמרו" };
-      }
-      assigned = inserted.length;
+      assigned = toInsert.length;
     }
 
     for (const chunk of chunkIds(markedStudentIds)) {
@@ -4561,7 +4581,10 @@ export async function bulkAttendanceAction(
     student_id: u.studentId,
     lesson_occurrence_id: u.occurrenceId,
     status: u.status,
-    reason: u.status === "absent" ? normalizeAbsenceReason(u.reason) : null,
+    reason:
+      u.status === "absent" || u.status === "late"
+        ? normalizeAbsenceReason(u.reason)
+        : null,
   }));
   const written = await writeAttendanceRecords(supabase, records);
   if ("error" in written) return written;

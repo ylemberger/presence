@@ -869,7 +869,8 @@ export function AttendanceBoard({
               studentId: item.sid,
               occurrenceId,
               status: item.status,
-              reason: item.status === "absent" ? item.reason : null,
+              reason:
+                item.status === "absent" || item.status === "late" ? item.reason : null,
             }))
         );
 
@@ -933,7 +934,7 @@ export function AttendanceBoard({
       const gen = saveGen.current[k];
 
       setDraft((prev) => ({ ...prev, [k]: status }));
-      if (status !== "absent") {
+      if (status === "present") {
         setReasons((prev) => ({ ...prev, [k]: null }));
       }
       setMessage(null);
@@ -960,7 +961,7 @@ export function AttendanceBoard({
         sid,
         ids,
         status,
-        reason: status === "absent" ? reason ?? null : null,
+        reason: status === "absent" || status === "late" ? reason ?? null : null,
         previous,
         previousReason,
         markComplete: opts?.markComplete,
@@ -1092,7 +1093,9 @@ export function AttendanceBoard({
       const next = { ...prev };
       for (const row of records) {
         next[keyOf(row.student_id, occurrenceId)] =
-          row.status === "absent" ? ((row.reason as string | null) ?? null) : null;
+          row.status === "absent" || row.status === "late"
+            ? ((row.reason as string | null) ?? null)
+            : null;
       }
       return next;
     });
@@ -1322,10 +1325,19 @@ export function AttendanceBoard({
     setSyncing(false);
   }
 
+  function reportNoteFailure(text: string) {
+    setMessage(text);
+    try {
+      window.alert(text);
+    } catch {
+      // sticky banner still shows
+    }
+  }
+
   async function saveNote() {
     const targetOccurrenceId = activeOccurrenceId || noteOccurrenceId;
     if (!targetOccurrenceId) {
-      setMessage("לא נמצא מפגש להערה. בחרי מפגש מהרשימה ונסי שוב.");
+      reportNoteFailure("לא נמצא מפגש להערה. בחרי מפגש מהרשימה ונסי שוב.");
       return false;
     }
     setNoteSaving(true);
@@ -1333,10 +1345,17 @@ export function AttendanceBoard({
     fd.set("academic_year_id", yearId);
     fd.set("body", note);
     fd.set("lesson_occurrence_id", targetOccurrenceId);
-    const result = await upsertAttendanceNoteAction(fd);
+    let result: { error?: string; success?: boolean };
+    try {
+      result = await upsertAttendanceNoteAction(fd);
+    } catch {
+      setNoteSaving(false);
+      reportNoteFailure("שמירת הערת המופע נכשלה (שגיאת רשת). נסי שוב.");
+      return false;
+    }
     setNoteSaving(false);
     if (result && "error" in result && result.error) {
-      setMessage(result.error);
+      reportNoteFailure(result.error);
       return false;
     }
     setMessage(note.trim() ? "ההערה נשמרה למופע הזה" : "ההערה הוסרה מהמופע הזה");
@@ -1347,7 +1366,7 @@ export function AttendanceBoard({
   async function saveLessonNote() {
     const targetLessonId = activeLesson?.lessonId || lessonId;
     if (!targetLessonId) {
-      setMessage("לא נמצא שיעור להערה. בחרי שיעור ונסי שוב.");
+      reportNoteFailure("לא נמצא שיעור להערה. בחרי שיעור ונסי שוב.");
       return false;
     }
     setLessonNoteSaving(true);
@@ -1355,10 +1374,17 @@ export function AttendanceBoard({
     fd.set("academic_year_id", yearId);
     fd.set("body", lessonNote);
     fd.set("lesson_id", targetLessonId);
-    const result = await upsertAttendanceNoteAction(fd);
+    let result: { error?: string; success?: boolean };
+    try {
+      result = await upsertAttendanceNoteAction(fd);
+    } catch {
+      setLessonNoteSaving(false);
+      reportNoteFailure("שמירת הערת השיעור נכשלה (שגיאת רשת). נסי שוב.");
+      return false;
+    }
     setLessonNoteSaving(false);
     if (result && "error" in result && result.error) {
-      setMessage(result.error);
+      reportNoteFailure(result.error);
       return false;
     }
     setMessage(
@@ -1391,17 +1417,27 @@ export function AttendanceBoard({
   }, [studentId, teacherId, lessonId]);
 
   async function saveSlotNote() {
-    if (!activeSlotHour) return false;
+    if (!activeSlotHour) {
+      reportNoteFailure("לא נמצאה שעה להערה. בחרי מפגש עם שעה ונסי שוב.");
+      return false;
+    }
     setSlotNoteSaving(true);
     const fd = new FormData();
     fd.set("academic_year_id", yearId);
     fd.set("body", slotNote);
     fd.set("slot_date", selectedDate);
     fd.set("slot_lesson_number", String(activeSlotHour));
-    const result = await upsertAttendanceNoteAction(fd);
+    let result: { error?: string; success?: boolean };
+    try {
+      result = await upsertAttendanceNoteAction(fd);
+    } catch {
+      setSlotNoteSaving(false);
+      reportNoteFailure("שמירת הערת היום והשעה נכשלה (שגיאת רשת). נסי שוב.");
+      return false;
+    }
     setSlotNoteSaving(false);
     if (result && "error" in result && result.error) {
-      setMessage(result.error);
+      reportNoteFailure(result.error);
       return false;
     }
     setMessage(
@@ -2095,7 +2131,7 @@ export function AttendanceBoard({
                             onPick={(s) => pickStatus(studentId, o.id, s, reasons[k])}
                             compact
                           />
-                          {draft[k] === "absent" ? (
+                          {draft[k] === "absent" || draft[k] === "late" ? (
                             <AbsenceNoteField
                               value={reasons[k] ?? null}
                               onCommit={(reason) => void setReason(studentId, o.id, reason)}
@@ -2535,7 +2571,7 @@ export function AttendanceBoard({
                 ) : null}
                 {canWrite && activeOccurrenceId && activeLesson.status !== "cancelled" && (
                   <ReassignOccurrenceLesson
-                    occurrenceIds={linkedOccurrenceIds(activeLesson, activeOccurrenceId)}
+                    occurrenceIds={attendanceTargetIds(activeLesson, activeOccurrenceId)}
                     currentLessonId={activeLesson.lessonId}
                     occurrenceDate={activeLesson.date}
                     lessons={lessons}
@@ -2926,22 +2962,27 @@ export function AttendanceBoard({
                           onPick={(s) => pickStatus(student.id, activeOccurrenceId!, s, reasons[k])}
                         />
                       )}
-                      {(multiHour ? hourMarks.some((h) => h.status === "absent") : draft[k] === "absent") && (
+                      {(multiHour
+                        ? hourMarks.some((h) => h.status === "absent" || h.status === "late")
+                        : draft[k] === "absent" || draft[k] === "late") && (
                         <AbsenceNoteField
                           value={
                             (multiHour
                               ? reasons[
                                   keyOf(
                                     student.id,
-                                    hourMarks.find((h) => h.status === "absent")?.id ??
-                                      activeOccurrenceId!
+                                    hourMarks.find(
+                                      (h) => h.status === "absent" || h.status === "late"
+                                    )?.id ?? activeOccurrenceId!
                                   )
                                 ]
                               : reasons[k]) ?? null
                           }
                           onCommit={(reason) => {
                             const ids = multiHour
-                              ? hourMarks.filter((h) => h.status === "absent").map((h) => h.id)
+                              ? hourMarks
+                                  .filter((h) => h.status === "absent" || h.status === "late")
+                                  .map((h) => h.id)
                               : [activeOccurrenceId!];
                             for (const id of ids) void setReason(student.id, id, reason);
                           }}

@@ -39,7 +39,7 @@ export function AbsenceNoteField({
         maxLength={ABSENCE_NOTE_MAX}
         value={text}
         placeholder="הערה — בחירה או כתיבה"
-        aria-label="הערת היעדרות"
+        aria-label="הערה לחיסור או איחור"
         className="min-w-[10rem] max-w-[16rem] rounded-md border border-outline-variant/60 bg-surface-container-lowest px-2 py-1 font-body-sm text-body-sm text-on-surface focus:border-secondary focus:outline-none focus:ring-1 focus:ring-secondary/30"
         onFocus={() => setFocused(true)}
         onBlur={(e) => {

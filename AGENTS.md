@@ -21,7 +21,7 @@
 ## נוכחות
 
 - סטטוסים: `present` / `absent` / `late` (עברית: נוכחת / נעדרה / איחור).
-- **הערת היעדרות:** הרשימה מחלה / רשות / משפחתי / לא מוצדק נשארת, ואפשר גם לכתוב טקסט חופשי (עד 200 תווים) באותו שדה `attendance.reason`. פירוט: [`.cursor/rules/absence-note-free-text.mdc`](.cursor/rules/absence-note-free-text.mdc).
+- **הערת היעדרות/איחור:** אותו שדה בחיסור ובאיחור — מחלה / רשות / משפחתי / לא מוצדק או טקסט חופשי (עד 200 תווים) ב-`attendance.reason`. פירוט: [`.cursor/rules/absence-note-free-text.mdc`](.cursor/rules/absence-note-free-text.mdc).
 - **איחור:** כל שני איחורים = חיסור אחד. איחור בודד שנשאר בסוף נספר כנוכחות.
 - **יחידת חישוב:** כל שיעור לבד, אלא אם קיבוץ ידני ב-`attendance_pools` (רק אותה קבוצה — לא לפי שם מקצוע).
 - **משך:** `period_count` הוא מספר מפגשי נוכחות נפרדים באותו יום, שעה אחרי שעה. שעה 3 למשך 3 = מפגשים בשעות 3, 4 ו־5, לא מפגש אחד. «אחרי צהריים» גם כן: משך 3 = מפגשים 14, 15 ו־16. פירוט: [`.cursor/rules/lesson-hour-meetings.mdc`](.cursor/rules/lesson-hour-meetings.mdc).
@@ -41,7 +41,7 @@
 - טיפוסים ב-`src/types/database.ts` — עדכן יחד עם מיגרציה.
 - רכיבי UI משותפים ב-`src/components/ui/`.
 - **יציבות UI:** שינוי עיצוב/חלון לא ישבור זרימות קיימות (יצירה/עריכה/סגירה). פירוט: [`.cursor/rules/ui-stability.mdc`](.cursor/rules/ui-stability.mdc).
-- **לא להסיר קיים:** אופציה חדשה מתווספת ליד הישנה, לא מחליפה אותה. פירוט: [`.cursor/rules/dont-remove-existing-actions.mdc`](.cursor/rules/dont-remove-existing-actions.mdc).
+- **לא להסיר קיים:** אופציה/כלל חדשים מתווספים ליד הישנים, לא במקומם. כפתור שעבד חייב להישאר אחרי תוספת. פירוט: [`.cursor/rules/dont-remove-existing-actions.mdc`](.cursor/rules/dont-remove-existing-actions.mdc).
 - **מהירות בלי לפספס שמירה:** מקצרים קריאה (רשימות, סינון). כתיבה למסד נשארת מלאה — `await`, בדיקת `error`, ספירת שורות. פירוט: [`.cursor/rules/speed-without-skipping-saves.mdc`](.cursor/rules/speed-without-skipping-saves.mdc) ו-[`.cursor/rules/complete-db-writes.mdc`](.cursor/rules/complete-db-writes.mdc).
 
 ## לפני שינוי

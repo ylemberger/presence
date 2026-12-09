@@ -94,21 +94,22 @@ export function ReassignOccurrenceLesson({
       setSaved(true);
       const occ =
         result && "occurrenceId" in result && result.occurrenceId
-          ? result.occurrenceId
+          ? String(result.occurrenceId)
           : occurrenceIds[0];
       const nextLesson =
-        result && "lessonId" in result && result.lessonId ? result.lessonId : targetLessonId;
+        result && "lessonId" in result && result.lessonId
+          ? String(result.lessonId)
+          : targetLessonId;
+      // Land on the target lesson + same meeting so the move is visible immediately.
       const params = new URLSearchParams();
       if (occurrenceDate) params.set("date", occurrenceDate);
       if (occ) params.set("occurrenceId", occ);
       if (nextLesson) params.set("lessonId", nextLesson);
+      setOpen(false);
+      setSaved(false);
+      setTargetLessonId("");
       router.push(`/attendance?${params.toString()}`, { scroll: false });
       router.refresh();
-      window.setTimeout(() => {
-        setOpen(false);
-        setSaved(false);
-        setTargetLessonId("");
-      }, 900);
     } catch {
       setError("העברת המופע נכשלה. לא נשמר.");
     } finally {
