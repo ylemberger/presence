@@ -160,6 +160,8 @@ interface Props {
     studentCount: number;
     markedCount: number;
     cancelled?: boolean;
+    /** Marked meeting kept after weekday/hour edit — still on the old date. */
+    offSchedule?: boolean;
   }>;
   studentLessonIds?: string[];
   prevWeekBlocked?: boolean;
@@ -2134,6 +2136,11 @@ export function AttendanceBoard({
                           {cancelled ? (
                             <span className="ms-1 font-caption text-caption text-on-surface-variant">
                               בוטל
+                            </span>
+                          ) : null}
+                          {!cancelled && o.offSchedule ? (
+                            <span className="ms-1 font-caption text-caption text-amber-800">
+                              תאריך ישן (עם סימון)
                             </span>
                           ) : null}
                         </span>

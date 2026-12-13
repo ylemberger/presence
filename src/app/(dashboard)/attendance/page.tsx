@@ -232,12 +232,14 @@ export default async function AttendancePage({ searchParams }: Props) {
     }
   }
 
-  // Soft-sync drops unmarked off-schedule meetings. Display always matches the lesson schedule
-  // (same dates as the calendar), even if marked leftovers remain in the DB.
+  // Soft-sync drops unmarked off-schedule meetings. Marked leftovers stay in the DB
+  // (after a weekday/name edit) and MUST stay visible — hiding them made meetings
+  // look «gone from both places».
   if (params.lessonId && lessonWindow && lessonWindow.expectedKeys.size > 0) {
     const keyOf = (o: (typeof rawOccs)[number]) =>
       o.lesson_number == null ? null : `${o.occurrence_date}|${o.lesson_number}`;
     const hasStale = rawOccs.some((o) => {
+      if (o.status === "cancelled") return false;
       const key = keyOf(o);
       return key != null && !lessonWindow!.expectedKeys.has(key);
     });
@@ -252,15 +254,9 @@ export default async function AttendancePage({ searchParams }: Props) {
           includeCancelled: true,
         });
       } catch {
-        // Keep listing; filter below still clips to the schedule.
+        // Keep listing everything we already loaded, including marked leftovers.
       }
     }
-    rawOccs = rawOccs.filter((o) => {
-      if (o.status === "cancelled") return true;
-      const key = keyOf(o);
-      if (key == null) return true;
-      return lessonWindow!.expectedKeys.has(key);
-    });
   }
 
   let lessonById = new Map(shell.lessons.map((l) => [l.id, l]));
@@ -857,6 +853,8 @@ export default async function AttendancePage({ searchParams }: Props) {
     studentCount: number;
     markedCount: number;
     cancelled: boolean;
+    /** Kept after a weekday/hour edit — still has marks on the old date. */
+    offSchedule?: boolean;
   }> = [];
   if (params.lessonId || studentYearSheet) {
     const studentCoverLinks = studentLinks.data ?? [];
@@ -872,17 +870,29 @@ export default async function AttendancePage({ searchParams }: Props) {
             isDateInRange(o.occurrence_date, la.start_date, la.end_date)
         );
       })
-      .map((o) => ({
-        id: o.id,
-        date: o.occurrence_date,
-        lessonNumber: o.lesson_number,
-        studentCount: countRoster(o.lesson_id, o.occurrence_date),
-        markedCount: markedCountByOccurrence.get(o.id) ?? 0,
-        cancelled:
-          o.status === "cancelled" ||
-          cancelledDateSet.has(o.occurrence_date) ||
-          vacationDateSet.has(o.occurrence_date),
-      }))
+      .map((o) => {
+        const key =
+          o.lesson_number == null ? null : `${o.occurrence_date}|${o.lesson_number}`;
+        const offSchedule = Boolean(
+          lessonWindow &&
+            lessonWindow.expectedKeys.size > 0 &&
+            key != null &&
+            !lessonWindow.expectedKeys.has(key) &&
+            o.status !== "cancelled"
+        );
+        return {
+          id: o.id,
+          date: o.occurrence_date,
+          lessonNumber: o.lesson_number,
+          studentCount: countRoster(o.lesson_id, o.occurrence_date),
+          markedCount: markedCountByOccurrence.get(o.id) ?? 0,
+          cancelled:
+            o.status === "cancelled" ||
+            cancelledDateSet.has(o.occurrence_date) ||
+            vacationDateSet.has(o.occurrence_date),
+          offSchedule,
+        };
+      })
       .sort(
         (a, b) =>
           a.date.localeCompare(b.date) || (a.lessonNumber ?? 0) - (b.lessonNumber ?? 0)

@@ -3261,6 +3261,8 @@ export async function updateLessonAction(formData: FormData) {
     await maybeDeleteUnusedFlexibleRange(supabase, existing.activity_range_id);
   }
 
+  // Name / day / hour edits change what the attendance shell shows — drop the read cache.
+  bustAttendanceShellCache();
   revalidateLessonPaths();
   return { success: true };
 }
