@@ -893,11 +893,18 @@ export function AttendanceBoard({
         }
 
         const failed = Boolean(result && "error" in result && result.error);
-        const ok = Boolean(result && result.success === true && !failed);
+        const written = typeof result?.written === "number" ? result.written : null;
+        const shortWrite =
+          written != null && written > 0 && written < updates.length;
+        const ok =
+          Boolean(result && result.success === true && !failed) && !shortWrite;
         if (!ok) {
           reportSaveFailure(
             items,
-            (result && "error" in result && result.error) || "השמירה לא אושרה על ידי השרת."
+            (result && "error" in result && result.error) ||
+              (shortWrite
+                ? `לא נשמר במסד במלואו (${written} מתוך ${updates.length}). נסי שוב.`
+                : "השמירה לא אושרה על ידי השרת.")
           );
           continue;
         }
@@ -998,6 +1005,19 @@ export function AttendanceBoard({
       if (writeQueue.current.length > 0) void flushWrites();
     };
   }, [flushWrites]);
+
+  // Warn before leaving while a mark is still waiting on the database.
+  useEffect(() => {
+    function onBeforeUnload(e: BeforeUnloadEvent) {
+      if (!savePending && writeQueue.current.length === 0 && !flushingWrites.current) {
+        return;
+      }
+      e.preventDefault();
+      e.returnValue = "יש סימונים שעדיין נשמרים במסד. אל תסגרי לפני שהשמירה מסתיימת.";
+    }
+    window.addEventListener("beforeunload", onBeforeUnload);
+    return () => window.removeEventListener("beforeunload", onBeforeUnload);
+  }, [savePending]);
 
   async function undoLast() {
     if (!undo) return;

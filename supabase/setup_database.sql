@@ -1345,4 +1345,143 @@ create index if not exists idx_sla_lesson_covering
   on student_lesson_assignments (lesson_id)
   include (student_id, start_date, end_date, assignment_type);
 
+-- Auto-enable RLS (+ FORCE + default policies) for future public tables.
+-- Full backfill for an existing DB: patches/040_rls_all_tables_and_future.sql
+create or replace function public.ensure_app_table_rls(p_table text)
+returns void
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  select_using text;
+  list_ok boolean;
+begin
+  if p_table is null or p_table = '' then
+    return;
+  end if;
+  if to_regclass(format('public.%I', p_table)) is null then
+    return;
+  end if;
+  if p_table = 'app_access_emails' then
+    execute format('alter table public.%I enable row level security', p_table);
+    execute format('alter table public.%I force row level security', p_table);
+    return;
+  end if;
+
+  execute format('alter table public.%I enable row level security', p_table);
+  execute format('alter table public.%I force row level security', p_table);
+
+  list_ok := p_table in (
+    'academic_years', 'grades', 'classes', 'tracks', 'specializations',
+    'students', 'student_assignments',
+    'teachers', 'teacher_source_records', 'teacher_teaching_assignments',
+    'lessons'
+  );
+  select_using := case
+    when list_ok then 'public.has_app_access()'
+    else 'public.has_app_access() and not public.is_attendance_viewer()'
+  end;
+
+  if not exists (
+    select 1 from pg_policies
+    where schemaname = 'public' and tablename = p_table
+      and policyname = format('authenticated_select_%s', p_table)
+  ) then
+    execute format(
+      'create policy %I on public.%I for select to authenticated using (%s)',
+      format('authenticated_select_%s', p_table),
+      p_table,
+      select_using
+    );
+  end if;
+  if not exists (
+    select 1 from pg_policies
+    where schemaname = 'public' and tablename = p_table
+      and policyname = format('authenticated_insert_%s', p_table)
+  ) then
+    execute format(
+      'create policy %I on public.%I for insert to authenticated with check (not public.cannot_write_attendance())',
+      format('authenticated_insert_%s', p_table),
+      p_table
+    );
+  end if;
+  if not exists (
+    select 1 from pg_policies
+    where schemaname = 'public' and tablename = p_table
+      and policyname = format('authenticated_update_%s', p_table)
+  ) then
+    execute format(
+      'create policy %I on public.%I for update to authenticated using (not public.cannot_write_attendance()) with check (not public.cannot_write_attendance())',
+      format('authenticated_update_%s', p_table),
+      p_table
+    );
+  end if;
+  if p_table <> 'students'
+     and not exists (
+       select 1 from pg_policies
+       where schemaname = 'public' and tablename = p_table
+         and policyname = format('authenticated_delete_%s', p_table)
+     )
+  then
+    execute format(
+      'create policy %I on public.%I for delete to authenticated using (not public.cannot_write_attendance())',
+      format('authenticated_delete_%s', p_table),
+      p_table
+    );
+  end if;
+end;
+$$;
+
+create or replace function public.trg_enable_rls_on_new_table()
+returns event_trigger
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  obj record;
+  tbl text;
+begin
+  for obj in
+    select *
+    from pg_event_trigger_ddl_commands()
+    where command_tag = 'CREATE TABLE'
+      and object_type = 'table'
+      and schema_name = 'public'
+  loop
+    tbl := regexp_replace(obj.object_identity, '^public\.', '');
+    tbl := trim(both '"' from tbl);
+    perform public.ensure_app_table_rls(tbl);
+  end loop;
+end;
+$$;
+
+drop event trigger if exists enable_rls_on_new_public_table;
+create event trigger enable_rls_on_new_public_table
+  on ddl_command_end
+  when tag in ('CREATE TABLE')
+  execute function public.trg_enable_rls_on_new_table();
+
+-- FORCE RLS on core tables so even the table owner is covered.
+do $$
+declare
+  t text;
+begin
+  foreach t in array array[
+    'academic_years', 'grades', 'classes', 'tracks', 'specializations', 'subjects',
+    'activity_ranges', 'holiday_periods', 'attendance_rules', 'students', 'student_assignments',
+    'teachers', 'teacher_source_records', 'teacher_teaching_assignments',
+    'lessons', 'lesson_weekly_slots', 'lesson_audience', 'lesson_occurrences',
+    'student_lesson_assignments', 'attendance', 'attendance_change_log',
+    'app_access_emails', 'makeup_exams', 'attendance_notes',
+    'attendance_pools', 'attendance_pool_members', 'student_lesson_exclusions'
+  ]
+  loop
+    if to_regclass(format('public.%I', t)) is not null then
+      execute format('alter table public.%I force row level security', t);
+    end if;
+  end loop;
+end $$;
+
 
