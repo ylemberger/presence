@@ -2345,7 +2345,12 @@ export function AttendanceBoard({
                           : `${o.markedCount}/${o.studentCount}${
                               tone.complete ? " ✓" : tone.started ? " · חלקי" : ""
                             }`}
-                        {hasNote ? " · הערה" : ""}
+                        {hasNote ? (
+                          <>
+                            {" · "}
+                            <span className="font-semibold text-attendance-late">הערה</span>
+                          </>
+                        ) : null}
                       </span>
                       {o.lessonNumber && slotNoteByHour.get(o.lessonNumber) ? (
                         <span className="line-clamp-2 font-caption text-caption text-primary">
