@@ -15,6 +15,7 @@ export interface SyncResult {
   teachersCreated: number;
   sourceRowsAdded: number;
   sourceRowsUpdated: number;
+  sourceRowsRemoved: number;
   skippedExisting: number;
   skippedInvalid: number;
 }
@@ -135,7 +136,8 @@ function sourceRecordWrite(row: SalaryRow, identity: string, fullName: string) {
  * Pull every salary row that has a teacher name, including rows whose contract
  * is not approved yet. The same name is one teacher, even when salary has
  * several rows. Never updates or deletes the salary system.
- * Never deletes local teachers and never clears is_local.
+ * A salary row that disappeared is removed from the local salary list.
+ * Teachers, lessons, and exams stay.
  */
 export async function syncTeacherSourceRecords(
   supabaseClient?: SupabaseClient
@@ -144,6 +146,7 @@ export async function syncTeacherSourceRecords(
     teachersCreated: 0,
     sourceRowsAdded: 0,
     sourceRowsUpdated: 0,
+    sourceRowsRemoved: 0,
     skippedExisting: 0,
     skippedInvalid: 0,
   };
@@ -216,7 +219,9 @@ export async function syncTeacherSourceRecords(
     teachersByName.set(key, previous ? preferNamedTeacher(previous, known) : known);
   }
 
+  const seenExternal = new Set<string>();
   for (const row of rows) {
+    seenExternal.add(externalIdFor(row));
     const fullName = rowFullName(row);
     const nameKey = teacherNameKey(fullName);
     if (!fullName || !nameKey) {
@@ -331,6 +336,18 @@ export async function syncTeacherSourceRecords(
       id: inserted.id,
       external_id: externalId,
     });
+  }
+
+  if (rows.length > 0) {
+    const staleIds = existingSource
+      .filter((row) => row.external_id.startsWith("salary") && !seenExternal.has(row.external_id))
+      .map((row) => row.id);
+    for (let index = 0; index < staleIds.length; index += 200) {
+      const chunk = staleIds.slice(index, index + 200);
+      const { error: removeError } = await supabase.from("teacher_source_records").delete().in("id", chunk);
+      if (removeError) throw new Error("מחיקת שיבוץ שכר שנעלם נכשלה.");
+      result.sourceRowsRemoved += chunk.length;
+    }
   }
 
   return result;

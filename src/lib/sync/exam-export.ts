@@ -45,8 +45,12 @@ export type ExamSyncBundle = {
     teacher_identity_number: string | null;
     grade_id: string | null;
     class_id: string | null;
+    class_ids: string[];
     track_id: string | null;
+    track_ids: string[];
     specialization_id: string | null;
+    specialization_ids: string[];
+    grade_ids: string[];
     billing_type: string;
     for_psychology: boolean;
     day_of_week: number;
@@ -99,6 +103,7 @@ export async function buildExamSyncBundle(
     lessonRows,
     students,
     studentAssignments,
+    lessonAudiences,
   ] = await Promise.all([
     loadAll<{ id: string; name: string; is_active: boolean }>((from, to) =>
       supabase
@@ -212,11 +217,39 @@ export async function buildExamSyncBundle(
         )
         .range(from, to)
     ),
+    loadAll<{
+      lesson_id: string;
+      grade_id: string | null;
+      class_id: string | null;
+      track_id: string | null;
+      specialization_id: string | null;
+    }>((from, to) =>
+      supabase
+        .from("lesson_audience")
+        .select("lesson_id, grade_id, class_id, track_id, specialization_id")
+        .range(from, to)
+    ),
   ]);
 
   function one<T>(v: unknown): T | null {
     if (!v) return null;
     return (Array.isArray(v) ? v[0] : v) as T;
+  }
+
+  const audienceByLesson = new Map<string, typeof lessonAudiences>();
+  for (const audience of lessonAudiences) {
+    const list = audienceByLesson.get(audience.lesson_id) ?? [];
+    list.push(audience);
+    audienceByLesson.set(audience.lesson_id, list);
+  }
+
+  function uniqueIds(values: Array<string | null | undefined>): string[] {
+    const out: string[] = [];
+    for (const value of values) {
+      const id = String(value ?? "").trim();
+      if (id && !out.includes(id)) out.push(id);
+    }
+    return out;
   }
 
   const lessons = lessonRows.map((row) => {
@@ -229,6 +262,14 @@ export async function buildExamSyncBundle(
       full_name: string;
       identity_number: string;
     }>(tta?.teachers);
+    const audience = audienceByLesson.get(row.id) ?? [];
+    const classIds = uniqueIds([row.class_id, ...audience.map((item) => item.class_id)]);
+    const trackIds = uniqueIds([row.track_id, ...audience.map((item) => item.track_id)]);
+    const specializationIds = uniqueIds([
+      row.specialization_id,
+      ...audience.map((item) => item.specialization_id),
+    ]);
+    const gradeIds = uniqueIds([row.grade_id, ...audience.map((item) => item.grade_id)]);
     return {
       id: row.id,
       academic_year_id: row.academic_year_id,
@@ -237,10 +278,14 @@ export async function buildExamSyncBundle(
       teacher_id: teacher?.id ?? tta?.teacher_id ?? null,
       teacher_full_name: teacher?.full_name ?? null,
       teacher_identity_number: teacher?.identity_number ?? null,
-      grade_id: row.grade_id,
-      class_id: row.class_id,
-      track_id: row.track_id,
-      specialization_id: row.specialization_id,
+      grade_id: gradeIds[0] ?? row.grade_id,
+      grade_ids: gradeIds,
+      class_id: classIds[0] ?? null,
+      class_ids: classIds,
+      track_id: trackIds[0] ?? null,
+      track_ids: trackIds,
+      specialization_id: specializationIds[0] ?? null,
+      specialization_ids: specializationIds,
       billing_type: row.billing_type,
       for_psychology: Boolean(row.for_psychology),
       day_of_week: row.day_of_week,
