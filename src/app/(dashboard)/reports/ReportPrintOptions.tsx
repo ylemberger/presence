@@ -74,7 +74,6 @@ export function ReportPrintOptions({
     >
   );
   const [noteId, setNoteId] = useState("");
-  const [showKpis, setShowKpis] = useState(true);
   const [showFilters, setShowFilters] = useState(true);
   const [detailsOpen, setDetailsOpen] = useState(false);
 
@@ -91,7 +90,6 @@ export function ReportPrintOptions({
     ...LESSON_COLS.filter((c) => !lessonCols[c.id]).map(
       (c) => `[data-print-lcol="${c.id}"]{display:none!important}`
     ),
-    !showKpis ? `[data-print-section="kpis"]{display:none!important}` : "",
     !showFilters ? `[data-print-section="filters"]{display:none!important}` : "",
     selectedNote
       ? ""
@@ -182,14 +180,6 @@ export function ReportPrintOptions({
             {detailsOpen ? (
               <div className="flex flex-col gap-3 border-t border-outline-variant/25 pt-3">
                 <div className="flex flex-wrap gap-3">
-                  <label className="inline-flex items-center gap-1.5 text-caption">
-                    <input
-                      type="checkbox"
-                      checked={showKpis}
-                      onChange={(e) => setShowKpis(e.target.checked)}
-                    />
-                    סיכום מספרי
-                  </label>
                   <label className="inline-flex items-center gap-1.5 text-caption">
                     <input
                       type="checkbox"

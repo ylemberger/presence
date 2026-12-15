@@ -789,22 +789,6 @@ export default async function ReportsPage({ searchParams }: Props) {
     });
   }
 
-  // Aggregate KPI numbers
-  const totals = reportRows.reduce(
-    (acc, r) => {
-      acc.lessons += r.totalRequired;
-      acc.present += r.presentOnlyCount;
-      acc.late += r.lateCount;
-      acc.absent += r.absentCount;
-      return acc;
-    },
-    { lessons: 0, present: 0, late: 0, absent: 0 }
-  );
-  const attendancePct =
-    totals.lessons > 0
-      ? Math.round(((totals.present + totals.late) / totals.lessons) * 100)
-      : 0;
-
   return (
     <div className="flex flex-col gap-stack_lg print:gap-4">
       {canPrint && (
@@ -904,82 +888,52 @@ export default async function ReportsPage({ searchParams }: Props) {
           <p className="print:hidden font-caption text-caption text-on-surface-variant">
             אחוז היעדרות מתוך 100% של מפגשים שסומנו בלבד (בלי סימון = לא נכנס לחישוב). כל שני איחורים = חיסור אחד. שיעורים מחושבים לחוד, אלא אם קובצו ידנית ביומן השיעורים.
           </p>
-          {/* KPI row (compact) + Top Absentees / Trend */}
-          <div data-print-section="kpis" className="flex flex-col gap-gutter print:gap-4">
-            <div className="grid grid-cols-2 gap-3 sm:grid-cols-4 print:grid-cols-4 print:gap-3">
-              <KpiCard
-                label="% נוכחות"
-                value={`${attendancePct}%`}
-                icon="check_circle"
-                accent="present"
-              />
-              <KpiCard
-                label="שיעורים"
-                value={lessonRows.length.toLocaleString("he-IL")}
-                icon="school"
-                accent="primary"
-              />
-              <KpiCard
-                label="חיסורים"
-                value={totals.absent.toLocaleString("he-IL")}
-                icon="person_off"
-                accent="absent"
-              />
-              <KpiCard
-                label="איחורים"
-                value={totals.late.toLocaleString("he-IL")}
-                icon="schedule"
-                accent="late"
-              />
-            </div>
-
-            {(topAbsentees.length > 0 || trendMonths.length > 0) && (
-              <div className="grid grid-cols-1 gap-gutter lg:grid-cols-3 print:hidden">
-                {topAbsentees.length > 0 && (
-                  <Section icon="warning" title="חריגות בולטות" className="print:hidden">
-                    <ul className="flex flex-col divide-y divide-outline-variant/25">
-                      {topAbsentees.map((r, i) => (
-                        <li
-                          key={r.studentId}
-                          className="flex items-center justify-between gap-2 py-2 first:pt-0 last:pb-0"
+          {(topAbsentees.length > 0 || trendMonths.length > 0) && (
+            <div className="grid grid-cols-1 gap-gutter lg:grid-cols-3 print:hidden">
+              {topAbsentees.length > 0 && (
+                <Section icon="warning" title="חריגות בולטות" className="print:hidden">
+                  <ul className="flex flex-col divide-y divide-outline-variant/25">
+                    {topAbsentees.map((r, i) => (
+                      <li
+                        key={r.studentId}
+                        className="flex items-center justify-between gap-2 py-2 first:pt-0 last:pb-0"
+                      >
+                        <Link
+                          href={`/students/${r.studentId}`}
+                          className="flex min-w-0 items-center gap-2 text-label-md text-primary hover:underline"
                         >
-                          <Link
-                            href={`/students/${r.studentId}`}
-                            className="flex min-w-0 items-center gap-2 text-label-md text-primary hover:underline"
-                          >
-                            <span className="w-4 text-caption text-on-surface-variant">
-                              {i + 1}.
-                            </span>
-                            <span className="truncate">{r.studentName}</span>
-                          </Link>
-                          <StatusPill
-                            tone={r.ruleLevel === "blocked" ? "danger" : "warn"}
-                          >
-                            {r.absencePercent}% חיסורים
-                          </StatusPill>
-                        </li>
-                      ))}
-                    </ul>
-                  </Section>
-                )}
-                {trendMonths.length > 0 && (
-                  <div
-                    className={
-                      topAbsentees.length > 0 ? "lg:col-span-2" : "lg:col-span-3"
-                    }
+                          <span className="w-4 text-caption text-on-surface-variant">
+                            {i + 1}.
+                          </span>
+                          <span className="truncate">{r.studentName}</span>
+                        </Link>
+                        <StatusPill
+                          tone={r.ruleLevel === "blocked" ? "danger" : "warn"}
+                        >
+                          {r.absencePercent}% חיסורים
+                        </StatusPill>
+                      </li>
+                    ))}
+                  </ul>
+                </Section>
+              )}
+              {trendMonths.length > 0 && (
+                <div
+                  className={
+                    topAbsentees.length > 0 ? "lg:col-span-2" : "lg:col-span-3"
+                  }
+                >
+                  <Section
+                    icon="trending_up"
+                    title="מגמת נוכחות חודשית"
+                    subtitle="ממוצע לפי סטטוס לאורך התקופה שנבחרה"
                   >
-                    <Section
-                      icon="trending_up"
-                      title="מגמת נוכחות חודשית"
-                      subtitle="ממוצע לפי סטטוס לאורך התקופה שנבחרה"
-                    >
-                      <StudentTrendChart months={trendMonths} />
-                    </Section>
-                  </div>
-                )}
-              </div>
-            )}
-          </div>
+                    <StudentTrendChart months={trendMonths} />
+                  </Section>
+                </div>
+              )}
+            </div>
+          )}
 
           {reportRows.length > 0 && (
           <Section
@@ -1329,57 +1283,6 @@ export default async function ReportsPage({ searchParams }: Props) {
           <ReportPrintFooter studentCount={reportRows.length} />
         </>
       )}
-    </div>
-  );
-}
-
-function KpiCard({
-  label,
-  value,
-  icon,
-  accent,
-}: {
-  label: string;
-  value: string;
-  icon: string;
-  accent: "primary" | "present" | "late" | "absent";
-}) {
-  const accentBar: Record<typeof accent, string> = {
-    primary: "border-t-transparent print:border-t-4 print:border-t-primary",
-    present: "border-t-4 border-t-attendance-present",
-    late: "border-t-4 border-t-attendance-late",
-    absent: "border-t-4 border-t-attendance-absent",
-  };
-  const iconWrap: Record<typeof accent, string> = {
-    primary: "bg-primary/10 text-primary",
-    present: "bg-attendance-present/10 text-attendance-present",
-    late: "bg-attendance-late/10 text-attendance-late",
-    absent: "bg-attendance-absent/10 text-attendance-absent",
-  };
-  return (
-    <div
-      className={cn(
-        "card-hover flex flex-col justify-between rounded-xl border border-outline-variant/30 bg-surface-container-lowest px-3 py-3 shadow-tactile-sm print:break-inside-avoid print:p-3 print:shadow-none sm:px-4 sm:py-3.5",
-        accentBar[accent]
-      )}
-    >
-      <div className="mb-1 flex items-start justify-between gap-2">
-        <span className="font-caption text-caption text-on-surface-variant sm:font-label-md sm:text-label-md">
-          {label}
-        </span>
-        <div
-          className={cn(
-            "flex h-7 w-7 shrink-0 items-center justify-center rounded-md print:hidden",
-            iconWrap[accent]
-          )}
-          aria-hidden
-        >
-          <Icon name={icon} className="text-[18px]" />
-        </div>
-      </div>
-      <span className="font-title-lg text-title-lg text-primary sm:font-headline-md sm:text-headline-md print:text-title-lg print:leading-7">
-        {value}
-      </span>
     </div>
   );
 }
