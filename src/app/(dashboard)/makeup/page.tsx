@@ -308,7 +308,9 @@ export default async function MakeupPage({ searchParams }: Props) {
 
   suggestions.sort((a, b) => b.absencePercent - a.absencePercent);
   const blockedSuggestions = suggestions.filter((s) => s.tier === "blocked");
-  const normalSuggestions = suggestions.filter((s) => s.tier !== "blocked");
+  const tier2Suggestions = suggestions.filter((s) => s.tier === "tier2");
+  const tier1Suggestions = suggestions.filter((s) => s.tier === "tier1");
+  const normalSuggestions = suggestions.filter((s) => s.tier === "tier1" || s.tier === "tier2");
 
   const subjects = [...new Set((lessons ?? []).map((l) => parentName(l)))].sort((a, b) =>
     a.localeCompare(b, "he")
@@ -342,16 +344,22 @@ export default async function MakeupPage({ searchParams }: Props) {
   }
 
   let filteredBlockedSuggestions = blockedSuggestions.filter(matchSuggestion);
+  let filteredTier2Suggestions = tier2Suggestions.filter(matchSuggestion);
+  let filteredTier1Suggestions = tier1Suggestions.filter(matchSuggestion);
   let filteredNormalSuggestions = normalSuggestions.filter(matchSuggestion);
 
   // status filter applies to suggestions as: open = tier1/2, blocked = tier blocked, done = none
   if (status === "blocked") {
     filteredNormalSuggestions = [];
+    filteredTier1Suggestions = [];
+    filteredTier2Suggestions = [];
   } else if (status === "open") {
     filteredBlockedSuggestions = [];
   } else if (status === "done") {
     filteredBlockedSuggestions = [];
     filteredNormalSuggestions = [];
+    filteredTier1Suggestions = [];
+    filteredTier2Suggestions = [];
   }
 
   const filteredExisting = (existing ?? []).filter((row: any) => {
@@ -417,13 +425,15 @@ export default async function MakeupPage({ searchParams }: Props) {
   });
 
   const totalFilteredSuggestions =
-    filteredBlockedSuggestions.length + filteredNormalSuggestions.length;
+    filteredBlockedSuggestions.length +
+    filteredTier2Suggestions.length +
+    filteredTier1Suggestions.length;
 
   return (
     <div className="flex flex-col gap-stack_lg">
       <PageHeader
         title="ניהול מבחני השלמה"
-        description="לפי אחוזי היעדרות מול כלל השיעור: מעל 20% → 1 מבחן, מעל 40% → 2 מבחנים, מעל 60% → חסומה (אין אפשרות להשלים)."
+        description="אחוז מתוך מפגשים שסומנו בלבד: 21%–40% → מבחן 1, 41%–60% → 2 מבחנים, מעל 60% → לא יכולה להשלים (פנייה להנהלה)."
         size="headline"
       />
 
@@ -524,13 +534,13 @@ export default async function MakeupPage({ searchParams }: Props) {
           </Section>
 
           {filteredBlockedSuggestions.length > 0 && (
-            <Section icon="report" title="חסומות — מעל 60% היעדרות" accent="danger">
+            <Section icon="report" title="מעל 60% — לא יכולה להשלים" accent="danger">
               <p className="mb-3 font-body-sm text-body-sm text-on-error-container">
-                אין אפשרות להשלים — יש לפעול מול הצוות החינוכי.
+                יש לפנות להנהלה. אין אפשרות להשלים במבחנים.
               </p>
-              <Table headers={["תלמידה", "שיעור", "היעדרות", "סף", "הערה"]}>
-                {filteredBlockedSuggestions.slice(0, 20).map((s) => (
-                  <TableRow key={`${s.studentId}-${s.lessonId}`}>
+              <Table headers={["תלמידה", "שיעור", "היעדרות", "סף כלל", "מה נדרש"]}>
+                {filteredBlockedSuggestions.slice(0, 40).map((s) => (
+                  <TableRow key={`blocked-${s.studentId}-${s.lessonId}`}>
                     <TableCell className="font-semibold text-primary">
                       {s.studentName}
                     </TableCell>
@@ -545,6 +555,90 @@ export default async function MakeupPage({ searchParams }: Props) {
                     </TableCell>
                     <TableCell>
                       <StatusPill tone="danger">{s.label}</StatusPill>
+                    </TableCell>
+                  </TableRow>
+                ))}
+              </Table>
+            </Section>
+          )}
+
+          {filteredTier2Suggestions.length > 0 && (
+            <Section icon="warning" title="41%–60% — שני מבחנים" accent="danger">
+              <p className="mb-3 font-body-sm text-body-sm text-on-surface-variant">
+                צריכה להשלים 2 מבחנים.
+              </p>
+              <Table headers={["תלמידה", "שיעור", "היעדרות", "סף כלל", "מה נדרש", "פתיחה"]}>
+                {filteredTier2Suggestions.slice(0, 40).map((s) => (
+                  <TableRow key={`tier2-${s.studentId}-${s.lessonId}`}>
+                    <TableCell className="font-semibold text-primary">
+                      {s.studentName}
+                    </TableCell>
+                    <TableCell className="text-on-surface-variant">
+                      {s.subject}
+                    </TableCell>
+                    <TableCell className="font-bold text-attendance-absent">
+                      {s.absencePercent}%
+                    </TableCell>
+                    <TableCell className="text-on-surface-variant">
+                      {s.maxAllowed}%
+                    </TableCell>
+                    <TableCell>
+                      <StatusPill tone="danger">צריכה להשלים 2 מבחנים</StatusPill>
+                    </TableCell>
+                    <TableCell>
+                      <MakeupForms
+                        yearId={activeYear.id}
+                        students={[{ id: s.studentId, full_name: s.studentName }]}
+                        lessons={[{ id: s.lessonId, subject: s.subject }]}
+                        preset={{
+                          studentId: s.studentId,
+                          lessonId: s.lessonId,
+                          requiredExams: s.requiredExams,
+                        }}
+                        compact
+                      />
+                    </TableCell>
+                  </TableRow>
+                ))}
+              </Table>
+            </Section>
+          )}
+
+          {filteredTier1Suggestions.length > 0 && (
+            <Section icon="edit_note" title="21%–40% — מבחן 1" accent="featured">
+              <p className="mb-3 font-body-sm text-body-sm text-on-surface-variant">
+                צריכה להשלים מבחן 1.
+              </p>
+              <Table headers={["תלמידה", "שיעור", "היעדרות", "סף כלל", "מה נדרש", "פתיחה"]}>
+                {filteredTier1Suggestions.slice(0, 40).map((s) => (
+                  <TableRow key={`tier1-${s.studentId}-${s.lessonId}`}>
+                    <TableCell className="font-semibold text-primary">
+                      {s.studentName}
+                    </TableCell>
+                    <TableCell className="text-on-surface-variant">
+                      {s.subject}
+                    </TableCell>
+                    <TableCell className="font-bold text-attendance-late">
+                      {s.absencePercent}%
+                    </TableCell>
+                    <TableCell className="text-on-surface-variant">
+                      {s.maxAllowed}%
+                    </TableCell>
+                    <TableCell>
+                      <StatusPill tone="warn">צריכה להשלים מבחן 1</StatusPill>
+                    </TableCell>
+                    <TableCell>
+                      <MakeupForms
+                        yearId={activeYear.id}
+                        students={[{ id: s.studentId, full_name: s.studentName }]}
+                        lessons={[{ id: s.lessonId, subject: s.subject }]}
+                        preset={{
+                          studentId: s.studentId,
+                          lessonId: s.lessonId,
+                          requiredExams: s.requiredExams,
+                        }}
+                        compact
+                      />
                     </TableCell>
                   </TableRow>
                 ))}

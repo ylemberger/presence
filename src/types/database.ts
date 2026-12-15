@@ -230,6 +230,18 @@ export interface MakeupExam {
   created_at: string;
 }
 
+export type ReportPrintNoteKind = "general" | "half_a" | "half_b" | "student" | "custom";
+
+export interface ReportPrintNote {
+  id: string;
+  label: string;
+  body: string;
+  kind: ReportPrintNoteKind;
+  is_active: boolean;
+  sort_order: number;
+  created_at: string;
+}
+
 export interface AttendanceNote {
   id: string;
   academic_year_id: string;
@@ -300,6 +312,11 @@ export interface Database {
       attendance: { Row: Attendance; Insert: Omit<Attendance, "id"> & { id?: string }; Update: Partial<Attendance> };
       attendance_change_log: { Row: AttendanceChangeLog; Insert: Omit<AttendanceChangeLog, "id" | "changed_at"> & { id?: string; changed_at?: string }; Update: Partial<AttendanceChangeLog> };
       makeup_exams: { Row: MakeupExam; Insert: Omit<MakeupExam, "id" | "created_at"> & { id?: string; created_at?: string }; Update: Partial<MakeupExam> };
+      report_print_notes: {
+        Row: ReportPrintNote;
+        Insert: Omit<ReportPrintNote, "id" | "created_at"> & { id?: string; created_at?: string };
+        Update: Partial<ReportPrintNote>;
+      };
       attendance_notes: { Row: AttendanceNote; Insert: Omit<AttendanceNote, "id" | "updated_at"> & { id?: string; updated_at?: string }; Update: Partial<AttendanceNote> };
       attendance_pools: { Row: AttendancePool; Insert: Omit<AttendancePool, "id"> & { id?: string }; Update: Partial<AttendancePool> };
       attendance_pool_members: { Row: AttendancePoolMember; Insert: AttendancePoolMember; Update: Partial<AttendancePoolMember> };

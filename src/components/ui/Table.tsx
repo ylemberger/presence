@@ -1,10 +1,28 @@
+import type { TdHTMLAttributes } from "react";
 import { cn } from "@/lib/cn";
 
+export type TableHeader =
+  | string
+  | {
+      label: string;
+      key?: string;
+      printAttr?: Record<string, string>;
+    };
+
 interface TableProps {
-  headers: string[];
+  headers: TableHeader[];
   children: React.ReactNode;
   className?: string;
   compact?: boolean;
+}
+
+function headerLabel(header: TableHeader): string {
+  return typeof header === "string" ? header : header.label;
+}
+
+function headerKey(header: TableHeader, index: number): string {
+  if (typeof header === "string") return `${header}-${index}`;
+  return header.key ?? `${header.label}-${index}`;
 }
 
 export function Table({ headers, children, className, compact = false }: TableProps) {
@@ -19,15 +37,16 @@ export function Table({ headers, children, className, compact = false }: TablePr
         <table className={cn("w-full", compact ? "text-caption" : "text-body-md")}>
           <thead>
             <tr className="border-b border-outline-variant/40 bg-surface-container-low">
-              {headers.map((header) => (
+              {headers.map((header, index) => (
                 <th
-                  key={header}
+                  key={headerKey(header, index)}
                   className={cn(
                     "text-right font-semibold tracking-wide text-on-surface-variant print:bg-surface-container-low",
                     compact ? "px-2 py-1 text-[11px]" : "px-3 py-2 text-caption"
                   )}
+                  {...(typeof header === "string" ? undefined : header.printAttr)}
                 >
-                  {header}
+                  {headerLabel(header)}
                 </th>
               ))}
             </tr>
@@ -58,12 +77,13 @@ export function TableCell({
   className,
   dir,
   compact = false,
+  ...rest
 }: {
   children: React.ReactNode;
   className?: string;
   dir?: "ltr" | "rtl" | "auto";
   compact?: boolean;
-}) {
+} & TdHTMLAttributes<HTMLTableCellElement>) {
   return (
     <td
       className={cn(
@@ -72,6 +92,7 @@ export function TableCell({
         className
       )}
       dir={dir}
+      {...rest}
     >
       {children}
     </td>

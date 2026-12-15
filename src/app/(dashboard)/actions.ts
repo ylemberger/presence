@@ -768,8 +768,96 @@ export async function updateAttendanceRuleAction(id: string, formData: FormData)
       ),
     })
     .eq("id", id);
-  if (error) return { error: error.message };
+  if (error) return { error: hebrewDbError(error, "לא ניתן לעדכן את כלל הנוכחות") };
   revalidatePath("/settings");
+  return { success: true };
+}
+
+const REPORT_PRINT_NOTE_KINDS = new Set([
+  "general",
+  "half_a",
+  "half_b",
+  "student",
+  "custom",
+]);
+
+function parseReportPrintNoteKind(raw: FormDataEntryValue | null): string {
+  const kind = String(raw ?? "general").trim();
+  return REPORT_PRINT_NOTE_KINDS.has(kind) ? kind : "general";
+}
+
+export async function createReportPrintNoteAction(formData: FormData) {
+  const actionAuth = await createActionClient();
+  if ("error" in actionAuth) return { error: actionAuth.error };
+  const labelRaw = requireText(formData.get("label"), "שם הערה");
+  if (isError(labelRaw)) return labelRaw;
+  const bodyRaw = requireText(formData.get("body"), "תוכן ההערה");
+  if (isError(bodyRaw)) return bodyRaw;
+  const label = labelRaw.slice(0, 80);
+  const body = bodyRaw.slice(0, 2000);
+  const kind = parseReportPrintNoteKind(formData.get("kind"));
+  const sortRaw = parseInt(String(formData.get("sort_order") ?? "0"), 10);
+  const sort_order = Number.isFinite(sortRaw) ? sortRaw : 0;
+
+  const { error } = await actionAuth.supabase.from("report_print_notes").insert({
+    label,
+    body,
+    kind,
+    sort_order,
+    is_active: true,
+  });
+  if (error) return { error: hebrewDbError(error, "לא ניתן לשמור את ההערה") };
+  revalidatePath("/settings");
+  revalidatePath("/students");
+  revalidatePath("/reports");
+  return { success: true };
+}
+
+export async function updateReportPrintNoteAction(id: string, formData: FormData) {
+  const noteId = requireUuid(id, "הערה");
+  if (isError(noteId)) return noteId;
+  const actionAuth = await createActionClient();
+  if ("error" in actionAuth) return { error: actionAuth.error };
+  const labelRaw = requireText(formData.get("label"), "שם הערה");
+  if (isError(labelRaw)) return labelRaw;
+  const bodyRaw = requireText(formData.get("body"), "תוכן ההערה");
+  if (isError(bodyRaw)) return bodyRaw;
+  const label = labelRaw.slice(0, 80);
+  const body = bodyRaw.slice(0, 2000);
+  const kind = parseReportPrintNoteKind(formData.get("kind"));
+  const sortRaw = parseInt(String(formData.get("sort_order") ?? "0"), 10);
+  const sort_order = Number.isFinite(sortRaw) ? sortRaw : 0;
+  const is_active =
+    formData.get("is_active") === "on" ||
+    formData.get("is_active") === "1" ||
+    formData.get("is_active") === "true";
+
+  const { error, count } = await actionAuth.supabase
+    .from("report_print_notes")
+    .update({ label, body, kind, sort_order, is_active }, { count: "exact" })
+    .eq("id", noteId);
+  if (error) return { error: hebrewDbError(error, "לא ניתן לעדכן את ההערה") };
+  if ((count ?? 0) < 1) return { error: "ההערה לא נמצאה לעדכון" };
+  revalidatePath("/settings");
+  revalidatePath("/students");
+  revalidatePath("/reports");
+  return { success: true };
+}
+
+export async function deleteReportPrintNoteAction(id: string) {
+  const noteId = requireUuid(id, "הערה");
+  if (isError(noteId)) return noteId;
+  const actionAuth = await createActionClient();
+  if ("error" in actionAuth) return { error: actionAuth.error };
+  const { error, count } = await actionAuth.supabase
+    .from("report_print_notes")
+    .delete({ count: "exact" })
+    .eq("id", noteId);
+  if (error) return { error: hebrewDbError(error, "לא ניתן למחוק את ההערה") };
+  if ((count ?? 0) < 1) return { error: "ההערה לא נמצאה למחיקה" };
+  revalidatePath("/settings");
+  revalidatePath("/students");
+  revalidatePath("/reports");
   return { success: true };
 }
 

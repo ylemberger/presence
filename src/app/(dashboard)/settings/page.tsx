@@ -11,6 +11,7 @@ import {
   createSpecializationAction,
   createActivityRangeAction,
   createAttendanceRuleAction,
+  createReportPrintNoteAction,
   deleteAcademicYearAction,
   deleteGradeAction,
   deleteClassAction,
@@ -18,6 +19,7 @@ import {
   deleteSpecializationAction,
   deleteActivityRangeAction,
   deleteAttendanceRuleAction,
+  deleteReportPrintNoteAction,
   updateAcademicYearAction,
   updateGradeAction,
   updateClassAction,
@@ -25,11 +27,14 @@ import {
   updateSpecializationAction,
   updateActivityRangeAction,
   updateAttendanceRuleAction,
+  updateReportPrintNoteAction,
 } from "../actions";
 import { SettingsForms } from "./SettingsForms";
 import { HolidayCalendar } from "./HolidayCalendar";
 import { SettingsTabs } from "./SettingsTabs";
 import { RepairPromotionsButton } from "./RepairPromotionsButton";
+import { ReportPrintNotesPanel } from "./ReportPrintNotesPanel";
+import type { ReportPrintNote } from "@/types/database";
 import {
   EditableActivityRangeRow,
   EditableAttendanceRuleRow,
@@ -62,7 +67,7 @@ function SettingsTableHead({ columns }: { columns: string[] }) {
   );
 }
 
-const SETTINGS_TABS = ["year", "structure", "ranges", "holidays", "rules"] as const;
+const SETTINGS_TABS = ["year", "structure", "ranges", "holidays", "rules", "printNotes"] as const;
 
 function isIsoDate(value: string | undefined): value is string {
   return Boolean(value && /^\d{4}-\d{2}-\d{2}$/.test(value));
@@ -84,33 +89,37 @@ export default async function SettingsPage({
     await ensureFixedGrades(yearId);
   }
 
-  const [grades, classes, tracks, specializations, ranges, holidays, rules] = yearId
-    ? await Promise.all([
-        supabase.from("grades").select("*").eq("academic_year_id", yearId).order("name"),
-        supabase
-          .from("classes")
-          .select("*, grades(name)")
-          .eq("academic_year_id", yearId)
-          .order("name"),
-        supabase.from("tracks").select("*").eq("academic_year_id", yearId).order("name"),
-        supabase
-          .from("specializations")
-          .select("*")
-          .eq("academic_year_id", yearId)
-          .order("name"),
-        supabase.from("activity_ranges").select("*").order("start_date"),
-        supabase.from("holiday_periods").select("*").order("start_date"),
-        supabase.from("attendance_rules").select("*").order("name"),
-      ])
-    : [
-        { data: [] },
-        { data: [] },
-        { data: [] },
-        { data: [] },
-        { data: [] },
-        { data: [] },
-        { data: [] },
-      ];
+  const [grades, classes, tracks, specializations, ranges, holidays, rules, printNotesRes] =
+    await Promise.all([
+      yearId
+        ? supabase.from("grades").select("*").eq("academic_year_id", yearId).order("name")
+        : Promise.resolve({ data: [] as { id: string; name: string }[] }),
+      yearId
+        ? supabase
+            .from("classes")
+            .select("*, grades(name)")
+            .eq("academic_year_id", yearId)
+            .order("name")
+        : Promise.resolve({ data: [] }),
+      yearId
+        ? supabase.from("tracks").select("*").eq("academic_year_id", yearId).order("name")
+        : Promise.resolve({ data: [] }),
+      yearId
+        ? supabase
+            .from("specializations")
+            .select("*")
+            .eq("academic_year_id", yearId)
+            .order("name")
+        : Promise.resolve({ data: [] }),
+      supabase.from("activity_ranges").select("*").order("start_date"),
+      supabase.from("holiday_periods").select("*").order("start_date"),
+      supabase.from("attendance_rules").select("*").order("name"),
+      supabase.from("report_print_notes").select("*").order("sort_order").order("label"),
+    ]);
+
+  const printNotes: ReportPrintNote[] = printNotesRes.error
+    ? []
+    : ((printNotesRes.data as ReportPrintNote[] | null) ?? []);
 
   const allGrades = grades.data ?? [];
   const fixedGrades = filterFixedGrades(allGrades);
@@ -393,6 +402,18 @@ export default async function SettingsPage({
     </Section>
   );
 
+  const printNotesPanel = (
+    <Section icon="edit_note" title="הערות להדפסת דוחות" accent="featured">
+      <ReportPrintNotesPanel
+        notes={printNotes}
+        canWrite={canWrite}
+        createAction={createReportPrintNoteAction}
+        updateAction={updateReportPrintNoteAction}
+        deleteAction={deleteReportPrintNoteAction}
+      />
+    </Section>
+  );
+
   return (
     <div className="flex flex-col gap-stack_lg">
       <PageHeader
@@ -413,6 +434,7 @@ export default async function SettingsPage({
           { id: "ranges", label: "טווחי פעילות", content: rangesPanel },
           { id: "holidays", label: "לוח חופשות", content: holidaysPanel },
           { id: "rules", label: "כללי נוכחות", content: rulesPanel },
+          { id: "printNotes", label: "הערות להדפסה", content: printNotesPanel },
         ]}
       />
     </div>

@@ -1,0 +1,178 @@
+"use client";
+
+import { useMemo, useState, type ReactNode } from "react";
+import Link from "next/link";
+import { PrintButton } from "@/components/ui/PrintButton";
+import { SeminarPrintHeader } from "@/components/print/SeminarPrintHeader";
+import { Icon } from "@/components/ui/Icon";
+import type { ReportPrintNote } from "@/types/database";
+
+const DETAIL_FIELDS = [
+  { id: "identity", label: "מ.ז." },
+  { id: "cohort", label: "מחזור" },
+  { id: "city", label: "עיר" },
+  { id: "address", label: "כתובת" },
+  { id: "birth", label: "תאריכי לידה" },
+  { id: "phone", label: "טלפון" },
+  { id: "fatherPhone", label: "פל׳ אב" },
+  { id: "motherPhone", label: "פל׳ אם" },
+  { id: "studentPhone", label: "פל׳ תלמידה" },
+  { id: "highSchool", label: "תיכון" },
+] as const;
+
+type DetailFieldId = (typeof DETAIL_FIELDS)[number]["id"];
+
+const SECTION_OPTS = [
+  { id: "profile", label: "פרטי תלמידה" },
+  { id: "attendance", label: "אחוזי נוכחות" },
+  { id: "makeup", label: "הנחיית מבחנים" },
+] as const;
+
+type SectionId = (typeof SECTION_OPTS)[number]["id"];
+
+const NOTE_KIND_LABEL: Record<string, string> = {
+  general: "כללי",
+  half_a: "מחצית א",
+  half_b: "מחצית ב",
+  student: "לתלמידה",
+  custom: "מותאם",
+};
+
+export function StudentCardPrintControls({
+  studentName,
+  subtitle,
+  notes,
+  children,
+}: {
+  studentName: string;
+  subtitle?: string;
+  notes: Pick<ReportPrintNote, "id" | "label" | "body" | "kind">[];
+  children: ReactNode;
+}) {
+  const [fields, setFields] = useState<Record<DetailFieldId, boolean>>(() =>
+    Object.fromEntries(DETAIL_FIELDS.map((f) => [f.id, true])) as Record<DetailFieldId, boolean>
+  );
+  const [sections, setSections] = useState<Record<SectionId, boolean>>({
+    profile: true,
+    attendance: true,
+    makeup: true,
+  });
+  const [noteId, setNoteId] = useState<string>("");
+  const [detailsOpen, setDetailsOpen] = useState(false);
+
+  const selectedNote = useMemo(
+    () => notes.find((n) => n.id === noteId)?.body ?? "",
+    [notes, noteId]
+  );
+  const selectedLabel = notes.find((n) => n.id === noteId)?.label ?? "";
+
+  const hiddenFieldCss = DETAIL_FIELDS.filter((f) => !fields[f.id])
+    .map((f) => `[data-print-field="${f.id}"]{display:none!important}`)
+    .join("");
+  const hiddenSectionCss = SECTION_OPTS.filter((s) => !sections[s.id])
+    .map((s) => `[data-print-section="${s.id}"]{display:none!important}`)
+    .join("");
+  const hideMakeupCol = !sections.makeup
+    ? `[data-print-col="makeup"]{display:none!important}`
+    : "";
+
+  return (
+    <>
+      <style media="print">{`${hiddenFieldCss}${hiddenSectionCss}${hideMakeupCol}`}</style>
+      <SeminarPrintHeader title={studentName} subtitle={subtitle} note={selectedNote} />
+
+      <div className="print:hidden mb-3 rounded-xl border-2 border-secondary/40 bg-secondary-container/30 p-4 shadow-tactile-sm">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <p className="flex items-center gap-2 font-label-md text-label-md text-primary">
+            <Icon name="print" className="text-[20px]" />
+            הדפסת כרטיס תלמידה
+          </p>
+          <PrintButton documentTitle={`כרטיס-${studentName}`} label="הדפיסי עכשיו" />
+        </div>
+
+        <div className="mt-3 rounded-lg border border-primary/20 bg-surface-container-lowest p-3">
+          <label className="flex flex-col gap-1.5">
+            <span className="font-label-md text-label-md text-primary">
+              בחרי הערה להדפסה (תופיע ליד הלוגו)
+            </span>
+            <select
+              className="min-h-[2.75rem] w-full rounded-lg border-2 border-primary/30 bg-surface-container-lowest px-3 py-2 text-body-md font-medium text-on-surface"
+              value={noteId}
+              onChange={(e) => setNoteId(e.target.value)}
+            >
+              <option value="">ללא הערה</option>
+              {notes.map((n) => (
+                <option key={n.id} value={n.id}>
+                  {n.label}
+                  {NOTE_KIND_LABEL[n.kind] ? ` · ${NOTE_KIND_LABEL[n.kind]}` : ""}
+                </option>
+              ))}
+            </select>
+          </label>
+          {noteId && selectedNote ? (
+            <p className="mt-2 whitespace-pre-wrap rounded-md bg-surface-container-low px-3 py-2 text-caption text-on-surface-variant">
+              <span className="font-semibold text-primary">{selectedLabel}: </span>
+              {selectedNote}
+            </p>
+          ) : null}
+          {notes.length === 0 ? (
+            <p className="mt-2 text-caption text-on-surface-variant">
+              עדיין אין הערות.{" "}
+              <Link href="/settings?tab=printNotes" className="text-primary underline">
+                הוסיפי בהגדרות → הערות להדפסה
+              </Link>
+            </p>
+          ) : null}
+        </div>
+
+        <button
+          type="button"
+          className="mt-2 self-start font-caption text-caption text-primary underline"
+          onClick={() => setDetailsOpen((v) => !v)}
+        >
+          {detailsOpen ? "הסתירי בחירת פרטים" : "בחרי אילו פרטים להדפיס"}
+        </button>
+
+        {detailsOpen ? (
+          <div className="mt-2 flex flex-col gap-2 border-t border-outline-variant/25 pt-2">
+            <div className="flex flex-wrap gap-3">
+              {SECTION_OPTS.map((s) => (
+                <label key={s.id} className="inline-flex items-center gap-1.5 text-caption text-on-surface">
+                  <input
+                    type="checkbox"
+                    checked={sections[s.id]}
+                    onChange={(e) =>
+                      setSections((prev) => ({ ...prev, [s.id]: e.target.checked }))
+                    }
+                  />
+                  {s.label}
+                </label>
+              ))}
+            </div>
+            {sections.profile ? (
+              <div className="flex flex-wrap gap-3">
+                {DETAIL_FIELDS.map((f) => (
+                  <label
+                    key={f.id}
+                    className="inline-flex items-center gap-1.5 text-caption text-on-surface"
+                  >
+                    <input
+                      type="checkbox"
+                      checked={fields[f.id]}
+                      onChange={(e) =>
+                        setFields((prev) => ({ ...prev, [f.id]: e.target.checked }))
+                      }
+                    />
+                    {f.label}
+                  </label>
+                ))}
+              </div>
+            ) : null}
+          </div>
+        ) : null}
+      </div>
+
+      {children}
+    </>
+  );
+}

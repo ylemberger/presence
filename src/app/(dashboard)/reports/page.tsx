@@ -1,4 +1,4 @@
-﻿import { Table, TableRow, TableCell } from "@/components/ui/Table";
+import { Table, TableRow, TableCell } from "@/components/ui/Table";
 import { PageHeader, StatusPill } from "@/components/ui/PageHeader";
 import { Section } from "@/components/ui/Section";
 import { createClient } from "@/lib/supabase/server";
@@ -9,16 +9,17 @@ import {
   summarizeAttendance,
   combineAttendanceSummaries,
   evaluateAbsenceAgainstRule,
+  evaluateMakeupRequirement,
   type EligibleOccurrence,
 } from "@/lib/attendance/calculator";
 import { fetchAttendancePools, calcUnitForLesson } from "@/lib/attendance/pools";
 import { ReportsFilter } from "./ReportsFilter";
-import { PrintButton } from "@/components/ui/PrintButton";
 import { ExportCsvButton } from "./ExportCsvButton";
 import { ReportPrintFooter, ReportPrintHeader } from "./ReportPrintChrome";
+import { ReportPrintOptions } from "./ReportPrintOptions";
 import { StudentTrendChart } from "./StudentTrendChart";
 import { todayIso } from "@/lib/dates/hebrew";
-import type { AttendanceStatus } from "@/types/database";
+import type { AttendanceStatus, ReportPrintNote } from "@/types/database";
 import { cn } from "@/lib/cn";
 import Link from "next/link";
 import { Icon } from "@/components/ui/Icon";
@@ -163,6 +164,7 @@ export default async function ReportsPage({ searchParams }: Props) {
     { data: rules },
     { data: audienceRows },
     { data: yearPlacements },
+    printNotesRes,
   ] = await Promise.all([
     supabase.from("grades").select("id, name").eq("academic_year_id", activeYear.id).order("name"),
     supabase.from("classes").select("id, name, grade_id").eq("academic_year_id", activeYear.id).order("name"),
@@ -191,7 +193,15 @@ export default async function ReportsPage({ searchParams }: Props) {
       )
       .eq("academic_year_id", activeYear.id)
       .is("end_date", null),
+    supabase
+      .from("report_print_notes")
+      .select("id, label, body, kind")
+      .eq("is_active", true)
+      .order("sort_order")
+      .order("label"),
   ]);
+  const printNotes: Pick<ReportPrintNote, "id" | "label" | "body" | "kind">[] =
+    printNotesRes.error ? [] : printNotesRes.data ?? [];
 
   const poolCatalog = await fetchAttendancePools(supabase, activeYear.id);
   const audienceByLesson = audienceMapFromRows(audienceRows ?? []);
@@ -261,11 +271,16 @@ export default async function ReportsPage({ searchParams }: Props) {
   });
 
   const selectedRule = (rules ?? []).find((r) => r.id === params.ruleId);
+  const defaultRule =
+    (rules ?? []).find((r) => Number(r.max_allowed_absence_percent) > 0) ?? (rules ?? [])[0];
+  /** Status vs rule — never use the "min absence filter" (defaults to 0) as the rule. */
   const threshold = selectedRule
     ? Number(selectedRule.max_allowed_absence_percent)
-    : minAbsence;
-  /** Include warning band (80% of rule) when a rule is selected. */
-  const includeFrom = selectedRule && threshold > 0 ? threshold * 0.8 : threshold;
+    : defaultRule
+      ? Number(defaultRule.max_allowed_absence_percent)
+      : 20;
+  /** Optional list filter only: show students from this % up. Not the rule for «תקין/חריגה». */
+  const filterFrom = Number.isFinite(minAbsence) ? minAbsence : 0;
 
   let reportRows: Array<{
     studentId: string;
@@ -283,6 +298,8 @@ export default async function ReportsPage({ searchParams }: Props) {
     absencePercent: number;
     ruleLabel: string;
     ruleLevel: "ok" | "warning" | "blocked";
+    makeupAction: string;
+    makeupTier: "none" | "tier1" | "tier2" | "blocked";
   }> = [];
 
   let lessonRows: Array<{
@@ -299,6 +316,8 @@ export default async function ReportsPage({ searchParams }: Props) {
     absencePercent: number;
     ruleLabel: string;
     ruleLevel: "ok" | "warning" | "blocked";
+    makeupAction: string;
+    makeupTier: "none" | "tier1" | "tier2" | "blocked";
   }> = [];
 
   let occurrenceRows: Array<{
@@ -555,25 +574,30 @@ export default async function ReportsPage({ searchParams }: Props) {
             ? specById.get(currentAssignment.specialization_id) ?? "-"
             : "-";
         const studies = "";
-        const evaluated = evaluateAbsenceAgainstRule(summary.absencePercent, threshold);
+        if (!(filterFrom > 0 && summary.absencePercent < filterFrom)) {
+          const evaluated = evaluateAbsenceAgainstRule(summary.absencePercent, threshold);
+          const makeup = evaluateMakeupRequirement(summary.absencePercent, threshold);
 
-        reportRows.push({
-          studentId,
-          studentName,
-          gradeName,
-          className,
-          trackName,
-          specName,
-          studies,
-          totalRequired: summary.totalRequired,
-          presentOnlyCount: summary.presentOnlyCount,
-          lateCount: summary.lateCount,
-          absentCount: summary.absentCount,
-          unmarkedCount: summary.unmarked,
-          absencePercent: summary.absencePercent,
-          ruleLabel: evaluated.label,
-          ruleLevel: evaluated.level,
-        });
+          reportRows.push({
+            studentId,
+            studentName,
+            gradeName,
+            className,
+            trackName,
+            specName,
+            studies,
+            totalRequired: summary.totalRequired,
+            presentOnlyCount: summary.presentOnlyCount,
+            lateCount: summary.lateCount,
+            absentCount: summary.absentCount,
+            unmarkedCount: summary.unmarked,
+            absencePercent: summary.absencePercent,
+            ruleLabel: evaluated.label,
+            ruleLevel: evaluated.level,
+            makeupAction: makeup.actionLabel,
+            makeupTier: makeup.tier,
+          });
+        }
 
         for (const e of eligibleWithAttendance) {
           const lessonList = lessonItems.get(e.lessonId) ?? ([] as EligibleOccurrence[]);
@@ -643,6 +667,7 @@ export default async function ReportsPage({ searchParams }: Props) {
       if (!meta) continue;
       const summary = summarizeAttendance(lessonItems.get(lessonId) ?? []);
       const evaluated = evaluateAbsenceAgainstRule(summary.absencePercent, threshold);
+      const makeup = evaluateMakeupRequirement(summary.absencePercent, threshold);
       const subjectLabel = formatSubjectLessonLabel(meta.subject, meta.lessonName);
       lessonRows.push({
         lessonId,
@@ -666,6 +691,8 @@ export default async function ReportsPage({ searchParams }: Props) {
         absencePercent: summary.absencePercent,
         ruleLabel: evaluated.label,
         ruleLevel: evaluated.level,
+        makeupAction: makeup.actionLabel,
+        makeupTier: makeup.tier,
       });
     }
     lessonRows.sort((a, b) => a.subject.localeCompare(b.subject, "he"));
@@ -742,11 +769,19 @@ export default async function ReportsPage({ searchParams }: Props) {
     printFilters.push({ label: "תלמידה", value: singleStudentName });
   }
   printFilters.push({
-    label: "סף חיסורים",
+    label: "סף כלל לסטטוס",
     value: selectedRule
       ? `${threshold}% (${selectedRule.name})`
-      : `${threshold}%`,
+      : defaultRule
+        ? `${threshold}% (${defaultRule.name})`
+        : `${threshold}%`,
   });
+  if (filterFrom > 0) {
+    printFilters.push({
+      label: "סינון מינימום היעדרות",
+      value: `${filterFrom}%`,
+    });
+  }
   if (canPrint) {
     printFilters.push({
       label: "תלמידות",
@@ -797,16 +832,18 @@ export default async function ReportsPage({ searchParams }: Props) {
                 title={printTitle}
                 filename={`attendance-${activeYear.name}.csv`}
               />
-              <PrintButton
-                label="הדפסת דוח"
-                documentTitle={printTitle}
-                disabled={!canPrint}
-                disabledReason="יש להפיק דוח עם נתונים לפני הדפסה"
-              />
             </div>
           }
         />
       </div>
+
+      <ReportPrintOptions
+        printTitle={printTitle}
+        canPrint={canPrint}
+        notes={printNotes}
+        hasStudentRows={reportRows.length > 0}
+        hasLessonRows={lessonRows.length > 0}
+      />
 
       <div className="print:hidden">
         <ReportsFilter
@@ -865,10 +902,10 @@ export default async function ReportsPage({ searchParams }: Props) {
       ) : (
         <>
           <p className="print:hidden font-caption text-caption text-on-surface-variant">
-            אחוז היעדרות: כל שני איחורים = חיסור אחד; איחור בודד שנשאר נספר כנוכחות. שיעורים מחושבים לחוד, אלא אם קובצו ידנית ביומן השיעורים.
+            אחוז היעדרות מתוך 100% של מפגשים שסומנו בלבד (בלי סימון = לא נכנס לחישוב). כל שני איחורים = חיסור אחד. שיעורים מחושבים לחוד, אלא אם קובצו ידנית ביומן השיעורים.
           </p>
           {/* KPI row (compact) + Top Absentees / Trend */}
-          <div className="flex flex-col gap-gutter print:gap-4">
+          <div data-print-section="kpis" className="flex flex-col gap-gutter print:gap-4">
             <div className="grid grid-cols-2 gap-3 sm:grid-cols-4 print:grid-cols-4 print:gap-3">
               <KpiCard
                 label="% נוכחות"
@@ -956,54 +993,55 @@ export default async function ReportsPage({ searchParams }: Props) {
             <Table
               compact
               headers={[
-                "תלמידה",
-                "שכבה",
-                "כיתה",
-                "מסלול",
-                "התמחות",
-                "מופעים",
-                "נוכחת",
-                "איחור",
-                "נעדרה",
-                "לא סומן",
-                "% חיסורים",
-                "סטטוס",
+                { label: "תלמידה", printAttr: { "data-print-scol": "student" } },
+                { label: "שכבה", printAttr: { "data-print-scol": "grade" } },
+                { label: "כיתה", printAttr: { "data-print-scol": "class" } },
+                { label: "מסלול", printAttr: { "data-print-scol": "track" } },
+                { label: "התמחות", printAttr: { "data-print-scol": "spec" } },
+                { label: "מופעים", printAttr: { "data-print-scol": "total" } },
+                { label: "נוכחת", printAttr: { "data-print-scol": "present" } },
+                { label: "איחור", printAttr: { "data-print-scol": "late" } },
+                { label: "נעדרה", printAttr: { "data-print-scol": "absent" } },
+                { label: "לא סומן", printAttr: { "data-print-scol": "unmarked" } },
+                { label: "% חיסורים", printAttr: { "data-print-scol": "percent" } },
+                { label: "סטטוס", printAttr: { "data-print-scol": "status" } },
               ]}
             >
               {reportRows.map((row) => (
                 <TableRow key={row.studentId}>
-                  <TableCell compact className="font-medium text-primary">
+                  <TableCell compact className="font-medium text-primary" data-print-scol="student">
                     <Link href={`/students/${row.studentId}`} className="hover:underline">
                       {row.studentName}
                     </Link>
                   </TableCell>
-                  <TableCell compact className="text-on-surface-variant">
+                  <TableCell compact className="text-on-surface-variant" data-print-scol="grade">
                     {row.gradeName}
                   </TableCell>
-                  <TableCell compact className="text-on-surface-variant">
+                  <TableCell compact className="text-on-surface-variant" data-print-scol="class">
                     {row.className}
                   </TableCell>
-                  <TableCell compact className="text-on-surface-variant">
+                  <TableCell compact className="text-on-surface-variant" data-print-scol="track">
                     {row.trackName}
                   </TableCell>
-                  <TableCell compact className="text-on-surface-variant">
+                  <TableCell compact className="text-on-surface-variant" data-print-scol="spec">
                     {row.specName}
                   </TableCell>
-                  <TableCell compact>{row.totalRequired}</TableCell>
-                  <TableCell compact className="text-attendance-present">
+                  <TableCell compact data-print-scol="total">{row.totalRequired}</TableCell>
+                  <TableCell compact className="text-attendance-present" data-print-scol="present">
                     {row.presentOnlyCount}
                   </TableCell>
-                  <TableCell compact className="text-attendance-late">
+                  <TableCell compact className="text-attendance-late" data-print-scol="late">
                     {row.lateCount}
                   </TableCell>
-                  <TableCell compact className="text-attendance-absent">
+                  <TableCell compact className="text-attendance-absent" data-print-scol="absent">
                     {row.absentCount}
                   </TableCell>
-                  <TableCell compact className="text-on-surface-variant">
+                  <TableCell compact className="text-on-surface-variant" data-print-scol="unmarked">
                     {row.unmarkedCount}
                   </TableCell>
                   <TableCell
                     compact
+                    data-print-scol="percent"
                     className={cn(
                       "font-semibold",
                       row.ruleLevel === "blocked" && "text-attendance-absent",
@@ -1013,7 +1051,7 @@ export default async function ReportsPage({ searchParams }: Props) {
                   >
                     {row.absencePercent}%
                   </TableCell>
-                  <TableCell compact>
+                  <TableCell compact data-print-scol="status">
                     <StatusPill
                       tone={
                         row.ruleLevel === "blocked"
@@ -1032,14 +1070,24 @@ export default async function ReportsPage({ searchParams }: Props) {
           </Section>
           )}
 
-          {(params.teacherId || params.subject || params.lessonId) && lessonRows.length > 0 && (
+          {(params.teacherId ||
+            params.subject ||
+            params.lessonId ||
+            params.studentId) &&
+            lessonRows.length > 0 && (
             <Section
               icon="menu_book"
-              title={params.teacherId ? "שיעורים לפי המורה" : "שיעורים לפי הסינון"}
+              title={
+                params.studentId
+                  ? "שיעורים לפי התלמידה"
+                  : params.teacherId
+                    ? "שיעורים לפי המורה"
+                    : "שיעורים לפי הסינון"
+              }
               subtitle={
                 params.lessonId
                   ? "בחרי שיעור אחר כדי לחזור לרשימה, או לחצי על מופע למטה"
-                  : "שורה לכל שיעור. לחצי על שיעור כדי לראות מופעים"
+                  : "שורה לכל שיעור. לחצי על שיעור כדי לראות מופעים. עמודת «מה נדרש» לפי מעל 20%/40%/60%."
               }
               bodyBleed
               className="print:border-0"
@@ -1057,16 +1105,17 @@ export default async function ReportsPage({ searchParams }: Props) {
               <Table
                 compact
                 headers={[
-                  "שיעור",
-                  "מורה",
-                  "יום",
-                  "מופעים",
-                  "נוכחת",
-                  "איחור",
-                  "נעדרה",
-                  "לא סומן",
-                  "% חיסורים",
-                  "סטטוס",
+                  { label: "שיעור", printAttr: { "data-print-lcol": "subject" } },
+                  { label: "מורה", printAttr: { "data-print-lcol": "teacher" } },
+                  { label: "יום", printAttr: { "data-print-lcol": "day" } },
+                  { label: "מופעים", printAttr: { "data-print-lcol": "total" } },
+                  { label: "נוכחת", printAttr: { "data-print-lcol": "present" } },
+                  { label: "איחור", printAttr: { "data-print-lcol": "late" } },
+                  { label: "נעדרה", printAttr: { "data-print-lcol": "absent" } },
+                  { label: "לא סומן", printAttr: { "data-print-lcol": "unmarked" } },
+                  { label: "% חיסורים", printAttr: { "data-print-lcol": "percent" } },
+                  { label: "סטטוס", printAttr: { "data-print-lcol": "status" } },
+                  { label: "מה נדרש", printAttr: { "data-print-lcol": "makeup" } },
                 ]}
               >
                 {lessonRows.map((row) => (
@@ -1074,38 +1123,59 @@ export default async function ReportsPage({ searchParams }: Props) {
                     key={row.lessonId}
                     className={params.lessonId === row.lessonId ? "bg-primary/5" : undefined}
                   >
-                    <TableCell compact className="font-medium text-primary">
+                    <TableCell compact className="font-medium text-primary" data-print-lcol="subject">
                       <Link
                         href={buildReportHref(params, { lessonId: row.lessonId })}
                         className="hover:underline"
                       >
                         {row.subject}
                         {row.billingLabel ? (
-                          <span className="mt-0.5 block font-caption text-caption font-normal text-on-surface-variant">
+                          <span
+                            data-print-lcol="billing"
+                            className="mt-0.5 block font-caption text-caption font-normal text-on-surface-variant"
+                          >
                             {row.billingLabel}
                           </span>
                         ) : null}
                       </Link>
                     </TableCell>
-                    <TableCell compact className="text-on-surface-variant">{row.teacherName}</TableCell>
-                    <TableCell compact className="text-on-surface-variant">{row.dayLabel}</TableCell>
-                    <TableCell compact>{row.totalRequired}</TableCell>
-                    <TableCell compact className="text-attendance-present">{row.presentOnlyCount}</TableCell>
-                    <TableCell compact className="text-attendance-late">{row.lateCount}</TableCell>
-                    <TableCell compact className="text-attendance-absent">{row.absentCount}</TableCell>
-                    <TableCell compact className="text-on-surface-variant">{row.unmarkedCount}</TableCell>
+                    <TableCell compact className="text-on-surface-variant" data-print-lcol="teacher">
+                      {row.teacherName}
+                    </TableCell>
+                    <TableCell compact className="text-on-surface-variant" data-print-lcol="day">
+                      {row.dayLabel}
+                    </TableCell>
+                    <TableCell compact data-print-lcol="total">{row.totalRequired}</TableCell>
+                    <TableCell compact className="text-attendance-present" data-print-lcol="present">
+                      {row.presentOnlyCount}
+                    </TableCell>
+                    <TableCell compact className="text-attendance-late" data-print-lcol="late">
+                      {row.lateCount}
+                    </TableCell>
+                    <TableCell compact className="text-attendance-absent" data-print-lcol="absent">
+                      {row.absentCount}
+                    </TableCell>
+                    <TableCell compact className="text-on-surface-variant" data-print-lcol="unmarked">
+                      {row.unmarkedCount}
+                    </TableCell>
                     <TableCell
                       compact
+                      data-print-lcol="percent"
                       className={cn(
                         "font-semibold",
-                        row.ruleLevel === "blocked" && "text-attendance-absent",
-                        row.ruleLevel === "warning" && "text-attendance-late",
-                        row.ruleLevel === "ok" && "text-attendance-present"
+                        (row.ruleLevel === "blocked" || row.makeupTier !== "none") &&
+                          "text-attendance-absent",
+                        row.ruleLevel === "warning" &&
+                          row.makeupTier === "none" &&
+                          "text-attendance-late",
+                        row.ruleLevel === "ok" &&
+                          row.makeupTier === "none" &&
+                          "text-attendance-present"
                       )}
                     >
                       {row.absencePercent}%
                     </TableCell>
-                    <TableCell compact>
+                    <TableCell compact data-print-lcol="status">
                       <StatusPill
                         tone={
                           row.ruleLevel === "blocked"
@@ -1117,6 +1187,21 @@ export default async function ReportsPage({ searchParams }: Props) {
                       >
                         {row.ruleLabel}
                       </StatusPill>
+                    </TableCell>
+                    <TableCell compact data-print-lcol="makeup">
+                      {row.makeupAction ? (
+                        <StatusPill
+                          tone={
+                            row.makeupTier === "blocked" || row.makeupTier === "tier2"
+                              ? "danger"
+                              : "warn"
+                          }
+                        >
+                          {row.makeupAction}
+                        </StatusPill>
+                      ) : (
+                        <span className="text-on-surface-variant">—</span>
+                      )}
                     </TableCell>
                   </TableRow>
                 ))}

@@ -3,13 +3,15 @@ import Link from "next/link";
 import { Table, TableRow, TableCell } from "@/components/ui/Table";
 import { StatusPill } from "@/components/ui/PageHeader";
 import { Section } from "@/components/ui/Section";
-import { PrintButton } from "@/components/ui/PrintButton";
-import { SeminarPrintHeader } from "@/components/print/SeminarPrintHeader";
 import { createClient, requireAuthenticatedUser } from "@/lib/supabase/server";
 import { getActiveAcademicYear } from "@/lib/utils";
 import { filterFixedGrades, isYearGGradeName } from "@/lib/years/grades";
 import { formatDate, isDateInRange } from "@/lib/dates/hebrew";
-import { summarizeAttendance, evaluateAbsenceAgainstRule } from "@/lib/attendance/calculator";
+import {
+  summarizeAttendance,
+  evaluateAbsenceAgainstRule,
+  evaluateMakeupRequirement,
+} from "@/lib/attendance/calculator";
 import {
   audienceForLesson,
   audienceMapFromRows,
@@ -23,7 +25,8 @@ import { StudentDetailForms } from "./StudentDetailForms";
 import { StudentLessonAssignments } from "./StudentLessonAssignments";
 import { StudentPersonalNote } from "./StudentPersonalNote";
 import { FillAttendanceTarget } from "./FillAttendanceTarget";
-import type { AttendanceStatus } from "@/types/database";
+import { StudentCardPrintControls } from "./StudentCardPrintControls";
+import type { AttendanceStatus, ReportPrintNote } from "@/types/database";
 import { cn } from "@/lib/cn";
 import { Icon } from "@/components/ui/Icon";
 import {
@@ -196,6 +199,9 @@ export default async function StudentDetailPage({ params }: Props) {
     ruleName: string | null;
     ruleLabel: string;
     ruleLevel: "ok" | "warning" | "blocked";
+    makeupLabel: string;
+    makeupAction: string;
+    makeupTier: "none" | "tier1" | "tier2" | "blocked";
   }> = [];
   let changeLog: Array<{
     id: string;
@@ -205,9 +211,13 @@ export default async function StudentDetailPage({ params }: Props) {
     subject: string;
     occurrence_date: string;
   }> = [];
+  let printNotes: Pick<ReportPrintNote, "id" | "label" | "body" | "kind">[] = [];
+  let defaultMaxAllowed = 20;
+  let defaultRuleName: string | null = "ברירת מחדל";
 
   if (activeYear) {
-    const [grades, classes, tracks, specializations, yearLessons, sla] = await Promise.all([
+    const [grades, classes, tracks, specializations, yearLessons, sla, rulesRes, notesRes] =
+      await Promise.all([
       supabase.from("grades").select("*").eq("academic_year_id", activeYear.id),
       supabase.from("classes").select("*").eq("academic_year_id", activeYear.id),
       supabase.from("tracks").select("*").eq("academic_year_id", activeYear.id),
@@ -232,7 +242,24 @@ export default async function StudentDetailPage({ params }: Props) {
         .eq("student_id", id)
         .eq("lessons.academic_year_id", activeYear.id)
         .order("start_date", { ascending: false }),
+      supabase
+        .from("attendance_rules")
+        .select("id, name, max_allowed_absence_percent")
+        .order("name"),
+      supabase
+        .from("report_print_notes")
+        .select("id, label, body, kind")
+        .eq("is_active", true)
+        .order("sort_order")
+        .order("label"),
     ]);
+    const defaultRule = (rulesRes.data ?? [])[0];
+    if (defaultRule) {
+      defaultMaxAllowed = Number(defaultRule.max_allowed_absence_percent) || 20;
+      defaultRuleName = defaultRule.name ?? "ברירת מחדל";
+    }
+    // Table may be missing until patch 041 is applied — page still works.
+    printNotes = notesRes.error ? [] : notesRes.data ?? [];
 
     yearData = {
       year: activeYear,
@@ -486,21 +513,22 @@ export default async function StudentDetailPage({ params }: Props) {
             | { name: string; max_allowed_absence_percent: number }[]
             | null
         );
-        const maxAllowed = fromOcc.maxAllowed ?? fromCatalog.maxAllowed;
-        const ruleName = fromOcc.ruleName ?? fromCatalog.ruleName;
+        const resolvedMax = fromOcc.maxAllowed ?? fromCatalog.maxAllowed ?? defaultMaxAllowed;
+        const ruleName =
+          fromOcc.ruleName ?? fromCatalog.ruleName ?? (fromOcc.maxAllowed == null && fromCatalog.maxAllowed == null
+            ? defaultRuleName
+            : null);
         const key = `lesson:${lessonId}`;
         const bucket = byUnit.get(key) ?? {
           name: label || "ללא",
           lessonNames: new Set<string>(),
           rows: [],
-          maxAllowed: null,
-          ruleName: null,
+          maxAllowed: null as number | null,
+          ruleName: null as string | null,
         };
-        if (maxAllowed != null) {
-          bucket.maxAllowed =
-            bucket.maxAllowed == null ? maxAllowed : Math.min(bucket.maxAllowed, maxAllowed);
-          bucket.ruleName = ruleName ?? bucket.ruleName;
-        }
+        bucket.maxAllowed =
+          bucket.maxAllowed == null ? resolvedMax : Math.min(bucket.maxAllowed, resolvedMax);
+        bucket.ruleName = ruleName ?? bucket.ruleName;
         byUnit.set(key, bucket);
         return bucket;
       }
@@ -540,17 +568,22 @@ export default async function StudentDetailPage({ params }: Props) {
 
       subjectStats = Array.from(byUnit.entries()).map(([unitKey, bucket]) => {
         const summary = summarizeAttendance(bucket.rows);
-        const evaluated = evaluateAbsenceAgainstRule(summary.absencePercent, bucket.maxAllowed);
+        const maxAllowed = bucket.maxAllowed ?? defaultMaxAllowed;
+        const evaluated = evaluateAbsenceAgainstRule(summary.absencePercent, maxAllowed);
+        const makeup = evaluateMakeupRequirement(summary.absencePercent, maxAllowed);
         const extraLessons = [...bucket.lessonNames].filter((n) => n !== bucket.name);
         return {
           unitKey,
           subject: bucket.name,
           lessonNames: extraLessons.join(", "),
           ...summary,
-          maxAllowed: bucket.maxAllowed,
+          maxAllowed,
           ruleName: bucket.ruleName,
           ruleLabel: evaluated.label,
           ruleLevel: evaluated.level,
+          makeupLabel: makeup.label,
+          makeupAction: makeup.actionLabel,
+          makeupTier: makeup.tier,
         };
       }).sort((a, b) => a.subject.localeCompare(b.subject, "he"));
 
@@ -627,12 +660,16 @@ export default async function StudentDetailPage({ params }: Props) {
       }
     : null;
 
-  function detail(label: string, value: string | number | null | undefined) {
+  function detail(
+    label: string,
+    value: string | number | null | undefined,
+    fieldId?: string
+  ) {
     if (value === null || value === undefined || value === "" || value === "—") {
       return null;
     }
     return (
-      <div className="min-w-0">
+      <div className="min-w-0" data-print-field={fieldId}>
         <dt className="text-[10px] leading-none text-on-surface-variant">{label}</dt>
         <dd className="mt-0.5 break-words text-[12px] font-medium leading-snug text-on-surface">
           {String(value)}
@@ -641,26 +678,27 @@ export default async function StudentDetailPage({ params }: Props) {
     );
   }
 
+  const printSubtitle = currentPlacement
+    ? [
+        currentPlacement.grade,
+        currentPlacement.className,
+        currentPlacement.track !== "—" ? currentPlacement.track : null,
+        currentPlacement.specialization !== "—"
+          ? currentPlacement.specialization
+          : null,
+        activeYear?.name,
+      ]
+        .filter(Boolean)
+        .join(" · ")
+    : activeYear?.name;
+
   return (
     <div className="flex flex-col gap-gutter">
-      <SeminarPrintHeader
-        title={displayName}
-        subtitle={
-          currentPlacement
-            ? [
-                currentPlacement.grade,
-                currentPlacement.className,
-                currentPlacement.track !== "—" ? currentPlacement.track : null,
-                currentPlacement.specialization !== "—"
-                  ? currentPlacement.specialization
-                  : null,
-                activeYear?.name,
-              ]
-                .filter(Boolean)
-                .join(" · ")
-            : activeYear?.name
-        }
-      />
+      <StudentCardPrintControls
+        studentName={displayName}
+        subtitle={printSubtitle}
+        notes={printNotes}
+      >
       <Link
         href="/students"
         className="print:hidden inline-flex w-fit items-center gap-1 font-label-md text-label-md text-primary hover:underline"
@@ -669,7 +707,10 @@ export default async function StudentDetailPage({ params }: Props) {
         חזרה לתלמידות
       </Link>
       {/* Student Header Profile Card — bento hero with top accent */}
-      <section className="rounded-xl border border-outline-variant/30 border-t-4 border-t-secondary bg-surface-container-lowest p-4 shadow-tactile-md print:border print:p-3 print:shadow-none">
+      <section
+        data-print-section="profile"
+        className="rounded-xl border border-outline-variant/30 border-t-4 border-t-secondary bg-surface-container-lowest p-4 shadow-tactile-md print:border print:p-3 print:shadow-none"
+      >
         <div className="flex flex-col items-start justify-between gap-3 md:flex-row md:items-start">
           <div className="flex w-full min-w-0 flex-1 items-start gap-3">
             <span
@@ -730,22 +771,21 @@ export default async function StudentDetailPage({ params }: Props) {
               )}
 
               <dl className="mt-2 grid grid-cols-2 gap-x-3 gap-y-1.5 sm:grid-cols-3 lg:grid-cols-5 print:grid-cols-5">
-                {detail("מ.ז.", student.identity_number)}
-                {detail("מחזור", student.cohort_number)}
-                {detail("עיר", student.city)}
-                {detail("כתובת", student.address)}
-                {detail("ת.ל. לועזי", student.birth_date)}
-                {detail("ת.ל. עברי", student.birth_date_hebrew)}
-                {detail("טלפון", student.phone)}
-                {detail("פל׳ אב", student.father_phone)}
-                {detail("פל׳ אם", student.mother_phone)}
-                {detail("פל׳ תלמידה", student.student_phone)}
-                {detail("תיכון", student.high_school)}
+                {detail("מ.ז.", student.identity_number, "identity")}
+                {detail("מחזור", student.cohort_number, "cohort")}
+                {detail("עיר", student.city, "city")}
+                {detail("כתובת", student.address, "address")}
+                {detail("ת.ל. לועזי", student.birth_date, "birth")}
+                {detail("ת.ל. עברי", student.birth_date_hebrew, "birth")}
+                {detail("טלפון", student.phone, "phone")}
+                {detail("פל׳ אב", student.father_phone, "fatherPhone")}
+                {detail("פל׳ אם", student.mother_phone, "motherPhone")}
+                {detail("פל׳ תלמידה", student.student_phone, "studentPhone")}
+                {detail("תיכון", student.high_school, "highSchool")}
               </dl>
             </div>
           </div>
           <div className="print:hidden flex flex-col items-stretch gap-2">
-            <PrintButton documentTitle={`כרטיס-${displayName}`} />
             {accessRole === "editor" ? (
               <StudentEditDetails
                 studentId={id}
@@ -782,7 +822,12 @@ export default async function StudentDetailPage({ params }: Props) {
       <div className="grid grid-cols-1 gap-gutter xl:grid-cols-3">
         {/* Left column — wider tables */}
         <div className="flex flex-col gap-gutter xl:col-span-2">
-          <Section icon="donut_large" title="אחוזי נוכחות" className="print:border-0 print:shadow-none">
+          <div data-print-section="attendance">
+          <Section
+            icon="donut_large"
+            title="אחוזי נוכחות"
+            className="print:border-0 print:shadow-none"
+          >
             {subjectStats.length === 0 ? (
               <div className="rounded-xl border border-dashed border-outline-variant/50 bg-surface-container-low/60 px-4 py-8 text-center">
                 <Icon name="insights" className="mb-2 block text-[36px] text-secondary" />
@@ -793,7 +838,8 @@ export default async function StudentDetailPage({ params }: Props) {
             ) : (
               <>
               <p className="mb-2 print:hidden font-caption text-caption text-on-surface-variant">
-                כל שיעור שהתלמידה משויכת אליו מופיע בשורה נפרדת. כל שני איחורים = חיסור אחד; איחור בודד שנשאר נספר כנוכחות.
+                אחוז היעדרות מתוך 100% של המפגשים שסומנו בלבד (מפגש בלי סימון לא נכנס לחישוב).
+                כל שני איחורים = חיסור אחד. סטטוס לפי סף הכלל של השיעור; «מה נדרש» לפי 21–40% / 41–60% / מעל 60%.
               </p>
               <Table
                 compact
@@ -805,6 +851,7 @@ export default async function StudentDetailPage({ params }: Props) {
                   "נעדרה",
                   "אחוז היעדרות",
                   "סטטוס לפי כלל",
+                  "מה נדרש",
                 ]}
               >
                 {subjectStats.map((row) => (
@@ -832,13 +879,17 @@ export default async function StudentDetailPage({ params }: Props) {
                     <TableCell compact
                       className={cn(
                         "font-bold",
-                        row.ruleLevel === "blocked" && "text-attendance-absent",
-                        row.ruleLevel === "warning" && "text-attendance-late",
-                        row.ruleLevel === "ok" && "text-attendance-present"
+                        (row.ruleLevel === "blocked" || row.makeupTier !== "none") &&
+                          "text-attendance-absent",
+                        row.ruleLevel === "warning" &&
+                          row.makeupTier === "none" &&
+                          "text-attendance-late",
+                        row.ruleLevel === "ok" &&
+                          row.makeupTier === "none" &&
+                          "text-attendance-present"
                       )}
                     >
                       {row.absencePercent}%
-                      {row.maxAllowed != null ? ` / ${row.maxAllowed}%` : ""}
                     </TableCell>
                     <TableCell compact>
                       <StatusPill
@@ -854,12 +905,30 @@ export default async function StudentDetailPage({ params }: Props) {
                         {row.ruleName ? ` · ${row.ruleName}` : ""}
                       </StatusPill>
                     </TableCell>
+                    <TableCell compact data-print-col="makeup">
+                      {row.makeupAction ? (
+                        <StatusPill
+                          tone={
+                            row.makeupTier === "blocked"
+                              ? "danger"
+                              : row.makeupTier === "tier2"
+                                ? "danger"
+                                : "warn"
+                          }
+                        >
+                          {row.makeupAction}
+                        </StatusPill>
+                      ) : (
+                        <span className="text-on-surface-variant">—</span>
+                      )}
+                    </TableCell>
                   </TableRow>
                 ))}
               </Table>
               </>
             )}
           </Section>
+          </div>
 
           <Section icon="history" title="היסטוריית העברות" accent="none" className="print:hidden">
             <Table
@@ -1035,7 +1104,7 @@ export default async function StudentDetailPage({ params }: Props) {
           </Section>
         </div>
       </div>
-
+      </StudentCardPrintControls>
     </div>
   );
 }

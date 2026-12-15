@@ -1194,6 +1194,36 @@ end $$;
 create index if not exists idx_makeup_exams_year on makeup_exams (academic_year_id);
 create index if not exists idx_makeup_exams_student on makeup_exams (student_id);
 create index if not exists idx_makeup_exams_subject on makeup_exams (subject_id);
+
+-- Reusable notes for print headers (half-year letter, custom text, etc.)
+create table if not exists report_print_notes (
+  id uuid primary key default gen_random_uuid(),
+  label text not null,
+  body text not null,
+  kind text not null default 'general'
+    check (kind in ('general', 'half_a', 'half_b', 'student', 'custom')),
+  is_active boolean not null default true,
+  sort_order integer not null default 0,
+  created_at timestamptz not null default now()
+);
+
+create index if not exists idx_report_print_notes_active
+  on report_print_notes (is_active, sort_order, label);
+
+alter table report_print_notes enable row level security;
+
+do $$
+begin
+  if not exists (
+    select 1 from pg_policies
+    where tablename = 'report_print_notes' and policyname = 'authenticated_select_report_print_notes'
+  ) then
+    create policy "authenticated_select_report_print_notes" on report_print_notes for select to authenticated using (public.has_app_access());
+    create policy "authenticated_insert_report_print_notes" on report_print_notes for insert to authenticated with check (not public.cannot_write_attendance());
+    create policy "authenticated_update_report_print_notes" on report_print_notes for update to authenticated using (not public.cannot_write_attendance()) with check (not public.cannot_write_attendance());
+    create policy "authenticated_delete_report_print_notes" on report_print_notes for delete to authenticated using (not public.cannot_write_attendance());
+  end if;
+end $$;
 create index if not exists idx_lo_gap_handling
   on lesson_occurrences (gap_handling)
   where gap_handling is not null;
@@ -1474,7 +1504,7 @@ begin
     'teachers', 'teacher_source_records', 'teacher_teaching_assignments',
     'lessons', 'lesson_weekly_slots', 'lesson_audience', 'lesson_occurrences',
     'student_lesson_assignments', 'attendance', 'attendance_change_log',
-    'app_access_emails', 'makeup_exams', 'attendance_notes',
+    'app_access_emails', 'makeup_exams', 'attendance_notes', 'report_print_notes',
     'attendance_pools', 'attendance_pool_members', 'student_lesson_exclusions'
   ]
   loop

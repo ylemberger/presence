@@ -32,17 +32,25 @@ export interface EligibleOccurrence {
 
 export function summarizeAttendance(occurrences: EligibleOccurrence[]) {
   const required = occurrences.filter((o) => o.status !== "cancelled");
-  const absentCount = required.filter((o) => o.attendanceStatus === "absent").length;
-  const lateCount = required.filter((o) => o.attendanceStatus === "late").length;
-  const presentOnlyCount = required.filter((o) => o.attendanceStatus === "present").length;
-  const presentCount = required.filter(
+  // Unmarked meetings do not enter the % — as if they did not exist.
+  const marked = required.filter(
+    (o) =>
+      o.attendanceStatus === "present" ||
+      o.attendanceStatus === "absent" ||
+      o.attendanceStatus === "late"
+  );
+  const absentCount = marked.filter((o) => o.attendanceStatus === "absent").length;
+  const lateCount = marked.filter((o) => o.attendanceStatus === "late").length;
+  const presentOnlyCount = marked.filter((o) => o.attendanceStatus === "present").length;
+  const presentCount = marked.filter(
     (o) => o.attendanceStatus && countsAsPresent(o.attendanceStatus)
   ).length;
   const unmarked = required.filter((o) => !o.attendanceStatus).length;
   const effectiveAbsent = effectiveAbsentCount(absentCount, lateCount);
 
   return {
-    totalRequired: required.length,
+    /** Marked meetings only — denominator for absence %. */
+    totalRequired: marked.length,
     absentCount,
     lateCount,
     leftoverLate: lateCount % 2,
@@ -51,7 +59,7 @@ export function summarizeAttendance(occurrences: EligibleOccurrence[]) {
     presentCount,
     unmarked,
     absencePercent: calculateAbsencePercent({
-      totalRequired: required.length,
+      totalRequired: marked.length,
       absentCount: effectiveAbsent,
     }),
   };
@@ -100,7 +108,7 @@ export function evaluateAbsenceAgainstRule(
   if (absencePercent > max) {
     return {
       level: "blocked",
-      label: `חריגה מ-${max}%`,
+      label: max <= 0 ? "חריגה — אסור חיסורים" : `חריגה מעל סף ${max}%`,
       isExceeded: true,
     };
   }
@@ -118,6 +126,11 @@ export function evaluateAbsenceAgainstRule(
 
 export type MakeupTier = "tier1" | "tier2" | "blocked";
 
+/** ספי מבחני השלמה באחוזי היעדרות מוחלטים (לא יחס לכלל השיעור). */
+export const MAKEUP_TIER1_PERCENT = 20;
+export const MAKEUP_TIER2_PERCENT = 40;
+export const MAKEUP_BLOCKED_PERCENT = 60;
+
 export interface MakeupEvaluation {
   /** האם קיימת דרישת מבחן השלמה לפי חוקי המערכת */
   tier: MakeupTier | "none";
@@ -125,59 +138,84 @@ export interface MakeupEvaluation {
   requiredExams: 0 | 1 | 2;
   /** תצוגה בלבד: "חסומה" */
   isBlocked: boolean;
+  /** תווית קצרה לטבלאות (חריגה מעל X%) */
   label: string;
-  /** absencePercent / maxAllowed */
+  /** מה התלמידה צריכה לעשות (מבחן בקיאות וכו׳) */
+  actionLabel: string;
+  /** absencePercent / 20 — לתצוגה בלבד */
   ratio: number;
 }
 
+/** הנחיה לתלמידה לפי מספר מבחני הבקיאות שנדרשים. */
+export function makeupActionLabel(
+  tier: MakeupTier | "none",
+  requiredExams: 0 | 1 | 2
+): string {
+  if (tier === "blocked") {
+    return "לא יכולה להשלים — יש לפנות להנהלה";
+  }
+  if (requiredExams === 2) {
+    return "צריכה להשלים 2 מבחנים";
+  }
+  if (requiredExams === 1) {
+    return "צריכה להשלים מבחן 1";
+  }
+  return "";
+}
+
 /**
- * כללי מבחני השלמה:
- * - מעל 1.2× מהסף → 1 מבחן השלמה
- * - מעל 1.4× מהסף → 2 מבחנים
- * - מעל 1.6× מהסף → חסומה (הערה מודגשת, אין אפשרות להשלים)
+ * כללי מבחני השלמה (אחוז היעדרות מוחלט מתוך 100% של מפגשים שסומנו):
+ * - מעל 20% עד 40% (כולל) → מבחן 1
+ * - מעל 40% עד 60% (כולל) → 2 מבחנים
+ * - מעל 60% → לא יכולה להשלים; לפנות להנהלה
  */
 export function evaluateMakeupRequirement(
   absencePercent: number,
-  maxAllowedPercent: number | null | undefined
+  _maxAllowedPercent?: number | null | undefined
 ): MakeupEvaluation {
-  const max = maxAllowedPercent == null ? NaN : Number(maxAllowedPercent);
-  if (Number.isNaN(max) || max <= 0) {
+  const pct = Number(absencePercent);
+  if (!Number.isFinite(pct) || pct < 0) {
     return {
       tier: "none",
       requiredExams: 0,
       isBlocked: false,
-      label: "אין כלל נוכחות לחישוב מבחני השלמה",
+      label: "אין צורך במבחני השלמה",
+      actionLabel: "",
       ratio: 0,
     };
   }
 
-  const ratio = absencePercent / max;
-  if (ratio > 1.6) {
+  const ratio = pct / MAKEUP_TIER1_PERCENT;
+
+  if (pct > MAKEUP_BLOCKED_PERCENT) {
     return {
       tier: "blocked",
       requiredExams: 0,
       isBlocked: true,
-      label: "חריגה מעל 60% — אין איך להשלים",
+      label: "מעל 60% — לא יכולה להשלים",
+      actionLabel: makeupActionLabel("blocked", 0),
       ratio,
     };
   }
 
-  if (ratio > 1.4) {
+  if (pct > MAKEUP_TIER2_PERCENT) {
     return {
       tier: "tier2",
       requiredExams: 2,
       isBlocked: false,
-      label: "חריגה מעל 40% — 2 מבחנים",
+      label: "41%–60% — 2 מבחנים",
+      actionLabel: makeupActionLabel("tier2", 2),
       ratio,
     };
   }
 
-  if (ratio > 1.2) {
+  if (pct > MAKEUP_TIER1_PERCENT) {
     return {
       tier: "tier1",
       requiredExams: 1,
       isBlocked: false,
-      label: "חריגה מעל 20% — מבחן השלמה",
+      label: "21%–40% — מבחן 1",
+      actionLabel: makeupActionLabel("tier1", 1),
       ratio,
     };
   }
@@ -187,6 +225,7 @@ export function evaluateMakeupRequirement(
     requiredExams: 0,
     isBlocked: false,
     label: "אין צורך במבחני השלמה",
+    actionLabel: "",
     ratio,
   };
 }
