@@ -60,6 +60,7 @@ export function ReportPrintOptions({
   hasStudentRows: boolean;
   hasLessonRows: boolean;
 }) {
+  const [panelOpen, setPanelOpen] = useState(false);
   const [studentCols, setStudentCols] = useState<Record<StudentColId, boolean>>(() =>
     Object.fromEntries(STUDENT_COLS.map((c) => [c.id, c.defaultOn])) as Record<
       StudentColId,
@@ -100,17 +101,32 @@ export function ReportPrintOptions({
   return (
     <>
       <style media="print">{css}</style>
-      <div className="print:hidden flex flex-col gap-3 rounded-xl border-2 border-secondary/40 bg-secondary-container/30 p-4 shadow-tactile-sm">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <p className="flex items-center gap-2 font-label-md text-label-md text-primary">
-            <Icon name="print" className="text-[20px]" />
-            הדפסת דוח
-          </p>
+      <div className="print:hidden rounded-xl border border-outline-variant/40 bg-secondary-container/20 shadow-tactile-sm">
+        <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2">
+          <button
+            type="button"
+            className="inline-flex min-w-0 flex-1 items-center gap-2 text-start font-label-md text-label-md text-primary"
+            aria-expanded={panelOpen}
+            onClick={() => setPanelOpen((v) => !v)}
+          >
+            <Icon name="print" className="shrink-0 text-[18px]" />
+            <span>הדפסת דוח</span>
+            {selectedLabel ? (
+              <span className="truncate font-caption text-caption font-normal text-on-surface-variant">
+                · {selectedLabel}
+              </span>
+            ) : null}
+            <Icon
+              name={panelOpen ? "expand_less" : "expand_more"}
+              className="ms-auto shrink-0 text-[20px] text-on-surface-variant"
+            />
+          </button>
           <PrintButton
-            label="הדפיסי עכשיו"
+            label="הדפיסי"
             documentTitle={printTitle}
             disabled={!canPrint}
             disabledReason="יש להפיק דוח עם נתונים לפני הדפסה"
+            className="inline-flex items-center gap-1.5 rounded-lg bg-secondary px-3 py-1.5 font-label-md text-label-md text-on-secondary shadow-tactile-sm transition-all hover:bg-secondary-fixed-dim disabled:cursor-not-allowed disabled:opacity-50 print:hidden"
             onBeforePrint={() => {
               const el = document.querySelector("[data-report-print-note]");
               if (el) el.textContent = selectedNote;
@@ -118,109 +134,113 @@ export function ReportPrintOptions({
           />
         </div>
 
-        <div className="rounded-lg border border-primary/20 bg-surface-container-lowest p-3">
-          <label className="flex flex-col gap-1.5">
-            <span className="font-label-md text-label-md text-primary">
-              בחרי הערה להדפסה (תופיע ליד הלוגו)
-            </span>
-            <select
-              className="min-h-[2.75rem] w-full rounded-lg border-2 border-primary/30 bg-surface-container-lowest px-3 py-2 text-body-md font-medium text-on-surface"
-              value={noteId}
-              onChange={(e) => setNoteId(e.target.value)}
-            >
-              <option value="">ללא הערה</option>
-              {notes.map((n) => (
-                <option key={n.id} value={n.id}>
-                  {n.label}
-                  {NOTE_KIND_LABEL[n.kind] ? ` · ${NOTE_KIND_LABEL[n.kind]}` : ""}
-                </option>
-              ))}
-            </select>
-          </label>
-          {noteId && selectedNote ? (
-            <p className="mt-2 whitespace-pre-wrap rounded-md bg-surface-container-low px-3 py-2 text-caption text-on-surface-variant">
-              <span className="font-semibold text-primary">{selectedLabel}: </span>
-              {selectedNote}
-            </p>
-          ) : null}
-          {notes.length === 0 ? (
-            <p className="mt-2 text-caption text-on-surface-variant">
-              עדיין אין הערות.{" "}
-              <Link href="/settings?tab=printNotes" className="text-primary underline">
-                הוסיפי בהגדרות → הערות להדפסה
-              </Link>
-            </p>
-          ) : null}
-        </div>
-
-        <button
-          type="button"
-          className="self-start font-caption text-caption text-primary underline"
-          onClick={() => setDetailsOpen((v) => !v)}
-        >
-          {detailsOpen ? "הסתירי בחירת עמודות" : "בחרי אילו עמודות להדפיס"}
-        </button>
-
-        {detailsOpen ? (
-          <div className="flex flex-col gap-3 border-t border-outline-variant/25 pt-3">
-            <div className="flex flex-wrap gap-3">
-              <label className="inline-flex items-center gap-1.5 text-caption">
-                <input
-                  type="checkbox"
-                  checked={showKpis}
-                  onChange={(e) => setShowKpis(e.target.checked)}
-                />
-                סיכום מספרי
+        {panelOpen ? (
+          <div className="flex flex-col gap-3 border-t border-outline-variant/30 px-3 py-3">
+            <div className="rounded-lg border border-primary/15 bg-surface-container-lowest p-3">
+              <label className="flex flex-col gap-1.5">
+                <span className="font-label-md text-label-md text-primary">
+                  בחרי הערה להדפסה (תופיע ליד הלוגו)
+                </span>
+                <select
+                  className="min-h-[2.5rem] w-full rounded-lg border border-outline-variant/50 bg-surface-container-lowest px-3 py-2 text-body-sm text-on-surface"
+                  value={noteId}
+                  onChange={(e) => setNoteId(e.target.value)}
+                >
+                  <option value="">ללא הערה</option>
+                  {notes.map((n) => (
+                    <option key={n.id} value={n.id}>
+                      {n.label}
+                      {NOTE_KIND_LABEL[n.kind] ? ` · ${NOTE_KIND_LABEL[n.kind]}` : ""}
+                    </option>
+                  ))}
+                </select>
               </label>
-              <label className="inline-flex items-center gap-1.5 text-caption">
-                <input
-                  type="checkbox"
-                  checked={showFilters}
-                  onChange={(e) => setShowFilters(e.target.checked)}
-                />
-                מסננים בכותרת
-              </label>
+              {noteId && selectedNote ? (
+                <p className="mt-2 whitespace-pre-wrap rounded-md bg-surface-container-low px-3 py-2 text-caption text-on-surface-variant">
+                  <span className="font-semibold text-primary">{selectedLabel}: </span>
+                  {selectedNote}
+                </p>
+              ) : null}
+              {notes.length === 0 ? (
+                <p className="mt-2 text-caption text-on-surface-variant">
+                  עדיין אין הערות.{" "}
+                  <Link href="/settings?tab=printNotes" className="text-primary underline">
+                    הוסיפי בהגדרות → הערות להדפסה
+                  </Link>
+                </p>
+              ) : null}
             </div>
-            {hasStudentRows ? (
-              <div>
-                <p className="mb-1 text-caption font-semibold text-on-surface-variant">
-                  עמודות תלמידות
-                </p>
+
+            <button
+              type="button"
+              className="self-start font-caption text-caption text-primary underline"
+              onClick={() => setDetailsOpen((v) => !v)}
+            >
+              {detailsOpen ? "הסתירי בחירת עמודות" : "בחרי אילו עמודות להדפיס"}
+            </button>
+
+            {detailsOpen ? (
+              <div className="flex flex-col gap-3 border-t border-outline-variant/25 pt-3">
                 <div className="flex flex-wrap gap-3">
-                  {STUDENT_COLS.map((c) => (
-                    <label key={c.id} className="inline-flex items-center gap-1.5 text-caption">
-                      <input
-                        type="checkbox"
-                        checked={studentCols[c.id]}
-                        onChange={(e) =>
-                          setStudentCols((prev) => ({ ...prev, [c.id]: e.target.checked }))
-                        }
-                      />
-                      {c.label}
-                    </label>
-                  ))}
+                  <label className="inline-flex items-center gap-1.5 text-caption">
+                    <input
+                      type="checkbox"
+                      checked={showKpis}
+                      onChange={(e) => setShowKpis(e.target.checked)}
+                    />
+                    סיכום מספרי
+                  </label>
+                  <label className="inline-flex items-center gap-1.5 text-caption">
+                    <input
+                      type="checkbox"
+                      checked={showFilters}
+                      onChange={(e) => setShowFilters(e.target.checked)}
+                    />
+                    מסננים בכותרת
+                  </label>
                 </div>
-              </div>
-            ) : null}
-            {hasLessonRows ? (
-              <div>
-                <p className="mb-1 text-caption font-semibold text-on-surface-variant">
-                  עמודות שיעורים
-                </p>
-                <div className="flex flex-wrap gap-3">
-                  {LESSON_COLS.map((c) => (
-                    <label key={c.id} className="inline-flex items-center gap-1.5 text-caption">
-                      <input
-                        type="checkbox"
-                        checked={lessonCols[c.id]}
-                        onChange={(e) =>
-                          setLessonCols((prev) => ({ ...prev, [c.id]: e.target.checked }))
-                        }
-                      />
-                      {c.label}
-                    </label>
-                  ))}
-                </div>
+                {hasStudentRows ? (
+                  <div>
+                    <p className="mb-1 text-caption font-semibold text-on-surface-variant">
+                      עמודות תלמידות
+                    </p>
+                    <div className="flex flex-wrap gap-3">
+                      {STUDENT_COLS.map((c) => (
+                        <label key={c.id} className="inline-flex items-center gap-1.5 text-caption">
+                          <input
+                            type="checkbox"
+                            checked={studentCols[c.id]}
+                            onChange={(e) =>
+                              setStudentCols((prev) => ({ ...prev, [c.id]: e.target.checked }))
+                            }
+                          />
+                          {c.label}
+                        </label>
+                      ))}
+                    </div>
+                  </div>
+                ) : null}
+                {hasLessonRows ? (
+                  <div>
+                    <p className="mb-1 text-caption font-semibold text-on-surface-variant">
+                      עמודות שיעורים
+                    </p>
+                    <div className="flex flex-wrap gap-3">
+                      {LESSON_COLS.map((c) => (
+                        <label key={c.id} className="inline-flex items-center gap-1.5 text-caption">
+                          <input
+                            type="checkbox"
+                            checked={lessonCols[c.id]}
+                            onChange={(e) =>
+                              setLessonCols((prev) => ({ ...prev, [c.id]: e.target.checked }))
+                            }
+                          />
+                          {c.label}
+                        </label>
+                      ))}
+                    </div>
+                  </div>
+                ) : null}
               </div>
             ) : null}
           </div>

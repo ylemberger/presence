@@ -36,6 +36,7 @@ const ICONS: Record<string, string> = {
   event_busy: "M4 6h16v14H4zM4 10h16M8 3v4M16 3v4M9 14l6 6M15 14l-6 6",
   event_repeat: "M4 8h12l-3-3M20 16H8l3 3",
   expand_more: "M6 9l6 6 6-6",
+  expand_less: "M6 15l6-6 6 6",
   fact_check: "M4 5h16v14H4zM8 10l2 2 4-4",
   filter_alt: "M4 6h16l-6 7v5l-4-2v-3z",
   filter_alt_off: "M4 4l16 16M4 6h16l-6 7v5l-4-2v-3z",
