@@ -152,15 +152,36 @@ export function makeupActionLabel(
   requiredExams: 0 | 1 | 2
 ): string {
   if (tier === "blocked") {
-    return "לא יכולה להשלים — יש לפנות להנהלה";
+    return "מעל 60% — לא יכולה להשלים, יש לפנות להנהלה";
   }
   if (requiredExams === 2) {
-    return "צריכה להשלים 2 מבחנים";
+    return "מעל 40% — צריכה להשלים 2 מבחנים";
   }
   if (requiredExams === 1) {
-    return "צריכה להשלים מבחן 1";
+    return "מעל 20% — צריכה להשלים מבחן 1";
   }
   return "";
+}
+
+/**
+ * תווית סטטוס לתצוגה: כשיש מבחן השלמה — הסף המוצג הוא 20/40/60
+ * (לא סף «רגיל» של הכלל), כדי שלא יופיע «חריגה מעל 20%» ליד «2 מבחנים».
+ */
+export function displayAbsenceStatusLabel(
+  absencePercent: number,
+  maxAllowedPercent: number | null | undefined
+): { level: AbsenceRuleLevel; label: string; isExceeded: boolean } {
+  const makeup = evaluateMakeupRequirement(absencePercent, maxAllowedPercent);
+  if (makeup.tier === "blocked") {
+    return { level: "blocked", label: "חריגה מעל סף 60%", isExceeded: true };
+  }
+  if (makeup.tier === "tier2") {
+    return { level: "blocked", label: "חריגה מעל סף 40%", isExceeded: true };
+  }
+  if (makeup.tier === "tier1") {
+    return { level: "blocked", label: "חריגה מעל סף 20%", isExceeded: true };
+  }
+  return evaluateAbsenceAgainstRule(absencePercent, maxAllowedPercent);
 }
 
 /**

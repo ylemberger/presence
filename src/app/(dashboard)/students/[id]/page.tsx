@@ -9,7 +9,7 @@ import { filterFixedGrades, isYearGGradeName } from "@/lib/years/grades";
 import { formatDate, isDateInRange } from "@/lib/dates/hebrew";
 import {
   summarizeAttendance,
-  evaluateAbsenceAgainstRule,
+  displayAbsenceStatusLabel,
   evaluateMakeupRequirement,
 } from "@/lib/attendance/calculator";
 import {
@@ -569,7 +569,7 @@ export default async function StudentDetailPage({ params }: Props) {
       subjectStats = Array.from(byUnit.entries()).map(([unitKey, bucket]) => {
         const summary = summarizeAttendance(bucket.rows);
         const maxAllowed = bucket.maxAllowed ?? defaultMaxAllowed;
-        const evaluated = evaluateAbsenceAgainstRule(summary.absencePercent, maxAllowed);
+        const evaluated = displayAbsenceStatusLabel(summary.absencePercent, maxAllowed);
         const makeup = evaluateMakeupRequirement(summary.absencePercent, maxAllowed);
         const extraLessons = [...bucket.lessonNames].filter((n) => n !== bucket.name);
         return {

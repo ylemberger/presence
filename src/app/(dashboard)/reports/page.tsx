@@ -8,7 +8,7 @@ import { isDateInRange, formatHebrewDate, formatGregorianDate } from "@/lib/date
 import {
   summarizeAttendance,
   combineAttendanceSummaries,
-  evaluateAbsenceAgainstRule,
+  displayAbsenceStatusLabel,
   evaluateMakeupRequirement,
   type EligibleOccurrence,
 } from "@/lib/attendance/calculator";
@@ -575,7 +575,7 @@ export default async function ReportsPage({ searchParams }: Props) {
             : "-";
         const studies = "";
         if (!(filterFrom > 0 && summary.absencePercent < filterFrom)) {
-          const evaluated = evaluateAbsenceAgainstRule(summary.absencePercent, threshold);
+          const evaluated = displayAbsenceStatusLabel(summary.absencePercent, threshold);
           const makeup = evaluateMakeupRequirement(summary.absencePercent, threshold);
 
           reportRows.push({
@@ -666,7 +666,7 @@ export default async function ReportsPage({ searchParams }: Props) {
       const meta = lessonCatalog.get(lessonId);
       if (!meta) continue;
       const summary = summarizeAttendance(lessonItems.get(lessonId) ?? []);
-      const evaluated = evaluateAbsenceAgainstRule(summary.absencePercent, threshold);
+      const evaluated = displayAbsenceStatusLabel(summary.absencePercent, threshold);
       const makeup = evaluateMakeupRequirement(summary.absencePercent, threshold);
       const subjectLabel = formatSubjectLessonLabel(meta.subject, meta.lessonName);
       lessonRows.push({

@@ -583,7 +583,7 @@ export default async function MakeupPage({ searchParams }: Props) {
                       {s.maxAllowed}%
                     </TableCell>
                     <TableCell>
-                      <StatusPill tone="danger">צריכה להשלים 2 מבחנים</StatusPill>
+                      <StatusPill tone="danger">מעל 40% — צריכה להשלים 2 מבחנים</StatusPill>
                     </TableCell>
                     <TableCell>
                       <MakeupForms
@@ -625,7 +625,7 @@ export default async function MakeupPage({ searchParams }: Props) {
                       {s.maxAllowed}%
                     </TableCell>
                     <TableCell>
-                      <StatusPill tone="warn">צריכה להשלים מבחן 1</StatusPill>
+                      <StatusPill tone="warn">מעל 20% — צריכה להשלים מבחן 1</StatusPill>
                     </TableCell>
                     <TableCell>
                       <MakeupForms
