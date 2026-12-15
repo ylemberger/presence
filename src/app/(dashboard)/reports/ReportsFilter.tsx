@@ -55,6 +55,8 @@ interface ReportsFilterProps {
   lessons: LessonOption[];
   rules: { id: string; name: string; max_allowed_absence_percent: number }[];
   defaults: FilterValues;
+  /** Open the filter panel on first paint. Default: false (collapsed). */
+  defaultOpen?: boolean;
 }
 
 function lessonMatches(l: LessonOption, f: FilterValues, except?: LessonFilterKey): boolean {
@@ -103,8 +105,23 @@ export function ReportsFilter({
   lessons,
   rules,
   defaults,
+  defaultOpen = false,
 }: ReportsFilterProps) {
   const { push } = usePendingRouter();
+
+  const activeFilterCount = [
+    defaults.gradeId,
+    defaults.classId,
+    defaults.trackId,
+    defaults.specializationId,
+    defaults.teacherId,
+    defaults.subject,
+    defaults.studentId,
+    defaults.lessonId,
+    defaults.ruleId,
+    defaults.chetz,
+    defaults.minAbsence && defaults.minAbsence !== "0" ? defaults.minAbsence : undefined,
+  ].filter(Boolean).length;
 
   const scoped = useMemo(() => {
     function by(except?: LessonFilterKey) {
@@ -248,7 +265,17 @@ export function ReportsFilter({
     : teachers.filter((t) => t.id === defaults.teacherId);
 
   return (
-    <Section icon="filter_list" title="סינון נתונים">
+    <Section
+      icon="filter_list"
+      title="סינון נתונים"
+      collapsible
+      defaultOpen={defaultOpen}
+      subtitle={
+        activeFilterCount > 0
+          ? `${activeFilterCount} מסננים פעילים — לחצי לפתיחה או שינוי`
+          : "לחצי לפתיחת הסינון. כל רשימה מצטמצמת לפי מה שכבר נבחר."
+      }
+    >
       <p className="mb-3 font-caption text-caption text-on-surface-variant">
         כל רשימה מצטמצמת לפי מה שכבר נבחר — למשל התמחות גרפיקה תציג רק מורות, מקצועות ושיעורים של גרפיקה.
       </p>

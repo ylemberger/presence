@@ -1,4 +1,4 @@
-import { Table, TableRow, TableCell } from "@/components/ui/Table";
+﻿import { Table, TableRow, TableCell } from "@/components/ui/Table";
 import { PageHeader, StatusPill } from "@/components/ui/PageHeader";
 import { Section } from "@/components/ui/Section";
 import { createClient } from "@/lib/supabase/server";
@@ -821,6 +821,7 @@ export default async function ReportsPage({ searchParams }: Props) {
           subjects={subjects}
           lessons={filterLessons}
           rules={rules ?? []}
+          defaultOpen={!shouldRun}
           defaults={{
             minAbsence: String(minAbsence),
             gradeId: params.gradeId,
@@ -866,78 +867,79 @@ export default async function ReportsPage({ searchParams }: Props) {
           <p className="print:hidden font-caption text-caption text-on-surface-variant">
             אחוז היעדרות: כל שני איחורים = חיסור אחד; איחור בודד שנשאר נספר כנוכחות. שיעורים מחושבים לחוד, אלא אם קובצו ידנית ביומן השיעורים.
           </p>
-          {/* KPI Grid + Top Absentees + Trend Chart */}
-          <div className="grid grid-cols-1 gap-gutter lg:grid-cols-3 print:grid-cols-1 print:gap-4">
-            <div className="flex flex-col gap-gutter lg:col-span-1 print:col-span-1">
-              <div className="grid grid-cols-2 gap-4 print:grid-cols-4 print:gap-3">
-                <KpiCard
-                  label="שיעורים"
-                  value={lessonRows.length.toLocaleString("he-IL")}
-                  icon="school"
-                  accent="primary"
-                />
-                <KpiCard
-                  label="% נוכחות"
-                  value={`${attendancePct}%`}
-                  icon="check_circle"
-                  accent="present"
-                />
-                <KpiCard
-                  label="איחורים"
-                  value={totals.late.toLocaleString("he-IL")}
-                  icon="schedule"
-                  accent="late"
-                />
-                <KpiCard
-                  label="חיסורים"
-                  value={totals.absent.toLocaleString("he-IL")}
-                  icon="person_off"
-                  accent="absent"
-                />
-              </div>
-
-              {topAbsentees.length > 0 && (
-                <Section
-                  icon="warning"
-                  title="חריגות בולטות"
-                  className="print:hidden"
-                >
-                  <ul className="flex flex-col divide-y divide-outline-variant/25">
-                    {topAbsentees.map((r, i) => (
-                      <li
-                        key={r.studentId}
-                        className="flex items-center justify-between gap-2 py-2 first:pt-0 last:pb-0"
-                      >
-                        <Link
-                          href={`/students/${r.studentId}`}
-                          className="flex min-w-0 items-center gap-2 text-label-md text-primary hover:underline"
-                        >
-                          <span className="w-4 text-caption text-on-surface-variant">
-                            {i + 1}.
-                          </span>
-                          <span className="truncate">{r.studentName}</span>
-                        </Link>
-                        <StatusPill
-                          tone={r.ruleLevel === "blocked" ? "danger" : "warn"}
-                        >
-                          {r.absencePercent}% חיסורים
-                        </StatusPill>
-                      </li>
-                    ))}
-                  </ul>
-                </Section>
-              )}
+          {/* KPI row (compact) + Top Absentees / Trend */}
+          <div className="flex flex-col gap-gutter print:gap-4">
+            <div className="grid grid-cols-2 gap-3 sm:grid-cols-4 print:grid-cols-4 print:gap-3">
+              <KpiCard
+                label="% נוכחות"
+                value={`${attendancePct}%`}
+                icon="check_circle"
+                accent="present"
+              />
+              <KpiCard
+                label="שיעורים"
+                value={lessonRows.length.toLocaleString("he-IL")}
+                icon="school"
+                accent="primary"
+              />
+              <KpiCard
+                label="חיסורים"
+                value={totals.absent.toLocaleString("he-IL")}
+                icon="person_off"
+                accent="absent"
+              />
+              <KpiCard
+                label="איחורים"
+                value={totals.late.toLocaleString("he-IL")}
+                icon="schedule"
+                accent="late"
+              />
             </div>
 
-            {trendMonths.length > 0 && (
-              <div className="lg:col-span-2 print:hidden">
-                <Section
-                  icon="trending_up"
-                  title="מגמת נוכחות חודשית"
-                  subtitle="ממוצע לפי סטטוס לאורך התקופה שנבחרה"
-                >
-                  <StudentTrendChart months={trendMonths} />
-                </Section>
+            {(topAbsentees.length > 0 || trendMonths.length > 0) && (
+              <div className="grid grid-cols-1 gap-gutter lg:grid-cols-3 print:hidden">
+                {topAbsentees.length > 0 && (
+                  <Section icon="warning" title="חריגות בולטות" className="print:hidden">
+                    <ul className="flex flex-col divide-y divide-outline-variant/25">
+                      {topAbsentees.map((r, i) => (
+                        <li
+                          key={r.studentId}
+                          className="flex items-center justify-between gap-2 py-2 first:pt-0 last:pb-0"
+                        >
+                          <Link
+                            href={`/students/${r.studentId}`}
+                            className="flex min-w-0 items-center gap-2 text-label-md text-primary hover:underline"
+                          >
+                            <span className="w-4 text-caption text-on-surface-variant">
+                              {i + 1}.
+                            </span>
+                            <span className="truncate">{r.studentName}</span>
+                          </Link>
+                          <StatusPill
+                            tone={r.ruleLevel === "blocked" ? "danger" : "warn"}
+                          >
+                            {r.absencePercent}% חיסורים
+                          </StatusPill>
+                        </li>
+                      ))}
+                    </ul>
+                  </Section>
+                )}
+                {trendMonths.length > 0 && (
+                  <div
+                    className={
+                      topAbsentees.length > 0 ? "lg:col-span-2" : "lg:col-span-3"
+                    }
+                  >
+                    <Section
+                      icon="trending_up"
+                      title="מגמת נוכחות חודשית"
+                      subtitle="ממוצע לפי סטטוס לאורך התקופה שנבחרה"
+                    >
+                      <StudentTrendChart months={trendMonths} />
+                    </Section>
+                  </div>
+                )}
               </div>
             )}
           </div>
@@ -1272,25 +1274,25 @@ function KpiCard({
   return (
     <div
       className={cn(
-        "card-hover flex flex-col justify-between rounded-xl border border-outline-variant/30 bg-surface-container-lowest p-5 shadow-tactile-sm print:break-inside-avoid print:p-3 print:shadow-none",
+        "card-hover flex flex-col justify-between rounded-xl border border-outline-variant/30 bg-surface-container-lowest px-3 py-3 shadow-tactile-sm print:break-inside-avoid print:p-3 print:shadow-none sm:px-4 sm:py-3.5",
         accentBar[accent]
       )}
     >
-      <div className="mb-2 flex items-start justify-between gap-2">
-        <span className="font-label-md text-label-md text-on-surface-variant">
+      <div className="mb-1 flex items-start justify-between gap-2">
+        <span className="font-caption text-caption text-on-surface-variant sm:font-label-md sm:text-label-md">
           {label}
         </span>
         <div
           className={cn(
-            "flex h-8 w-8 items-center justify-center rounded-md print:hidden",
+            "flex h-7 w-7 shrink-0 items-center justify-center rounded-md print:hidden",
             iconWrap[accent]
           )}
           aria-hidden
         >
-          <Icon name={icon} className="text-[20px]" />
+          <Icon name={icon} className="text-[18px]" />
         </div>
       </div>
-      <span className="font-headline-lg text-headline-lg text-primary print:text-title-lg print:leading-7">
+      <span className="font-title-lg text-title-lg text-primary sm:font-headline-md sm:text-headline-md print:text-title-lg print:leading-7">
         {value}
       </span>
     </div>
