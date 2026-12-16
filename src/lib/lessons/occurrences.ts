@@ -820,23 +820,39 @@ export async function applyHolidaysToYearOccurrences(
     return { created: gen.created, skipped: gen.skipped, removed: 0, cancelled: 0 };
   }
 
-  const occs = await fetchAllPages<{
+  type HolidayOcc = {
     id: string;
     occurrence_date: string;
     status: string;
-  }>((from, to) =>
+    is_manual?: boolean | null;
+  };
+  const holidayManualProbe = await supabase
+    .from("lesson_occurrences")
+    .select("is_manual")
+    .limit(1);
+  const holidayWithManual = !(
+    holidayManualProbe.error && isMissingManualOccurrenceColumn(holidayManualProbe.error)
+  );
+  const holidayOccColumns = holidayWithManual
+    ? "id, occurrence_date, status, is_manual, lessons!inner(academic_year_id)"
+    : "id, occurrence_date, status, lessons!inner(academic_year_id)";
+  const occs = await fetchAllPages<HolidayOcc>((from, to) =>
     supabase
       .from("lesson_occurrences")
-      .select("id, occurrence_date, status, lessons!inner(academic_year_id)")
+      .select(holidayOccColumns)
       .eq("lessons.academic_year_id", academicYearId)
       .range(from, to) as PromiseLike<{
-      data: { id: string; occurrence_date: string; status: string }[] | null;
+      data: HolidayOcc[] | null;
       error: { message: string } | null;
     }>
   );
 
+  // Manual extra dates on a holiday stay (secretary added them on purpose).
   const onHoliday = occs.filter(
-    (o) => holidays.has(o.occurrence_date) && o.status !== "cancelled"
+    (o) =>
+      holidays.has(o.occurrence_date) &&
+      o.status !== "cancelled" &&
+      !o.is_manual
   );
   if (onHoliday.length === 0) {
     return { created: gen.created, skipped: gen.skipped, removed: 0, cancelled: 0 };
@@ -905,21 +921,33 @@ export async function scrubScheduledOccurrencesOnDate(
   const iso = date.slice(0, 10);
   if (!/^\d{4}-\d{2}-\d{2}$/.test(iso)) return { removed: 0, cancelled: 0 };
 
-  const occs = await fetchAllPages<{ id: string; status: string }>((from, to) =>
+  type ScrubOcc = { id: string; status: string; is_manual?: boolean | null };
+  const scrubManualProbe = await supabase
+    .from("lesson_occurrences")
+    .select("is_manual")
+    .limit(1);
+  const scrubWithManual = !(
+    scrubManualProbe.error && isMissingManualOccurrenceColumn(scrubManualProbe.error)
+  );
+  const scrubColumns = scrubWithManual
+    ? "id, status, is_manual, lessons!inner(academic_year_id)"
+    : "id, status, lessons!inner(academic_year_id)";
+  const occs = await fetchAllPages<ScrubOcc>((from, to) =>
     supabase
       .from("lesson_occurrences")
-      .select("id, status, lessons!inner(academic_year_id)")
+      .select(scrubColumns)
       .eq("lessons.academic_year_id", academicYearId)
       .eq("occurrence_date", iso)
       .neq("status", "cancelled")
       .range(from, to) as PromiseLike<{
-      data: { id: string; status: string }[] | null;
+      data: ScrubOcc[] | null;
       error: { message: string } | null;
     }>
   );
-  if (occs.length === 0) return { removed: 0, cancelled: 0 };
+  const autoOccs = occs.filter((o) => !o.is_manual);
+  if (autoOccs.length === 0) return { removed: 0, cancelled: 0 };
 
-  const ids = occs.map((o) => o.id);
+  const ids = autoOccs.map((o) => o.id);
   const attended = new Set<string>();
   await chunkedIn(ids, 200, async (chunk) => {
     const { data: att, error } = await supabase

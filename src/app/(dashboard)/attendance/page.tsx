@@ -266,6 +266,8 @@ export default async function AttendancePage({ searchParams }: Props) {
     groupLabel: string;
     calcUnitKey: string;
     audienceKey: string;
+    /** Manual extra date — stays visible/markable even on a holiday. */
+    isManual: boolean;
   };
 
   function mapOccurrence(o: (typeof rawOccs)[number], lesson: ShellLesson): MappedOcc {
@@ -305,6 +307,7 @@ export default async function AttendancePage({ searchParams }: Props) {
         specializationIds: audience.specialization_ids,
         forPsychology: lesson.for_psychology,
       }),
+      isManual: Boolean(o.is_manual),
     };
   }
 
@@ -364,10 +367,12 @@ export default async function AttendancePage({ searchParams }: Props) {
   const holidaySetsEarly = holidayDatesByKind(shell.holidayRows);
   const cancelledDateSet = new Set(holidaySetsEarly.cancelled);
   const vacationDateSet = new Set(holidaySetsEarly.vacation);
-  // Keep cancelled/vacation days off the month calendar and day roster.
-  // Do not scrub the DB here — that was an extra multi-query hit on every holiday open.
+  // Hide automatic meetings on holiday / cancelled-studies days.
+  // Manual «הוספת תאריך ידני» stays — those days can still take attendance.
   monthOccurrences = monthOccurrences.filter(
-    (o) => !cancelledDateSet.has(o.date) && !vacationDateSet.has(o.date)
+    (o) =>
+      o.isManual ||
+      (!cancelledDateSet.has(o.date) && !vacationDateSet.has(o.date))
   );
   const dayOccurrences = monthOccurrences.filter((o) => o.date === selectedDate);
   const allStudentsMap = new Map(shell.allStudents.map((s) => [s.id, s]));
@@ -865,9 +870,10 @@ export default async function AttendancePage({ searchParams }: Props) {
           markedCount: markedCountByOccurrence.get(o.id) ?? 0,
           cancelled:
             o.status === "cancelled" ||
-            cancelledDateSet.has(o.occurrence_date) ||
-            vacationDateSet.has(o.occurrence_date),
-          offSchedule,
+            (!o.is_manual &&
+              (cancelledDateSet.has(o.occurrence_date) ||
+                vacationDateSet.has(o.occurrence_date))),
+          offSchedule: offSchedule || Boolean(o.is_manual),
         };
       })
       .sort(
@@ -969,8 +975,9 @@ export default async function AttendancePage({ searchParams }: Props) {
             (o) =>
               o.lesson_id === params.lessonId &&
               o.status !== "cancelled" &&
-              !cancelledDateSet.has(o.occurrence_date) &&
-              !vacationDateSet.has(o.occurrence_date)
+              (o.is_manual ||
+                (!cancelledDateSet.has(o.occurrence_date) &&
+                  !vacationDateSet.has(o.occurrence_date)))
           )
           .map((o) => o.occurrence_date)
       ),

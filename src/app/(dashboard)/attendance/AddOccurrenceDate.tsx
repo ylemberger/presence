@@ -85,7 +85,7 @@ export function AddOccurrenceDate({ lessonId }: { lessonId: string }) {
       <Modal
         open={open}
         title="הוספת תאריך ידני"
-        description="יוצרים מפגש נוכחות לתאריך שבחרת, גם אם הוא לא ביום הקבוע של השיעור. הסימונים הקיימים לא נמחקים."
+        description="יוצרים מפגש נוכחות לתאריך שבחרת, גם אם הוא לא ביום הקבוע של השיעור — כולל יום חופשה או ביטול לימודים. הסימונים הקיימים לא נמחקים."
         onClose={close}
         footer={
           <div className="flex flex-wrap justify-end gap-2">

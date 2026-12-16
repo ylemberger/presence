@@ -2109,7 +2109,7 @@ export function AttendanceBoard({
                 </p>
               ) : null}
               {canWrite && lessonId && (studentLessonSheet || !activeLesson) ? (
-                <div className="mb-2">
+                <div className="mb-2 flex flex-wrap items-center gap-1.5">
                   <Button
                     type="button"
                     size="sm"
@@ -2120,6 +2120,9 @@ export function AttendanceBoard({
                     <Icon name="edit" className="text-[16px]" />
                     עריכת השיעור
                   </Button>
+                  {!studentLessonSheet ? (
+                    <AddOccurrenceDate lessonId={lessonId} />
+                  ) : null}
                 </div>
               ) : null}
               {studentLessonSheet && message ? (
@@ -2324,9 +2327,13 @@ export function AttendanceBoard({
           {dayOccurrences.length === 0 ? (
             <p className="px-1 py-2 font-caption text-caption text-on-surface-variant">
               {cancelledDates.includes(selectedDate)
-                ? "ביטול לימודים — השיעורים בוטלו ואין סימון נוכחות ביום זה."
+                ? lessonId
+                  ? "ביטול לימודים — אין מפגשים אוטומטיים. אפשר «הוספת תאריך ידני» ולמלא נוכחות."
+                  : "ביטול לימודים — השיעורים בוטלו ואין סימון נוכחות ביום זה."
                 : holidayDates.includes(selectedDate)
-                  ? "יום חופשה — אין לימודים ולא נספרת נוכחות."
+                  ? lessonId
+                    ? "יום חופשה — אין מפגשים אוטומטיים. אפשר «הוספת תאריך ידני» ולמלא נוכחות."
+                    : "יום חופשה — אין לימודים אוטומטיים. מפגש שנוסף ידנית לשיעור יופיע כאן."
                   : studentId
                     ? "אין שיעורים לתלמידה ביום זה."
                     : teacherId && !lessonId
