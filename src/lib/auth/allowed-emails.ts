@@ -9,7 +9,6 @@ export type AccessRole = "editor" | "viewer" | "read_all";
 /** List-only: students and teachers lists. No student card, no writes. */
 const BUILTIN_VIEWER_EMAILS = [
   "sara.m@bybs.org.il",
-  "shaindi.s@bybs.org.il",
   "h.babad@bybs.org.il",
   "machshev@bybs.org.il",
 ];

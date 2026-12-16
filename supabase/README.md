@@ -26,6 +26,7 @@
 | **RLS על כל הטבלאות + טבלאות עתידיות** | [`patches/040_rls_all_tables_and_future.sql`](patches/040_rls_all_tables_and_future.sql) — מפעיל RLS+FORCE, מדיניות לפי `app_access_emails`, וטריגר ל־`CREATE TABLE`. לא מוחק שורות. |
 | **הערות להדפסת דוחות** | [`patches/041_report_print_notes.sql`](patches/041_report_print_notes.sql) — טבלת `report_print_notes`. לא מוחק נוכחות. |
 | **תאריך ידני לשיעור** | [`patches/042_manual_occurrence.sql`](patches/042_manual_occurrence.sql) — `lesson_occurrences.is_manual` כדי ש־soft-sync לא ימחק תאריכים שנוספו ידנית. |
+| **הרשאת עורכת** | [`patches/043_grant_access_shaindi_ylemberger.sql`](patches/043_grant_access_shaindi_ylemberger.sql) — `shaindi.s` ו־`y.lemberger` כ־`editor`. |
 | **מפגש נוכחות לכל שעה** | [`patches/031_occurrence_per_hour.sql`](patches/031_occurrence_per_hour.sql) — שעה 3 למשך 3 יוצרת מפגשים 3, 4 ו־5. לא מוחק סימונים. |
 | **אחרי צהריים — כמה שעות** | [`patches/034_afternoon_multi_hour.sql`](patches/034_afternoon_multi_hour.sql) — משך 3 באחה״צ = מפגשים 14, 15 ו־16. |
 | **סנכרון למערכת מבחנים** | [`EXAM_SYNC.md`](EXAM_SYNC.md) — API קריאה בלבד `/api/sync/exam` + סוד משותף (בלי לחשוף מפתחות Supabase). |

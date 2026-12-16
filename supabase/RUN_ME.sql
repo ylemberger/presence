@@ -589,13 +589,13 @@ alter table public.app_access_emails enable row level security;
 
 insert into public.app_access_emails (email, role) values
   ('sara.m@bybs.org.il', 'viewer'),
-  ('shaindi.s@bybs.org.il', 'viewer'),
   ('h.babad@bybs.org.il', 'viewer'),
   ('machshev@bybs.org.il', 'viewer'),
   ('zipora.e@bybs.org.il', 'read_all'),
   ('sby7935@gmail.com', 'read_all'),
   ('t025959714@gmail.com', 'editor'),
   ('yehudit.b@bybs.org.il', 'editor'),
+  ('shaindi.s@bybs.org.il', 'editor'),
   ('y.lemberger@bybs.org.il', 'editor')
 on conflict (email) do nothing;
 
