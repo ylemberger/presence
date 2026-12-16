@@ -2665,6 +2665,7 @@ export function AttendanceBoard({
                     currentLessonId={activeLesson.lessonId}
                     occurrenceDate={activeLesson.date}
                     lessons={lessons}
+                    currentTeacherId={activeLesson.teacherId}
                   />
                 )}
                 {activeLesson.status === "completed" && (

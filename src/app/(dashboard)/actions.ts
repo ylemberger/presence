@@ -4151,22 +4151,67 @@ export async function reassignOccurrenceLessonAction(payload: {
     if (moveIdSet.has(row.id)) return false;
     return wanted.has(`${String(row.occurrence_date).slice(0, 10)}::${row.lesson_number}`);
   });
+
+  // Common case: target already has an empty generated meeting that day/hour
+  // (teacher taught the other subject). Replace the empty clash; never wipe marks.
   if (clashes.length > 0) {
-    const hours = [
-      ...new Set(clashes.map((row) => formatLessonHours(row.lesson_number, 1))),
-    ].join(", ");
-    return {
-      error: `לשיעור היעד כבר יש מפגש באותו תאריך ב${hours}. לא מעבירים כדי לא לדרוס.`,
-    };
+    const clashIds = clashes.map((row) => row.id);
+    const clashMarked = new Set<string>();
+    for (const chunk of chunkIds(clashIds)) {
+      const { data: att, error: attError } = await supabase
+        .from("attendance")
+        .select("lesson_occurrence_id")
+        .in("lesson_occurrence_id", chunk);
+      if (attError) {
+        return {
+          error: hebrewDbError(
+            attError,
+            "לא ניתן לבדוק אם למפגש בשיעור היעד יש נוכחות"
+          ),
+        };
+      }
+      for (const row of att ?? []) clashMarked.add(row.lesson_occurrence_id);
+    }
+    const markedClashes = clashes.filter((row) => clashMarked.has(row.id));
+    if (markedClashes.length > 0) {
+      const hours = [
+        ...new Set(markedClashes.map((row) => formatLessonHours(row.lesson_number, 1))),
+      ].join(", ");
+      return {
+        error: `לשיעור היעד כבר יש מפגש עם סימוני נוכחות באותו תאריך ב${hours}. אפסי קודם את המפגש בשיעור היעד, או בחרי שיעור אחר. לא דורסים סימונים.`,
+      };
+    }
+    for (const chunk of chunkIds(clashIds)) {
+      const { error: delError, count: deleted } = await supabase
+        .from("lesson_occurrences")
+        .delete({ count: "exact" })
+        .in("id", chunk);
+      if (delError || (deleted ?? 0) !== chunk.length) {
+        return {
+          error:
+            "לא ניתן לפנות מפגש ריק בשיעור היעד לפני ההעברה. לא הועבר כלום.",
+        };
+      }
+    }
   }
 
   const toMoveIds = toMove.map((row) => row.id);
   // Do not require RETURNING length — empty representation used to report failure
   // after the lesson_id was already updated, so the meeting vanished from both views.
-  const { error: updateError } = await supabase
+  // is_manual keeps the meeting on the target even when that weekday isn't in its template.
+  let { error: updateError } = await supabase
     .from("lesson_occurrences")
-    .update({ lesson_id: targetLessonId })
+    .update({ lesson_id: targetLessonId, is_manual: true })
     .in("id", toMoveIds);
+  if (
+    updateError &&
+    /is_manual/i.test(`${updateError.message ?? ""} ${updateError.code ?? ""}`)
+  ) {
+    ({ error: updateError } = await supabase
+      .from("lesson_occurrences")
+      .update({ lesson_id: targetLessonId })
+      .in("id", toMoveIds));
+  }
   if (updateError) {
     if (updateError.code === "23505") {
       return {

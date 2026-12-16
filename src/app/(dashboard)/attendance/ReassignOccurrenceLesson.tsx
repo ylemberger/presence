@@ -1,19 +1,20 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/Button";
 import { ActionSubmitButton } from "@/components/ui/ActionSubmitButton";
 import { Combobox } from "@/components/ui/Combobox";
 import { Modal } from "@/components/ui/Modal";
 import { Icon } from "@/components/ui/Icon";
 import { useAccess } from "@/components/auth/AccessProvider";
+import { usePendingRouter } from "@/lib/ui/nav-pending";
 import { formatLessonOptionLabel } from "@/lib/lessons/hours";
 import { reassignOccurrenceLessonAction } from "../actions";
 
 type LessonOption = {
   id: string;
   subject: string;
+  teacherId?: string;
   teacherName?: string;
   groupLabel?: string;
   day_of_week?: number;
@@ -26,41 +27,58 @@ export function ReassignOccurrenceLesson({
   currentLessonId,
   occurrenceDate,
   lessons,
+  currentTeacherId,
 }: {
   occurrenceIds: string[];
   currentLessonId: string;
   occurrenceDate: string;
   lessons: LessonOption[];
+  /** Prefer other lessons of the same teacher at the top of the list. */
+  currentTeacherId?: string;
 }) {
   const { canWrite } = useAccess();
-  const router = useRouter();
+  const { push, router } = usePendingRouter();
   const [open, setOpen] = useState(false);
   const [targetLessonId, setTargetLessonId] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [saved, setSaved] = useState(false);
 
-  const options = useMemo(
-    () =>
-      lessons
-        .filter((lesson) => lesson.id !== currentLessonId)
-        .map((lesson) => ({
+  const options = useMemo(() => {
+    const rows = lessons
+      .filter((lesson) => lesson.id !== currentLessonId)
+      .map((lesson) => {
+        const sameTeacher = Boolean(
+          currentTeacherId && lesson.teacherId && lesson.teacherId === currentTeacherId
+        );
+        return {
           value: lesson.id,
+          sameTeacher,
           label: [lesson.subject, lesson.teacherName, lesson.groupLabel]
             .filter(Boolean)
             .join(" · "),
-          description: formatLessonOptionLabel({
-            subject: lesson.subject,
-            day_of_week: lesson.day_of_week,
-            lesson_number: lesson.lesson_number,
-            period_count: lesson.period_count,
-          }),
-          keywords: [lesson.subject, lesson.teacherName, lesson.groupLabel]
+          description: [
+            sameTeacher ? "אותה מורה" : null,
+            formatLessonOptionLabel({
+              subject: lesson.subject,
+              day_of_week: lesson.day_of_week,
+              lesson_number: lesson.lesson_number,
+              period_count: lesson.period_count,
+            }),
+          ]
+            .filter(Boolean)
+            .join(" · "),
+          keywords: [lesson.subject, lesson.teacherName, lesson.groupLabel, "אותה מורה"]
             .filter(Boolean)
             .join(" "),
-        })),
-    [lessons, currentLessonId]
-  );
+        };
+      });
+    rows.sort((a, b) => {
+      if (a.sameTeacher !== b.sameTeacher) return a.sameTeacher ? -1 : 1;
+      return a.label.localeCompare(b.label, "he");
+    });
+    return rows.map(({ sameTeacher: _s, ...opt }) => opt);
+  }, [lessons, currentLessonId, currentTeacherId]);
 
   if (!canWrite || occurrenceIds.length === 0) return null;
 
@@ -108,7 +126,7 @@ export function ReassignOccurrenceLesson({
       setOpen(false);
       setSaved(false);
       setTargetLessonId("");
-      router.push(`/attendance?${params.toString()}`, { scroll: false });
+      push(`/attendance?${params.toString()}`, { scroll: false });
       router.refresh();
     } catch {
       setError("העברת המופע נכשלה. לא נשמר.");
@@ -119,21 +137,27 @@ export function ReassignOccurrenceLesson({
 
   return (
     <>
-      <Button type="button" size="sm" variant="outline" onClick={() => setOpen(true)}>
+      <Button
+        type="button"
+        size="sm"
+        variant="outline"
+        title="מעבירה רק את המופע הפתוח לשיעור אחר (למשל כשהמורה לימדה מקצוע אחר באותו יום)"
+        onClick={() => setOpen(true)}
+      >
         <Icon name="edit" className="text-[16px]" />
         עריכת שיעור
       </Button>
       <Modal
         open={open}
-        title="עריכת שיעור למופע זה"
-        description="רק המופע הפתוח יועבר לשיעור אחר. שאר המפגשים של השיעור המקורי נשארים. הסימונים נשארים ונספרים לשיעור היעד."
+        title="העברת מופע לשיעור אחר"
+        description="רק המופע הפתוח עובר לשיעור היעד. שאר המפגשים של השיעור המקורי נשארים. הסימונים נשארים ונספרים לשיעור היעד. אם ליעד יש מפגש ריק באותה שעה — מחליפים אותו."
         onClose={close}
         dismissible={!saving}
         className="max-w-lg"
       >
         <form onSubmit={handleSubmit} className="space-y-3">
           <Combobox
-            label="שיעור יעד"
+            label="שיעור יעד (המקצוע שהמורה באמת לימדה)"
             name="target_lesson_id"
             value={targetLessonId}
             onChange={setTargetLessonId}
