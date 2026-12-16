@@ -596,27 +596,30 @@ export async function addOccurrenceMeetingsForDate(
           .from("lesson_occurrences")
           .update({ status: "scheduled", gap_handling: null, is_manual: true })
           .eq("id", found.id);
-        if (error) {
-          if (isMissingManualOccurrenceColumn(error)) throw new Error(MANUAL_OCCURRENCE_PATCH);
+        if (error && isMissingManualOccurrenceColumn(error)) {
+          const { error: reopenError } = await supabase
+            .from("lesson_occurrences")
+            .update({ status: "scheduled", gap_handling: null })
+            .eq("id", found.id);
+          if (reopenError) throw new Error("לא ניתן לפתוח מחדש את המפגש");
+        } else if (error) {
           throw new Error("לא ניתן לפתוח מחדש את המפגש");
         }
       } else {
-        // Keep an already-open row, and mark it manual so soft-sync won't drop it
-        // when the chosen date is off the weekly template.
+        // Mark manual so lesson-edit soft-sync won't drop an off-template date.
         const { error } = await supabase
           .from("lesson_occurrences")
           .update({ is_manual: true })
           .eq("id", found.id);
-        if (error && isMissingManualOccurrenceColumn(error)) {
-          throw new Error(MANUAL_OCCURRENCE_PATCH);
+        if (error && !isMissingManualOccurrenceColumn(error)) {
+          throw new Error("לא ניתן לסמן את המפגש כתאריך ידני");
         }
-        if (error) throw new Error("לא ניתן לסמן את המפגש כתאריך ידני");
       }
       if (!firstId) firstId = found.id;
       continue;
     }
 
-    const { data: created, error } = await supabase
+    let { data: created, error } = await supabase
       .from("lesson_occurrences")
       .insert({
         lesson_id: lessonId,
@@ -627,6 +630,21 @@ export async function addOccurrenceMeetingsForDate(
       })
       .select("id")
       .single();
+    // Before patch 042 the column is missing — still create the meeting so the
+    // date is not lost. Lesson-edit sync without is_manual may drop it later;
+    // attendance page load no longer soft-deletes.
+    if (error && isMissingManualOccurrenceColumn(error)) {
+      ({ data: created, error } = await supabase
+        .from("lesson_occurrences")
+        .insert({
+          lesson_id: lessonId,
+          occurrence_date: date,
+          lesson_number: hour,
+          status: "scheduled",
+        })
+        .select("id")
+        .single());
+    }
     if (error?.code === "23505") {
       const { data: again } = await supabase
         .from("lesson_occurrences")
@@ -640,15 +658,13 @@ export async function addOccurrenceMeetingsForDate(
         .from("lesson_occurrences")
         .update({ is_manual: true, status: "scheduled", gap_handling: null })
         .eq("id", again.id);
-      if (markError && isMissingManualOccurrenceColumn(markError)) {
-        throw new Error(MANUAL_OCCURRENCE_PATCH);
+      if (markError && !isMissingManualOccurrenceColumn(markError)) {
+        throw new Error("הוספת המפגש נכשלה");
       }
-      if (markError) throw new Error("הוספת המפגש נכשלה");
       if (!firstId) firstId = again.id;
       continue;
     }
     if (error && isMissingOccurrenceHourColumn(error)) throw new Error(OCCURRENCE_HOUR_PATCH);
-    if (error && isMissingManualOccurrenceColumn(error)) throw new Error(MANUAL_OCCURRENCE_PATCH);
     if (error || !created) throw new Error("הוספת המפגש נכשלה");
     if (!firstId) firstId = created.id;
   }

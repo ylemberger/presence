@@ -12,7 +12,6 @@ import {
 import {
   generateLessonOccurrences,
   lessonScheduleWindow,
-  syncLessonOccurrences,
 } from "@/lib/lessons/occurrences";
 import { mergeAttendanceBlocks } from "@/lib/attendance/blocks";
 import { holidayDatesByKind } from "@/lib/lessons/holidays";
@@ -232,34 +231,10 @@ export default async function AttendancePage({ searchParams }: Props) {
     }
   }
 
-  // Soft-sync drops unmarked off-schedule meetings. Marked leftovers stay in the DB
-  // (after a weekday/name edit) and MUST stay visible — hiding them made meetings
-  // look «gone from both places».
-  if (params.lessonId && lessonWindow && lessonWindow.expectedKeys.size > 0) {
-    const keyOf = (o: (typeof rawOccs)[number]) =>
-      o.lesson_number == null ? null : `${o.occurrence_date}|${o.lesson_number}`;
-    const hasStale = rawOccs.some((o) => {
-      if (o.status === "cancelled") return false;
-      // Manual extra dates stay; they are not “stale leftovers” from a schedule edit.
-      if (o.is_manual) return false;
-      const key = keyOf(o);
-      return key != null && !lessonWindow!.expectedKeys.has(key);
-    });
-    if (hasStale) {
-      try {
-        await syncLessonOccurrences(params.lessonId, supabase, { keepMarked: true });
-        rawOccs = await fetchSkinnyOccurrences(supabase, {
-          yearLessonIds: scopedLessonIds,
-          lessonId: params.lessonId,
-          fromDate: occFromDate,
-          toDate: occToDate,
-          includeCancelled: true,
-        });
-      } catch {
-        // Keep listing everything we already loaded, including marked leftovers.
-      }
-    }
-  }
+  // Do NOT soft-sync-delete on page load. That wiped «הוספת תאריך ידני» and dates
+  // the user brought back after an edit. Cleanup of truly stale meetings runs on
+  // lesson edit (updateLessonAction → syncLessonOccurrences keepMarked). Off-schedule
+  // rows stay listed below with the offSchedule flag (including unmarked leftovers).
 
   let lessonById = new Map(shell.lessons.map((l) => [l.id, l]));
   if (rawOccs.some((o) => !lessonById.has(o.lesson_id))) {

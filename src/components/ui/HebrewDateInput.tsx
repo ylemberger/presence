@@ -72,6 +72,40 @@ export function HebrewDateInput({
     return () => document.removeEventListener("mousedown", onDoc);
   }, []);
 
+  // Flush typed Hebrew text into the hidden ISO value before the parent form submits
+  // (e.g. Modal footer button). Otherwise «כא חשוון» stayed in the text box while
+  // FormData still sent today's date — the meeting looked like it «didn't add».
+  useEffect(() => {
+    const form = rootRef.current?.closest("form");
+    if (!form) return;
+    function onSubmit() {
+      const trimmed = query.trim();
+      if (!trimmed) {
+        if (allowEmpty) {
+          setIso("");
+          setInvalid(false);
+          onChange?.("");
+          return;
+        }
+        setInvalid(true);
+        return;
+      }
+      const parsed = parseFlexibleDate(trimmed, current || todayIso());
+      if (!parsed) {
+        setInvalid(true);
+        return;
+      }
+      setIso(parsed);
+      setQuery(formatHebrewDate(parsed));
+      setInvalid(false);
+      onChange?.(parsed);
+      const hidden = rootRef.current?.querySelector<HTMLInputElement>(`input[type="hidden"][name="${name}"]`);
+      if (hidden) hidden.value = parsed;
+    }
+    form.addEventListener("submit", onSubmit);
+    return () => form.removeEventListener("submit", onSubmit);
+  }, [query, current, allowEmpty, onChange, name]);
+
   function commitIso(next: string) {
     setIso(next);
     setQuery(next ? formatHebrewDate(next) : "");
@@ -79,23 +113,24 @@ export function HebrewDateInput({
     onChange?.(next);
   }
 
-  function tryCommitQuery(raw: string) {
+  function tryCommitQuery(raw: string): string | null {
     const trimmed = raw.trim();
     if (!trimmed) {
       if (allowEmpty) {
         commitIso("");
-        return;
+        return "";
       }
       setInvalid(true);
-      return;
+      return null;
     }
     const parsed = parseFlexibleDate(trimmed, current || todayIso());
     if (!parsed) {
       setInvalid(true);
-      return;
+      return null;
     }
     commitIso(parsed);
     setOpen(false);
+    return parsed;
   }
 
   function setFromMonth(year: number, monthNum: number) {
