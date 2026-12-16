@@ -3036,7 +3036,7 @@ export async function updateLessonAction(formData: FormData) {
   const { data: existing, error: loadError } = await supabase
     .from("lessons")
     .select(
-      "id, academic_year_id, teacher_teaching_assignment_id, activity_range_id, grade_id, class_id, track_id, specialization_id, billing_type, for_psychology, day_of_week, lesson_number, period_count, repeat_every_weeks"
+      "id, academic_year_id, teacher_teaching_assignment_id, activity_range_id, grade_id, class_id, track_id, specialization_id, billing_type, for_psychology, audience_kind, day_of_week, lesson_number, period_count, repeat_every_weeks"
     )
     .eq("id", lessonId)
     .maybeSingle();
@@ -3111,34 +3111,11 @@ export async function updateLessonAction(formData: FormData) {
   }
 
   const hasMarks = markedDates.length > 0;
-  const idsOf = (key: "grade_id" | "class_id" | "track_id" | "specialization_id") => [
-    ...new Set(
-      [existing[key], ...(audienceRows ?? []).map((row) => row[key])].filter(
-        (id): id is string => Boolean(id)
-      )
-    ),
-  ];
-  const wasWholeGrade =
-    existing.billing_type === "mandatory" &&
-    !existing.for_psychology &&
-    idsOf("class_id").length === 0 &&
-    idsOf("track_id").length === 0 &&
-    idsOf("specialization_id").length === 0;
-  const narrowingWholeGrade =
-    hasMarks &&
-    wasWholeGrade &&
-    audienceKind === "catalog" &&
-    billing.billing_type === "mandatory" &&
-    !billing.for_psychology &&
-    (billing.class_ids.length > 0 ||
-      billing.track_ids.length > 0 ||
-      billing.specialization_ids.length > 0) &&
-    gradeIds.length > 0 &&
-    gradeIds.every((id) => idsOf("grade_id").includes(id));
   const storedSlots = slotsFromLessonAndRows(existing, slotRows ?? []);
   const audienceChanged =
     existing.billing_type !== billing.billing_type ||
     Boolean(existing.for_psychology) !== billing.for_psychology ||
+    (existing.audience_kind ?? null) !== audienceKind ||
     idKey([existing.grade_id, ...(audienceRows ?? []).map((row) => row.grade_id)]) !==
       idKey(gradeIds) ||
     idKey([existing.class_id, ...(audienceRows ?? []).map((row) => row.class_id)]) !==
@@ -3154,13 +3131,7 @@ export async function updateLessonAction(formData: FormData) {
   const scheduleAdded = scheduleAddsOnly(storedSlots, formSlots, storedRepeat, formRepeat);
   const outsideMarks = markedDates.filter((date) => date < bounds.start || date > bounds.end);
 
-  const convertingToNamed = audienceKind === "named";
-  if (hasMarks && audienceChanged && !narrowingWholeGrade && !convertingToNamed) {
-    return {
-      error:
-        "אי אפשר לשנות קהל יעד כל עוד יש נוכחות. אפשר לשנות שם, מורה וכלל נוכחות, להוסיף מפגשים לאותו שיעור, וגם להאריך או לקצר את טווח הפעילות אם כל מפגש שסומן נשאר בתוכו. שיעור שנפתח לכל השכבות בלי כיתה אפשר לצמצם לכיתה — הסימונים נשארים. אפשר גם לעבור ל«תלמידות בשם» — הסימונים נשארים.",
-    };
-  }
+  // Audience may change even with marks: marks stay; auto-links that no longer match are closed.
   if (hasMarks && scheduleChanged && !scheduleAdded) {
     return {
       error:
@@ -3174,12 +3145,14 @@ export async function updateLessonAction(formData: FormData) {
     };
   }
 
+  const payload = await buildLessonPayload(formData);
+  if ("error" in payload) return payload;
+
   const { error: ttaError } = await supabase
     .from("teacher_teaching_assignments")
     .update(
-      hasMarks
-        ? { teacher_id: teacherId, subject: lessonName }
-        : {
+      !hasMarks || audienceChanged
+        ? {
             teacher_id: teacherId,
             subject: lessonName,
             billing_type: billing.billing_type,
@@ -3189,12 +3162,10 @@ export async function updateLessonAction(formData: FormData) {
             specialization_id: audienceKind === "named" ? null : billing.specialization_id,
             for_psychology: audienceKind === "psychology" ? true : billing.for_psychology,
           }
+        : { teacher_id: teacherId, subject: lessonName }
     )
     .eq("id", existing.teacher_teaching_assignment_id);
   if (ttaError) return { error: hebrewDbError(ttaError, "עדכון שיבוץ ההוראה נכשל. לא נשמר.") };
-
-  const payload = await buildLessonPayload(formData);
-  if ("error" in payload) return payload;
 
   const lessonUpdate = hasMarks
     ? {
@@ -3211,7 +3182,7 @@ export async function updateLessonAction(formData: FormData) {
               repeat_every_weeks: payload.repeat_every_weeks,
             }
           : {}),
-        ...(narrowingWholeGrade || convertingToNamed
+        ...(audienceChanged
           ? {
               grade_id: payload.grade_id,
               class_id: payload.class_id,
@@ -3286,7 +3257,7 @@ export async function updateLessonAction(formData: FormData) {
     if ("error" in slotsResult) return slotsResult;
   }
 
-  if (!hasMarks || narrowingWholeGrade || convertingToNamed) {
+  if (!hasMarks || audienceChanged) {
     const { error: clearAudienceError } = await supabase
       .from("lesson_audience")
       .delete()
@@ -3325,7 +3296,7 @@ export async function updateLessonAction(formData: FormData) {
     if (audienceKind === "named") {
       // Drop whole-grade automatic leftovers so the count is only the named roster.
       await closeOpenAutomaticAssignmentsForLesson(lessonId, supabase);
-    } else if (!hasMarks || rangeStartChanged || narrowingWholeGrade) {
+    } else if (!hasMarks || rangeStartChanged || audienceChanged) {
       await refreshAutomaticAssignmentsForLesson(lessonId, payload.academic_year_id, supabase);
     }
   } catch (e) {
@@ -3566,6 +3537,67 @@ export async function cancelLessonMeetingsOnDateAction(ids: string[], dateRaw: s
     cancelled,
     alreadyCancelled,
     lessonsWithoutMeeting,
+  };
+}
+
+/** Restore every cancelled meeting of the chosen lessons on one calendar date. Marks stay. */
+export async function restoreLessonMeetingsOnDateAction(ids: string[], dateRaw: string) {
+  const parsed = uniqueLessonIds(ids);
+  if ("error" in parsed) return parsed;
+  const date = requireIsoDate(dateRaw, "תאריך");
+  if (isError(date)) return date;
+
+  const actionAuth = await createActionClient();
+  if ("error" in actionAuth) return { error: actionAuth.error };
+  const supabase = actionAuth.supabase;
+
+  const rows: { id: string; lesson_id: string; status: string }[] = [];
+  for (const chunk of chunkIds(parsed.ids, 40)) {
+    for (let from = 0; from < 50000; from += 1000) {
+      const { data, error } = await supabase
+        .from("lesson_occurrences")
+        .select("id, lesson_id, status")
+        .in("lesson_id", chunk)
+        .eq("occurrence_date", date)
+        .order("id")
+        .range(from, from + 999);
+      if (error) return { error: "טעינת המפגשים נכשלה. לא הוחזר כלום." };
+      const batch = data ?? [];
+      rows.push(...batch);
+      if (batch.length < 1000) break;
+    }
+  }
+
+  const cancelledIds = rows.filter((row) => row.status === "cancelled").map((row) => row.id);
+  if (cancelledIds.length === 0) {
+    return { error: "אין מפגשים מבוטלים בתאריך הזה לשיעורים שסומנו." };
+  }
+
+  let restored = 0;
+  for (const chunk of chunkIds(cancelledIds, 80)) {
+    const { data, error } = await supabase
+      .from("lesson_occurrences")
+      .update({ status: "scheduled", gap_handling: null })
+      .in("id", chunk)
+      .eq("status", "cancelled")
+      .select("id");
+    if (error || (data?.length ?? 0) !== chunk.length) {
+      restored += data?.length ?? 0;
+      return {
+        error:
+          restored === 0
+            ? "החזרת המפגשים נכשלה. לא הוחזר כלום."
+            : `הוחזרו ${restored} מתוך ${cancelledIds.length} מפגשים, ואז הפעולה נעצרה. רענני לפני ניסיון נוסף.`,
+      };
+    }
+    restored += data?.length ?? 0;
+  }
+
+  revalidateLessonPaths();
+  revalidatePath("/");
+  return {
+    success: true as const,
+    restored,
   };
 }
 

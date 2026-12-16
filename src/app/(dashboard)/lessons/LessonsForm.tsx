@@ -84,7 +84,7 @@ export interface LessonsFormProps {
   cancelHref?: string;
   onCreated?: () => void;
   onCancel?: () => void;
-  /** Some meetings already have marks. Audience stays. Existing day and start hour stay. */
+  /** Some meetings already have marks. Audience may change with a confirm; marks stay. Existing day and start hour stay. */
   attendanceRecorded?: boolean;
 }
 
@@ -363,6 +363,33 @@ export function LessonsForm({
       if (attendanceRecorded) {
         fd.set("repeat_every_weeks", String(initial?.repeatEveryWeeks === 2 ? 2 : 1));
       }
+      if (editing && attendanceRecorded && initial) {
+        const sameIds = (a: string[], b: string[]) =>
+          [...a].sort().join("|") === [...b].sort().join("|");
+        const initialKind =
+          initial.audienceKind ??
+          (initial.forPsychology ? "psychology" : "catalog");
+        const audienceDirty =
+          audienceKind !== initialKind ||
+          Boolean(forPsychology) !== Boolean(initial.forPsychology) ||
+          billingType !== initial.billingType ||
+          !sameIds(gradeIds, initial.gradeIds) ||
+          !sameIds(classIds, initial.classIds) ||
+          !sameIds(trackIds, initial.trackIds) ||
+          !sameIds(specializationIds, initial.specializationIds) ||
+          Boolean(wholeGrade) !== Boolean(initial.wholeGrade) ||
+          (audienceKind === "named" &&
+            !sameIds(namedStudentIds, initial.namedStudentIds ?? []));
+        if (audienceDirty) {
+          const ok = window.confirm(
+            "יש כבר נוכחות בשיעור. שינוי קהל היעד לא מוחק סימונים.\n\nשיוך אוטומטי של תלמידות שלא מתאימות לקהל החדש ייסגר. תלמידות שמתאימות ישויכו מהיום. להמשיך?"
+          );
+          if (!ok) {
+            setLoading(false);
+            return;
+          }
+        }
+      }
       if (editing) fd.set("lesson_id", initial!.id);
       const result = editing ? await updateLessonAction(fd) : await createLessonAction(fd);
 
@@ -531,15 +558,10 @@ export function LessonsForm({
         <p className="mb-3 font-headline-md text-headline-md text-primary">קהל יעד</p>
         {attendanceRecorded ? (
           <p className="mb-3 rounded-lg bg-surface-container-low px-4 py-3 font-body-md text-body-md text-on-surface-variant">
-            {initial?.wholeGrade
-              ? "השיעור כולל כרגע את כל התלמידות בשכבות שנבחרו, בלי כיתה. אפשר לבחור כיתה ולצמצם. הסימונים נשארים, ובנות שלא בכיתה יורדות מהרשימה. אי אפשר להרחיב את השכבות כל עוד יש נוכחות."
-              : "קהל היעד נעול כי כבר סומנה נוכחות. אפשר עדיין לשנות שם, מורה, כלל נוכחות וטווח פעילות, ולהוסיף מפגשים לאותו שיעור."}
+            יש נוכחות בשיעור. אפשר לשנות קהל יעד — הסימונים נשארים. שיוך אוטומטי של תלמידות שלא מתאימות לקהל החדש ייסגר. לפני השמירה תופיע אזהרה לאישור.
           </p>
         ) : null}
-        <fieldset
-          disabled={attendanceRecorded && !initial?.wholeGrade}
-          className="min-w-0 border-0 p-0 disabled:opacity-70"
-        >
+        <fieldset className="min-w-0 border-0 p-0">
         <div
           className="mb-4 grid grid-cols-1 gap-2 sm:grid-cols-3"
           role="radiogroup"

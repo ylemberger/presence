@@ -13,6 +13,7 @@ import {
   cancelOccurrenceAction,
   copyPreviousAttendanceAction,
   restoreCancelledOccurrenceAction,
+  restoreLessonMeetingsOnDateAction,
   resetLessonAttendanceAction,
   resetOccurrenceAttendanceAction,
   restoreOccurrencesAction,
@@ -1241,6 +1242,52 @@ export function AttendanceBoard({
     setCancellingId(null);
   }
 
+  async function restoreShownDay(date: string) {
+    if (!canWrite || cancellingId) return;
+    const onDay =
+      date === selectedDate
+        ? dayOccurrences.filter((o) => o.status === "cancelled")
+        : dayOccurrences.filter((o) => o.date === date && o.status === "cancelled");
+    const lessonIds = [
+      ...new Set(
+        onDay
+          .flatMap((o) => (o.linkedLessonIds?.length ? o.linkedLessonIds : [o.lessonId]))
+          .filter(Boolean)
+      ),
+    ];
+    const fallbackLessonId = lessonId || activeLesson?.lessonId;
+    const ids = lessonIds.length > 0 ? lessonIds : fallbackLessonId ? [fallbackLessonId] : [];
+    if (ids.length === 0) return;
+    const meetingCount = onDay.reduce((n, o) => n + (o.linkedOccurrenceIds?.length || 1), 0);
+    const ok = window.confirm(
+      meetingCount > 0
+        ? `להחזיר את כל ${meetingCount} המפגשים המבוטלים של ${formatHebrewDate(date)}?\n\nהסימונים הקיימים נשארים. אפשר שוב למלא נוכחות.`
+        : `להחזיר את כל המפגשים המבוטלים של השיעור ב־${formatHebrewDate(date)}?\n\nהסימונים הקיימים נשארים.`
+    );
+    if (!ok) return;
+    setCancellingId(`restore:${date}`);
+    setMessage(null);
+    const result = await restoreLessonMeetingsOnDateAction(ids, date);
+    if (result && "error" in result && result.error) {
+      setMessage(result.error);
+      setCancellingId(null);
+      return;
+    }
+    const restoredCount = result && "restored" in result ? result.restored : meetingCount;
+    setDayOccurrences((prev) =>
+      prev.map((o) =>
+        o.date === date && o.status === "cancelled" ? { ...o, status: "scheduled" } : o
+      )
+    );
+    setMessage(
+      restoredCount === 0
+        ? "אין מפגשים מבוטלים להחזיר ביום הזה."
+        : `הוחזרו ${restoredCount} מפגשים ביום זה. אפשר למלא נוכחות.`
+    );
+    setCancellingId(null);
+    router.refresh();
+  }
+
   async function reopenForEdits() {
     if (!activeLesson || reopening) return;
     const ids = attendanceTargetIds(activeLesson, activeOccurrenceId);
@@ -2178,15 +2225,26 @@ export function AttendanceBoard({
                         </div>
                       ) : null}
                       {canWrite && cancelled ? (
-                        <Button
-                          type="button"
-                          size="sm"
-                          variant="outline"
-                          disabled={cancellingId === o.id}
-                          onClick={() => void restoreCancelledOccurrence(o.id, o.date)}
-                        >
-                          החזר שיעור
-                        </Button>
+                        <div className="flex flex-wrap items-center gap-1">
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="outline"
+                            disabled={Boolean(cancellingId)}
+                            onClick={() => void restoreCancelledOccurrence(o.id, o.date)}
+                          >
+                            {cancellingId === o.id ? "…" : "החזר שיעור זה"}
+                          </Button>
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="secondary"
+                            disabled={Boolean(cancellingId)}
+                            onClick={() => void restoreShownDay(o.date)}
+                          >
+                            {cancellingId === `restore:${o.date}` ? "…" : "החזר את כל היום"}
+                          </Button>
+                        </div>
                       ) : canWrite && !studentLessonSheet ? (
                         <div className="flex flex-wrap items-center gap-1">
                           <Button
@@ -2676,6 +2734,32 @@ export function AttendanceBoard({
                     >
                       <Icon name="event_busy" className="text-[16px]" />
                       {cancellingId === selectedDate ? "מעדכנת…" : "בטל את כל היום"}
+                    </Button>
+                  </>
+                )}
+                {canWrite && activeLesson.status === "cancelled" && (
+                  <>
+                    {activeOccurrenceId ? (
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        disabled={Boolean(cancellingId)}
+                        onClick={() => void restoreCancelledOccurrence(activeOccurrenceId, selectedDate)}
+                      >
+                        <Icon name="undo" className="text-[16px]" />
+                        {cancellingId === activeOccurrenceId ? "מעדכנת…" : "החזר שיעור זה"}
+                      </Button>
+                    ) : null}
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="secondary"
+                      disabled={Boolean(cancellingId)}
+                      onClick={() => void restoreShownDay(selectedDate)}
+                    >
+                      <Icon name="undo" className="text-[16px]" />
+                      {cancellingId === `restore:${selectedDate}` ? "מעדכנת…" : "החזר את כל היום"}
                     </Button>
                   </>
                 )}

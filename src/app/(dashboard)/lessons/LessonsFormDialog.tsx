@@ -90,7 +90,7 @@ export function LessonsFormDialog({
           {attendanceRecorded && markedMeetings.length > 0 ? (
             <div className="mb-3 rounded-lg bg-surface-container-low px-4 py-3 font-body-md text-body-md text-on-surface">
               <p>
-                יש נוכחות במפגשים האלה. העריכה לא מוחקת סימונים. אפשר לשנות יום, להוסיף מפגש או להאריך את הטווח. כדי לשנות קהל יעד או שעת התחלה, אפסי קודם את הנוכחות.
+                יש נוכחות במפגשים האלה. העריכה לא מוחקת סימונים. אפשר לשנות קהל יעד (עם אזהרה), יום, להוסיף מפגש או להאריך את הטווח. כדי לשנות שעת התחלה, אפסי קודם את הנוכחות.
               </p>
               {initial?.id ? (
                 <div className="mt-3">
