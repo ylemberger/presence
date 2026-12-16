@@ -204,6 +204,8 @@ export interface LessonOccurrence {
   status: OccurrenceStatus;
   notes: string | null;
   gap_handling: "in_treatment" | "continued" | null;
+  /** Added via «הוספת תאריך ידני» — soft-sync must keep these even without marks. */
+  is_manual: boolean;
 }
 
 export interface AttendancePool {
@@ -307,7 +309,7 @@ export interface Database {
         Update: Partial<LessonWeeklySlot>;
       };
       lesson_audience: { Row: LessonAudience; Insert: Omit<LessonAudience, "id"> & { id?: string }; Update: Partial<LessonAudience> };
-      lesson_occurrences: { Row: LessonOccurrence; Insert: Omit<LessonOccurrence, "id"> & { id?: string; gap_handling?: LessonOccurrence["gap_handling"] }; Update: Partial<LessonOccurrence> };
+      lesson_occurrences: { Row: LessonOccurrence; Insert: Omit<LessonOccurrence, "id"> & { id?: string; gap_handling?: LessonOccurrence["gap_handling"]; is_manual?: boolean }; Update: Partial<LessonOccurrence> };
       student_lesson_assignments: { Row: StudentLessonAssignment; Insert: Omit<StudentLessonAssignment, "id"> & { id?: string }; Update: Partial<StudentLessonAssignment> };
       attendance: { Row: Attendance; Insert: Omit<Attendance, "id"> & { id?: string }; Update: Partial<Attendance> };
       attendance_change_log: { Row: AttendanceChangeLog; Insert: Omit<AttendanceChangeLog, "id" | "changed_at"> & { id?: string; changed_at?: string }; Update: Partial<AttendanceChangeLog> };

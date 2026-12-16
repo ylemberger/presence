@@ -240,6 +240,8 @@ export default async function AttendancePage({ searchParams }: Props) {
       o.lesson_number == null ? null : `${o.occurrence_date}|${o.lesson_number}`;
     const hasStale = rawOccs.some((o) => {
       if (o.status === "cancelled") return false;
+      // Manual extra dates stay; they are not “stale leftovers” from a schedule edit.
+      if (o.is_manual) return false;
       const key = keyOf(o);
       return key != null && !lessonWindow!.expectedKeys.has(key);
     });

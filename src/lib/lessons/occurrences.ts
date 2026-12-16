@@ -14,12 +14,23 @@ import {
 export const OCCURRENCE_HOUR_PATCH =
   "כל שעה היא מפגש נוכחות נפרד. הריצי supabase/patches/031_occurrence_per_hour.sql ואז נסי שוב.";
 
+export const MANUAL_OCCURRENCE_PATCH =
+  "הוספת תאריך ידני דורשת עדכון מסד. הריצי supabase/patches/042_manual_occurrence.sql ואז נסי שוב.";
+
 export function isMissingOccurrenceHourColumn(
   error: { message?: string; code?: string } | null
 ): boolean {
   if (!error) return false;
   const msg = `${error.message ?? ""} ${error.code ?? ""}`;
   return /lesson_number/i.test(msg) && /lesson_occurrences|schema cache|PGRST204/i.test(msg);
+}
+
+export function isMissingManualOccurrenceColumn(
+  error: { message?: string; code?: string } | null
+): boolean {
+  if (!error) return false;
+  const msg = `${error.message ?? ""} ${error.code ?? ""}`;
+  return /is_manual/i.test(msg) && /lesson_occurrences|schema cache|PGRST204|column/i.test(msg);
 }
 
 export interface GenerateOccurrencesResult {
@@ -583,9 +594,23 @@ export async function addOccurrenceMeetingsForDate(
       if (found.status === "cancelled") {
         const { error } = await supabase
           .from("lesson_occurrences")
-          .update({ status: "scheduled", gap_handling: null })
+          .update({ status: "scheduled", gap_handling: null, is_manual: true })
           .eq("id", found.id);
-        if (error) throw new Error("לא ניתן לפתוח מחדש את המפגש");
+        if (error) {
+          if (isMissingManualOccurrenceColumn(error)) throw new Error(MANUAL_OCCURRENCE_PATCH);
+          throw new Error("לא ניתן לפתוח מחדש את המפגש");
+        }
+      } else {
+        // Keep an already-open row, and mark it manual so soft-sync won't drop it
+        // when the chosen date is off the weekly template.
+        const { error } = await supabase
+          .from("lesson_occurrences")
+          .update({ is_manual: true })
+          .eq("id", found.id);
+        if (error && isMissingManualOccurrenceColumn(error)) {
+          throw new Error(MANUAL_OCCURRENCE_PATCH);
+        }
+        if (error) throw new Error("לא ניתן לסמן את המפגש כתאריך ידני");
       }
       if (!firstId) firstId = found.id;
       continue;
@@ -598,6 +623,7 @@ export async function addOccurrenceMeetingsForDate(
         occurrence_date: date,
         lesson_number: hour,
         status: "scheduled",
+        is_manual: true,
       })
       .select("id")
       .single();
@@ -610,10 +636,19 @@ export async function addOccurrenceMeetingsForDate(
         .eq("lesson_number", hour)
         .maybeSingle();
       if (!again?.id) throw new Error("הוספת המפגש נכשלה");
+      const { error: markError } = await supabase
+        .from("lesson_occurrences")
+        .update({ is_manual: true, status: "scheduled", gap_handling: null })
+        .eq("id", again.id);
+      if (markError && isMissingManualOccurrenceColumn(markError)) {
+        throw new Error(MANUAL_OCCURRENCE_PATCH);
+      }
+      if (markError) throw new Error("הוספת המפגש נכשלה");
       if (!firstId) firstId = again.id;
       continue;
     }
     if (error && isMissingOccurrenceHourColumn(error)) throw new Error(OCCURRENCE_HOUR_PATCH);
+    if (error && isMissingManualOccurrenceColumn(error)) throw new Error(MANUAL_OCCURRENCE_PATCH);
     if (error || !created) throw new Error("הוספת המפגש נכשלה");
     if (!firstId) firstId = created.id;
   }
@@ -661,15 +696,28 @@ export async function syncLessonOccurrences(
     everyWeeks
   );
 
-  const occs = await fetchAllPages<{
+  type SyncOcc = {
     id: string;
     occurrence_date: string;
     status: string;
     lesson_number: number | null;
-  }>((from, to) =>
+    is_manual?: boolean | null;
+  };
+  const manualProbe = await supabase
+    .from("lesson_occurrences")
+    .select("is_manual")
+    .eq("lesson_id", lessonId)
+    .limit(1);
+  const withManual = !(
+    manualProbe.error && isMissingManualOccurrenceColumn(manualProbe.error)
+  );
+  const occColumns = withManual
+    ? "id, occurrence_date, status, lesson_number, is_manual"
+    : "id, occurrence_date, status, lesson_number";
+  const occs = await fetchAllPages<SyncOcc>((from, to) =>
     supabase
       .from("lesson_occurrences")
-      .select("id, occurrence_date, status, lesson_number")
+      .select(occColumns)
       .eq("lesson_id", lessonId)
       .order("occurrence_date")
       .order("lesson_number")
@@ -678,6 +726,8 @@ export async function syncLessonOccurrences(
 
   const stale = occs.filter((o) => {
     if (o.status === "cancelled" || o.lesson_number == null) return false;
+    // Intentional extra dates from «הוספת תאריך ידני» stay even without marks.
+    if (o.is_manual) return false;
     return !expected.has(`${o.occurrence_date}|${o.lesson_number}`);
   });
   if (stale.length === 0) {

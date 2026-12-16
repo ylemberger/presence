@@ -206,9 +206,13 @@ create table lesson_occurrences (
   lesson_number integer not null,
   status text check (status in ('scheduled', 'completed', 'cancelled')) default 'scheduled',
   notes text,
+  is_manual boolean not null default false,
   constraint lesson_occurrences_hour_check check (lesson_number between 1 and 19),
   unique (lesson_id, occurrence_date, lesson_number)
 );
+
+comment on column lesson_occurrences.is_manual is
+  'True when the meeting was added via «הוספת תאריך ידני». Soft-sync must not delete or cancel these rows.';
 
 comment on column lesson_occurrences.lesson_number is
   'One attendance meeting for this hour. A lesson of 3 hours has 3 rows on the same date (start, start+1, start+2). Afternoon (14) is always one row.';
@@ -1088,6 +1092,9 @@ where not exists (
 
 
 -- Gap handling on occurrences + makeup exams + session notes
+
+alter table lesson_occurrences
+  add column if not exists is_manual boolean not null default false;
 
 alter table lesson_occurrences
   add column if not exists gap_handling text;

@@ -1,6 +1,9 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { chunkIds, fetchAllPages } from "@/lib/supabase/paged";
-import { isMissingOccurrenceHourColumn } from "@/lib/lessons/occurrences";
+import {
+  isMissingManualOccurrenceColumn,
+  isMissingOccurrenceHourColumn,
+} from "@/lib/lessons/occurrences";
 
 export type SkinnyOccurrence = {
   id: string;
@@ -8,10 +11,14 @@ export type SkinnyOccurrence = {
   status: string;
   lesson_id: string;
   lesson_number: number | null;
+  /** Extra date from «הוספת תאריך ידני»; soft-sync must keep these. */
+  is_manual?: boolean;
 };
 
 /** After the first probe, skip the extra round-trip for lesson_number column presence. */
 let occurrenceHourColumn: "yes" | "no" | "unknown" = "unknown";
+/** After the first probe, skip the extra round-trip for is_manual column presence. */
+let occurrenceManualColumn: "yes" | "no" | "unknown" = "unknown";
 
 /** Prefer SQL aggregate RPC; fall back to row download if the function is missing. */
 let attendanceCountRpc: "yes" | "no" | "unknown" = "unknown";
@@ -25,14 +32,15 @@ function occurrenceQuery(
     toDate?: string;
     includeCancelled: boolean;
     withHour: boolean;
+    withManual: boolean;
     from: number;
     to: number;
   }
 ) {
-  const columns = opts.withHour
-    ? "id, occurrence_date, status, lesson_number, lesson_id"
-    : "id, occurrence_date, status, lesson_id";
-  let query = supabase.from("lesson_occurrences").select(columns).order("occurrence_date");
+  const parts = ["id", "occurrence_date", "status", "lesson_id"];
+  if (opts.withHour) parts.push("lesson_number");
+  if (opts.withManual) parts.push("is_manual");
+  let query = supabase.from("lesson_occurrences").select(parts.join(", ")).order("occurrence_date");
   if (opts.withHour) query = query.order("lesson_number");
   if (opts.lessonId) query = query.eq("lesson_id", opts.lessonId);
   else if (opts.lessonIds.length > 0) query = query.in("lesson_id", opts.lessonIds);
@@ -49,6 +57,7 @@ function asSkinny(
     status: string;
     lesson_id: string;
     lesson_number?: number | null;
+    is_manual?: boolean | null;
   }>
 ): SkinnyOccurrence[] {
   return rows.map((row) => ({
@@ -57,6 +66,7 @@ function asSkinny(
     status: row.status,
     lesson_id: row.lesson_id,
     lesson_number: row.lesson_number ?? null,
+    is_manual: Boolean(row.is_manual),
   }));
 }
 
@@ -66,6 +76,7 @@ type OccRow = {
   status: string;
   lesson_id: string;
   lesson_number?: number | null;
+  is_manual?: boolean | null;
 };
 
 async function loadOccurrencePages(
@@ -77,6 +88,7 @@ async function loadOccurrencePages(
     toDate?: string;
     includeCancelled: boolean;
     withHour: boolean;
+    withManual: boolean;
   }
 ): Promise<OccRow[]> {
   const pages = await Promise.all(
@@ -89,6 +101,7 @@ async function loadOccurrencePages(
           toDate: opts.toDate,
           includeCancelled: opts.includeCancelled,
           withHour: opts.withHour,
+          withManual: opts.withManual,
           from,
           to,
         }) as PromiseLike<{ data: OccRow[] | null; error: { message: string } | null }>
@@ -110,6 +123,7 @@ async function loadOccurrencesByDateRange(
     toDate: string;
     includeCancelled: boolean;
     withHour: boolean;
+    withManual: boolean;
   }
 ): Promise<OccRow[]> {
   if (opts.yearLessonIds.length === 0) return [];
@@ -119,6 +133,7 @@ async function loadOccurrencesByDateRange(
     toDate: opts.toDate,
     includeCancelled: opts.includeCancelled,
     withHour: opts.withHour,
+    withManual: opts.withManual,
   });
 }
 
@@ -142,20 +157,60 @@ export async function fetchSkinnyOccurrences(
   if (lessonId && lessonChunks.length === 0) return [];
 
   let withHour = occurrenceHourColumn !== "no";
-  if (occurrenceHourColumn === "unknown") {
+  let withManual = occurrenceManualColumn !== "no";
+  if (occurrenceHourColumn === "unknown" || occurrenceManualColumn === "unknown") {
     const probeChunk = lessonId ? [lessonId] : opts.yearLessonIds.slice(0, 1);
-    const probe = await occurrenceQuery(supabase, {
+    const probeBoth = await occurrenceQuery(supabase, {
       lessonIds: probeChunk,
       lessonId,
       fromDate: opts.fromDate,
       toDate: opts.toDate,
       includeCancelled,
       withHour: true,
+      withManual: true,
       from: 0,
       to: 0,
     });
-    withHour = !(probe.error && isMissingOccurrenceHourColumn(probe.error));
-    occurrenceHourColumn = withHour ? "yes" : "no";
+    if (!probeBoth.error) {
+      withHour = true;
+      withManual = true;
+      occurrenceHourColumn = "yes";
+      occurrenceManualColumn = "yes";
+    } else {
+      if (isMissingOccurrenceHourColumn(probeBoth.error)) {
+        withHour = false;
+        occurrenceHourColumn = "no";
+      } else if (occurrenceHourColumn === "unknown") {
+        withHour = true;
+        occurrenceHourColumn = "yes";
+      }
+      if (isMissingManualOccurrenceColumn(probeBoth.error)) {
+        withManual = false;
+        occurrenceManualColumn = "no";
+      } else if (occurrenceManualColumn === "unknown") {
+        const probeManual = await occurrenceQuery(supabase, {
+          lessonIds: probeChunk,
+          lessonId,
+          fromDate: opts.fromDate,
+          toDate: opts.toDate,
+          includeCancelled,
+          withHour,
+          withManual: true,
+          from: 0,
+          to: 0,
+        });
+        if (probeManual.error && isMissingManualOccurrenceColumn(probeManual.error)) {
+          withManual = false;
+          occurrenceManualColumn = "no";
+        } else if (!probeManual.error) {
+          withManual = true;
+          occurrenceManualColumn = "yes";
+        } else {
+          withManual = false;
+          occurrenceManualColumn = "no";
+        }
+      }
+    }
   }
 
   if (!lessonId && opts.fromDate && opts.toDate && !opts.chunkByLesson) {
@@ -166,6 +221,7 @@ export async function fetchSkinnyOccurrences(
         toDate: opts.toDate,
         includeCancelled,
         withHour,
+        withManual,
       })
     );
   }
@@ -178,6 +234,7 @@ export async function fetchSkinnyOccurrences(
       toDate: opts.toDate,
       includeCancelled,
       withHour,
+      withManual,
     })
   );
 }
