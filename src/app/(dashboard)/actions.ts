@@ -3689,12 +3689,21 @@ export async function restoreCancelledOccurrenceAction(occurrenceId: string) {
 }
 
 export async function createOccurrenceAction(formData: FormData) {
-  const actionAuth = await createActionClient();
-  if ("error" in actionAuth) return { error: actionAuth.error };
-  const supabase = actionAuth.supabase;
   const lessonId = requireId(formData.get("lesson_id"), "שיעור");
   if (isError(lessonId)) return lessonId;
   const date = requireIsoDate(formData.get("occurrence_date"), "תאריך");
+  if (isError(date)) return date;
+  return createOccurrenceForLessonAction(lessonId, date);
+}
+
+/** Plain-args variant — avoids FormData stalls from modal footer submit. */
+export async function createOccurrenceForLessonAction(lessonIdRaw: string, dateRaw: string) {
+  const actionAuth = await createActionClient();
+  if ("error" in actionAuth) return { error: actionAuth.error };
+  const supabase = actionAuth.supabase;
+  const lessonId = requireId(lessonIdRaw, "שיעור");
+  if (isError(lessonId)) return lessonId;
+  const date = requireIsoDate(dateRaw, "תאריך");
   if (isError(date)) return date;
 
   const { data: lesson, error: lessonError } = await supabase
@@ -3706,9 +3715,10 @@ export async function createOccurrenceAction(formData: FormData) {
 
   try {
     const created = await addOccurrenceMeetingsForDate(supabase, lessonId, date);
-    revalidatePath("/lessons");
+    bustAttendanceShellCache();
     revalidatePath("/attendance");
-    return { success: true, occurrenceId: created.occurrenceId, date };
+    revalidatePath("/lessons");
+    return { success: true as const, occurrenceId: created.occurrenceId, date };
   } catch (err) {
     return { error: err instanceof Error ? err.message : "הוספת התאריך נכשלה" };
   }

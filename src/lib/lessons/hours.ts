@@ -32,11 +32,15 @@ export function formatAfternoonHourLabel(lessonNumber: number): string {
 }
 
 export function occupiedLessonNumbers(start: number, count = 1): number[] {
-  const n = Math.max(1, count);
+  // Cap so a bad period_count in the DB cannot hang «הוספת תאריך ידני».
+  const raw = Number(count);
+  const safe = Number.isFinite(raw) ? raw : 1;
   if (isAfternoonStart(start) || isAfternoonLesson(start)) {
+    const n = Math.min(Math.max(1, safe), MAX_AFTERNOON_PERIODS);
     const from = isAfternoonStart(start) ? AFTERNOON_LESSON_NUMBER : start;
     return Array.from({ length: n }, (_, i) => from + i);
   }
+  const n = Math.min(Math.max(1, safe), MAX_NUMBERED_LESSON);
   return Array.from({ length: n }, (_, i) => start + i);
 }
 
