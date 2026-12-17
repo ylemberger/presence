@@ -18,7 +18,7 @@ export function RepairBrokenOccurrencesButton() {
   function run() {
     if (
       !window.confirm(
-        "לתקן מפגשים שנעלמו או נחסמו אחרי העברת שיעור / יום חופש?\n\nמסמנים מפגשים עם נוכחות כתאריך ידני, פותחים מחדש מפגשים שבוטלו ביום חופש אם יש עליהם סימונים, וממלאים מפגשים אוטומטיים חסרים.\nלא מוחקים סימונים ולא מוחקים תלמידות."
+        "לתקן מפגשים שנעלמו אחרי «עריכת שיעור» (העברה למקצוע אחר)?\n\nהמפגשים עם הסימונים עדיין במסד — התיקון מציג אותם שוב בשיעור היעד.\nלא מוחקים סימונים ולא מוחקים תלמידות."
       )
     ) {
       return;
@@ -33,15 +33,15 @@ export function RepairBrokenOccurrencesButton() {
       }
       const r = res.result;
       setMessage(
-        `תוקן: ${r?.markedManual ?? 0} מפגשים עם סימון סומנו כידניים` +
+        `תוקן: ${r?.markedManual ?? 0} מפגשים עם סימון חזרו לתצוגה` +
           (r?.reopenedHolidayMarked
             ? `, ${r.reopenedHolidayMarked} נפתחו מחדש ביום חופש`
             : "") +
           (r?.markedOffSchedule
-            ? `, ${r.markedOffSchedule} מחוץ ללוח`
+            ? `, ${r.markedOffSchedule} מחוץ ללוח הקבוע`
             : "") +
-          (r?.generated ? `, ${r.generated} מפגשים אוטומטיים נוספו` : "") +
-          "."
+          (r?.generated ? `, ${r.generated} מפגשים אוטומטיים חסרים נוספו` : "") +
+          ". חפשי בשיעור היעד לפי התאריך."
       );
       router.refresh();
     });
@@ -50,13 +50,15 @@ export function RepairBrokenOccurrencesButton() {
   return (
     <div className="space-y-2">
       <p className="text-body-sm text-on-surface-variant">
-        אם אחרי «עריכת שיעור» (העברת מופע) או יום חופש מפגשים נעלמו או לא נפתחים לסימון —
-        התיקון משחזר אותם בלי למחוק נוכחות. דורש את{" "}
-        <code className="font-caption text-caption">042_manual_occurrence.sql</code> במסד.
+        למפגשים שנעלמו אחרי ניסיון להעביר מקצוע ב«עריכת שיעור»: הסימונים נשמרו במסד על
+        השיעור היעד, אבל המסך לא הציג אותם. התיקון מחזיר אותם לתצוגה. אחרי זה פתחי את{" "}
+        <strong>המקצוע שהמורה באמת לימדה</strong> באותו תאריך. אם עדיין לא הורץ במסד — גם{" "}
+        <code className="font-caption text-caption">042</code> ו־
+        <code className="font-caption text-caption">044</code>.
       </p>
       <Button type="button" onClick={run} disabled={pending} variant="secondary">
         <Icon name="build" className="text-[18px]" />
-        {pending ? "מתקנת…" : "תקני מפגשים שנשברו"}
+        {pending ? "מתקנת…" : "החזירי מפגשים שנעלמו בהעברה"}
       </Button>
       {message && (
         <p className="rounded-lg bg-secondary-container/50 px-3 py-2 text-body-sm text-on-secondary-container">
