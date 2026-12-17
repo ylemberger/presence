@@ -7,7 +7,6 @@ import { Combobox } from "@/components/ui/Combobox";
 import { Modal } from "@/components/ui/Modal";
 import { Icon } from "@/components/ui/Icon";
 import { useAccess } from "@/components/auth/AccessProvider";
-import { usePendingRouter } from "@/lib/ui/nav-pending";
 import { formatLessonOptionLabel } from "@/lib/lessons/hours";
 import { reassignOccurrenceLessonAction } from "../actions";
 
@@ -37,7 +36,6 @@ export function ReassignOccurrenceLesson({
   currentTeacherId?: string;
 }) {
   const { canWrite } = useAccess();
-  const { push, router } = usePendingRouter();
   const [open, setOpen] = useState(false);
   const [targetLessonId, setTargetLessonId] = useState("");
   const [error, setError] = useState<string | null>(null);
@@ -134,8 +132,6 @@ export function ReassignOccurrenceLesson({
       }
       // Full navigation so the moved meeting is always loaded on the target lesson.
       window.location.assign(href);
-      void push;
-      void router;
     } catch {
       setError("העברת המופע נכשלה. לא נשמר.");
     } finally {
