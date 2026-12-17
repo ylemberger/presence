@@ -126,6 +126,10 @@ export function ReassignOccurrenceLesson({
       setOpen(false);
       setSaved(false);
       setTargetLessonId("");
+      if (result && "notice" in result && result.notice) {
+        // Meeting moved — still navigate; surface the notice after landing.
+        window.setTimeout(() => window.alert(String(result.notice)), 0);
+      }
       push(`/attendance?${params.toString()}`, { scroll: false });
       router.refresh();
     } catch {

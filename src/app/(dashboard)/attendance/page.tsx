@@ -231,6 +231,49 @@ export default async function AttendancePage({ searchParams }: Props) {
     }
   }
 
+  // After «עריכת שיעור» / הוספת תאריך ידני the URL pins occurrenceId. If the row
+  // falls outside the date window or was just moved, still load it so it does not
+  // vanish from both the source and the target lesson views.
+  const pinnedOccurrenceId = String(params.occurrenceId ?? "").trim();
+  if (pinnedOccurrenceId && !rawOccs.some((o) => o.id === pinnedOccurrenceId)) {
+    const pinCols = "id, occurrence_date, status, lesson_id, lesson_number, is_manual";
+    let pinned = await supabase
+      .from("lesson_occurrences")
+      .select(pinCols)
+      .eq("id", pinnedOccurrenceId)
+      .maybeSingle();
+    if (pinned.error && /is_manual/i.test(pinned.error.message ?? "")) {
+      pinned = await supabase
+        .from("lesson_occurrences")
+        .select("id, occurrence_date, status, lesson_id, lesson_number")
+        .eq("id", pinnedOccurrenceId)
+        .maybeSingle();
+    }
+    if (!pinned.error && pinned.data) {
+      const row = pinned.data as {
+        id: string;
+        occurrence_date: string;
+        status: string;
+        lesson_id: string;
+        lesson_number?: number | null;
+        is_manual?: boolean | null;
+      };
+      if (!params.lessonId || row.lesson_id === params.lessonId) {
+        rawOccs = [
+          ...rawOccs,
+          {
+            id: row.id,
+            occurrence_date: row.occurrence_date,
+            status: row.status,
+            lesson_id: row.lesson_id,
+            lesson_number: row.lesson_number ?? null,
+            is_manual: Boolean(row.is_manual),
+          },
+        ];
+      }
+    }
+  }
+
   // Do NOT soft-sync-delete on page load. That wiped «הוספת תאריך ידני» and dates
   // the user brought back after an edit. Cleanup of truly stale meetings runs on
   // lesson edit (updateLessonAction → syncLessonOccurrences keepMarked). Off-schedule

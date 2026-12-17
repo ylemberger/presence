@@ -4154,8 +4154,11 @@ export async function reassignOccurrenceLessonAction(payload: {
 
   // Common case: target already has an empty generated meeting that day/hour
   // (teacher taught the other subject). Replace the empty clash; never wipe marks.
-  if (clashes.length > 0) {
-    const clashIds = clashes.map((row) => row.id);
+  async function clearEmptyClashes(
+    rows: { id: string; occurrence_date: string; lesson_number: number | null }[]
+  ): Promise<{ error?: string }> {
+    if (rows.length === 0) return {};
+    const clashIds = rows.map((row) => row.id);
     const clashMarked = new Set<string>();
     for (const chunk of chunkIds(clashIds)) {
       const { data: att, error: attError } = await supabase
@@ -4172,7 +4175,7 @@ export async function reassignOccurrenceLessonAction(payload: {
       }
       for (const row of att ?? []) clashMarked.add(row.lesson_occurrence_id);
     }
-    const markedClashes = clashes.filter((row) => clashMarked.has(row.id));
+    const markedClashes = rows.filter((row) => clashMarked.has(row.id));
     if (markedClashes.length > 0) {
       const hours = [
         ...new Set(markedClashes.map((row) => formatLessonHours(row.lesson_number, 1))),
@@ -4182,43 +4185,80 @@ export async function reassignOccurrenceLessonAction(payload: {
       };
     }
     for (const chunk of chunkIds(clashIds)) {
-      const { error: delError, count: deleted } = await supabase
+      const { error: delError } = await supabase
         .from("lesson_occurrences")
-        .delete({ count: "exact" })
+        .delete()
         .in("id", chunk);
-      if (delError || (deleted ?? 0) !== chunk.length) {
+      if (delError) {
+        return {
+          error:
+            "לא ניתן לפנות מפגש ריק בשיעור היעד לפני ההעברה. לא הועבר כלום.",
+        };
+      }
+      // Do not trust delete count (often null with PostgREST) — verify rows are gone.
+      const { data: stillThere, error: checkError } = await supabase
+        .from("lesson_occurrences")
+        .select("id")
+        .in("id", chunk);
+      if (checkError || (stillThere?.length ?? 0) > 0) {
         return {
           error:
             "לא ניתן לפנות מפגש ריק בשיעור היעד לפני ההעברה. לא הועבר כלום.",
         };
       }
     }
+    return {};
   }
 
+  const cleared = await clearEmptyClashes(clashes);
+  if (cleared.error) return { error: cleared.error };
+
   const toMoveIds = toMove.map((row) => row.id);
+
+  async function applyMove(): Promise<{ error?: { message?: string; code?: string } }> {
+    // is_manual keeps the meeting on the target even when that weekday isn't in its template
+    // and so soft-sync / holiday filters do not hide it after the move.
+    let { error: updateError } = await supabase
+      .from("lesson_occurrences")
+      .update({ lesson_id: targetLessonId, is_manual: true, gap_handling: null })
+      .in("id", toMoveIds);
+    if (
+      updateError &&
+      /is_manual/i.test(`${updateError.message ?? ""} ${updateError.code ?? ""}`)
+    ) {
+      ({ error: updateError } = await supabase
+        .from("lesson_occurrences")
+        .update({ lesson_id: targetLessonId, gap_handling: null })
+        .in("id", toMoveIds));
+    }
+    return { error: updateError ?? undefined };
+  }
+
   // Do not require RETURNING length — empty representation used to report failure
   // after the lesson_id was already updated, so the meeting vanished from both views.
-  // is_manual keeps the meeting on the target even when that weekday isn't in its template.
-  let { error: updateError } = await supabase
-    .from("lesson_occurrences")
-    .update({ lesson_id: targetLessonId, is_manual: true })
-    .in("id", toMoveIds);
-  if (
-    updateError &&
-    /is_manual/i.test(`${updateError.message ?? ""} ${updateError.code ?? ""}`)
-  ) {
-    ({ error: updateError } = await supabase
+  let moveResult = await applyMove();
+  if (moveResult.error?.code === "23505") {
+    // Race / missed clash: clear empty target rows once more, then retry move.
+    const { data: againTarget } = await supabase
       .from("lesson_occurrences")
-      .update({ lesson_id: targetLessonId })
-      .in("id", toMoveIds));
+      .select("id, occurrence_date, lesson_number")
+      .eq("lesson_id", targetLessonId)
+      .in("occurrence_date", dates);
+    const againClashes = (againTarget ?? []).filter((row) => {
+      if (moveIdSet.has(row.id)) return false;
+      return wanted.has(`${String(row.occurrence_date).slice(0, 10)}::${row.lesson_number}`);
+    });
+    const againCleared = await clearEmptyClashes(againClashes);
+    if (againCleared.error) return { error: againCleared.error };
+    moveResult = await applyMove();
   }
-  if (updateError) {
-    if (updateError.code === "23505") {
+  if (moveResult.error) {
+    if (moveResult.error.code === "23505") {
       return {
         error: "לשיעור היעד כבר יש מפגש באותו תאריך ובאותה שעה. לא מעבירים כדי לא לדרוס.",
       };
     }
-    return { error: hebrewDbError(updateError, "העברת המופע נכשלה. לא נשמר.") };
+    return { error: hebrewDbError(moveResult.error, "העברת המופע נכשלה. לא נשמר.") };
   }
 
   const { data: confirmed, error: confirmError } = await supabase
@@ -4226,9 +4266,18 @@ export async function reassignOccurrenceLessonAction(payload: {
     .select("id, lesson_id")
     .in("id", toMoveIds);
   if (confirmError) {
+    // Move may have succeeded — send the user to the target with the same ids.
+    bustAttendanceShellCache();
+    revalidatePath("/attendance");
+    revalidatePath("/lessons");
+    revalidatePath("/reports");
     return {
-      error:
-        "ייתכן שהמופע הועבר אבל לא ניתן לאשר. רענני וחפשי בשיעור היעד לפי תאריך.",
+      success: true as const,
+      lessonId: targetLessonId,
+      occurrenceId: toMoveIds[0],
+      assigned: 0,
+      notice:
+        "ייתכן שהמופע הועבר. רענני וחפשי בשיעור היעד לפי התאריך אם הוא לא נפתח מיד.",
     };
   }
   const movedOk = (confirmed ?? []).filter((row) => row.lesson_id === targetLessonId);
@@ -4246,11 +4295,18 @@ export async function reassignOccurrenceLessonAction(payload: {
       .select("student_id, lesson_occurrence_id")
       .in("lesson_occurrence_id", chunk);
     if (error) {
+      bustAttendanceShellCache();
+      revalidatePath("/attendance");
+      revalidatePath("/lessons");
+      revalidatePath("/reports");
+      revalidatePath("/students", "layout");
       return {
-        error: hebrewDbError(
-          error,
-          "המופע הועבר, אבל לא ניתן לקרוא את הסימונים כדי לשייך תלמידות לשיעור היעד"
-        ),
+        success: true as const,
+        lessonId: targetLessonId,
+        occurrenceId: toMoveIds[0],
+        assigned: 0,
+        notice:
+          "המופע הועבר לשיעור היעד. לא ניתן היה לשייך תלמידות אוטומטית — הסימונים נשארו.",
       };
     }
     marks.push(...(data ?? []));
@@ -4285,11 +4341,18 @@ export async function reassignOccurrenceLessonAction(payload: {
         .eq("lesson_id", targetLessonId)
         .in("student_id", chunk);
       if (error) {
+        bustAttendanceShellCache();
+        revalidatePath("/attendance");
+        revalidatePath("/lessons");
+        revalidatePath("/reports");
+        revalidatePath("/students", "layout");
         return {
-          error: hebrewDbError(
-            error,
-            "המופע הועבר, אבל לא ניתן לקרוא שיוכים לשיעור היעד"
-          ),
+          success: true as const,
+          lessonId: targetLessonId,
+          occurrenceId: toMoveIds[0],
+          assigned: 0,
+          notice:
+            "המופע הועבר לשיעור היעד, אבל לא ניתן לקרוא שיוכים. הסימונים נשארו — אפשר לשייך ידנית.",
         };
       }
       existing.push(...((data ?? []) as LinkRow[]));
@@ -4329,39 +4392,52 @@ export async function reassignOccurrenceLessonAction(payload: {
       }
     }
 
+    let assignNotice: string | undefined;
     if (toInsert.length > 0) {
       const { error: insertError } = await supabase
         .from("student_lesson_assignments")
         .insert(toInsert);
       if (insertError) {
-        return {
-          error: hebrewDbError(
-            insertError,
-            "המופע הועבר, אבל לא כל התלמידות שסומנו שויכו לשיעור היעד"
-          ),
-        };
+        // Meeting already moved — still succeed so the UI lands on the target lesson.
+        assignNotice =
+          "המופע הועבר לשיעור היעד, אבל לא כל התלמידות שסומנו שויכו אוטומטית. אפשר לשייך ידנית.";
+      } else {
+        assigned = toInsert.length;
       }
-      assigned = toInsert.length;
     }
 
-    for (const chunk of chunkIds(markedStudentIds)) {
-      const { error: exclusionError } = await supabase
-        .from("student_lesson_exclusions")
-        .delete()
-        .eq("lesson_id", targetLessonId)
-        .in("student_id", chunk);
-      if (
-        exclusionError &&
-        !/student_lesson_exclusions|schema cache|PGRST205|42P01/i.test(exclusionError.message)
-      ) {
-        return {
-          error: hebrewDbError(
-            exclusionError,
-            "המופע הועבר, אבל לא ניתן לעדכן חריגה משיעור היעד"
-          ),
-        };
+    if (!assignNotice) {
+      for (const chunk of chunkIds(markedStudentIds)) {
+        const { error: exclusionError } = await supabase
+          .from("student_lesson_exclusions")
+          .delete()
+          .eq("lesson_id", targetLessonId)
+          .in("student_id", chunk);
+        if (
+          exclusionError &&
+          !/student_lesson_exclusions|schema cache|PGRST205|42P01/i.test(
+            exclusionError.message
+          )
+        ) {
+          assignNotice =
+            "המופע הועבר לשיעור היעד, אבל לא ניתן לעדכן חריגה. הסימונים נשארו.";
+          break;
+        }
       }
     }
+
+    bustAttendanceShellCache();
+    revalidatePath("/attendance");
+    revalidatePath("/lessons");
+    revalidatePath("/reports");
+    revalidatePath("/students", "layout");
+    return {
+      success: true as const,
+      lessonId: targetLessonId,
+      occurrenceId: toMoveIds[0],
+      assigned,
+      ...(assignNotice ? { notice: assignNotice } : {}),
+    };
   }
 
   bustAttendanceShellCache();
