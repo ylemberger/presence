@@ -728,6 +728,7 @@ export async function syncLessonOccurrences(
   const withManual = !(
     manualProbe.error && isMissingManualOccurrenceColumn(manualProbe.error)
   );
+  // Dynamic select string — cast so supabase-js types don't reject the optional is_manual column.
   const occColumns = withManual
     ? "id, occurrence_date, status, lesson_number, is_manual"
     : "id, occurrence_date, status, lesson_number";
@@ -738,7 +739,10 @@ export async function syncLessonOccurrences(
       .eq("lesson_id", lessonId)
       .order("occurrence_date")
       .order("lesson_number")
-      .range(from, to)
+      .range(from, to) as PromiseLike<{
+      data: SyncOcc[] | null;
+      error: { message: string } | null;
+    }>
   );
 
   const stale = occs.filter((o) => {
