@@ -187,6 +187,39 @@ export async function repairMissingPromotionsAction() {
   return { success: true, result };
 }
 
+/** Restore meetings broken by reassign / soft-sync / holiday scrub. Does not delete marks. */
+export async function repairBrokenOccurrencesAction() {
+  const actionAuth = await createActionClient();
+  if ("error" in actionAuth) return { error: actionAuth.error };
+  const supabase = actionAuth.supabase;
+
+  const { data: active } = await supabase
+    .from("academic_years")
+    .select("id")
+    .eq("is_active", true)
+    .maybeSingle();
+  if (!active) return { error: "אין שנה פעילה" };
+
+  try {
+    const { repairBrokenOccurrences } = await import(
+      "@/lib/lessons/repair-broken-occurrences"
+    );
+    const result = await repairBrokenOccurrences(active.id, supabase);
+    bustAttendanceShellCache();
+    revalidatePath("/attendance");
+    revalidatePath("/lessons");
+    revalidatePath("/timetable");
+    revalidatePath("/reports");
+    revalidatePath("/settings");
+    revalidatePath("/");
+    return { success: true as const, result };
+  } catch (err) {
+    return {
+      error: err instanceof Error ? err.message : "תיקון המפגשים השבורים נכשל",
+    };
+  }
+}
+
 // --- Generic year-scoped entity CRUD helpers ---
 async function createYearEntity(
   table:

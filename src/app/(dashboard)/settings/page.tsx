@@ -33,6 +33,7 @@ import { SettingsForms } from "./SettingsForms";
 import { HolidayCalendar } from "./HolidayCalendar";
 import { SettingsTabs } from "./SettingsTabs";
 import { RepairPromotionsButton } from "./RepairPromotionsButton";
+import { RepairBrokenOccurrencesButton } from "./RepairBrokenOccurrencesButton";
 import { ReportPrintNotesPanel } from "./ReportPrintNotesPanel";
 import type { ReportPrintNote } from "@/types/database";
 import {
@@ -158,6 +159,9 @@ export default async function SettingsPage({
         </Section>
         <Section icon="history" title="שחזור שיבוצים אחרי קידום" className="mt-gutter">
           <RepairPromotionsButton />
+        </Section>
+        <Section icon="build" title="תיקון מפגשים שנשברו" className="mt-gutter">
+          <RepairBrokenOccurrencesButton />
         </Section>
       </div>
     </div>
