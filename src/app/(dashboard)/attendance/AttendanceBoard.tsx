@@ -1244,25 +1244,35 @@ export function AttendanceBoard({
 
   async function restoreShownDay(date: string) {
     if (!canWrite || cancellingId) return;
-    const onDay =
-      date === selectedDate
-        ? dayOccurrences.filter((o) => o.status === "cancelled")
-        : dayOccurrences.filter((o) => o.date === date && o.status === "cancelled");
-    const lessonIds = [
+    const onDay = dayOccurrences.filter(
+      (o) => o.date === date && o.status === "cancelled"
+    );
+    const fromDay = onDay.flatMap((o) =>
+      o.linkedLessonIds?.length ? o.linkedLessonIds : [o.lessonId]
+    );
+    // Same scope as «בטל את כל היום»: every lesson currently shown for this filter.
+    const fromOpenDay = dayOccurrences
+      .filter((o) => o.date === date)
+      .flatMap((o) => (o.linkedLessonIds?.length ? o.linkedLessonIds : [o.lessonId]));
+    const fromTeacher =
+      teacherScope && teacherScope.size > 0
+        ? lessons
+            .filter((l) => l.teacherId && teacherScope.has(l.teacherId))
+            .map((l) => l.id)
+        : [];
+    const fallbackLessonId = lessonId || activeLesson?.lessonId;
+    const ids = [
       ...new Set(
-        onDay
-          .flatMap((o) => (o.linkedLessonIds?.length ? o.linkedLessonIds : [o.lessonId]))
-          .filter(Boolean)
+        [...fromDay, ...fromOpenDay, ...fromTeacher, fallbackLessonId]
+          .filter((id): id is string => Boolean(id))
       ),
     ];
-    const fallbackLessonId = lessonId || activeLesson?.lessonId;
-    const ids = lessonIds.length > 0 ? lessonIds : fallbackLessonId ? [fallbackLessonId] : [];
     if (ids.length === 0) return;
     const meetingCount = onDay.reduce((n, o) => n + (o.linkedOccurrenceIds?.length || 1), 0);
     const ok = window.confirm(
       meetingCount > 0
         ? `להחזיר את כל ${meetingCount} המפגשים המבוטלים של ${formatHebrewDate(date)}?\n\nהסימונים הקיימים נשארים. אפשר שוב למלא נוכחות.`
-        : `להחזיר את כל המפגשים המבוטלים של השיעור ב־${formatHebrewDate(date)}?\n\nהסימונים הקיימים נשארים.`
+        : `להחזיר את כל המפגשים המבוטלים של השיעורים המוצגים ב־${formatHebrewDate(date)}?\n\nהסימונים הקיימים נשארים.`
     );
     if (!ok) return;
     setCancellingId(`restore:${date}`);
@@ -2342,6 +2352,26 @@ export function AttendanceBoard({
             </p>
           ) : (
             <>
+              {canWrite &&
+              dayOccurrences.some((o) => o.status === "cancelled") ? (
+                <div className="mb-2 flex flex-wrap items-center gap-1.5 rounded-md border border-secondary/30 bg-secondary/5 px-2.5 py-2">
+                  <span className="font-label-md text-label-md text-primary">
+                    יש מפגשים מבוטלים ביום זה
+                  </span>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="secondary"
+                    disabled={Boolean(cancellingId)}
+                    onClick={() => void restoreShownDay(selectedDate)}
+                  >
+                    <Icon name="undo" className="text-[16px]" />
+                    {cancellingId === `restore:${selectedDate}`
+                      ? "מחזירה…"
+                      : "החזר את כל היום"}
+                  </Button>
+                </div>
+              ) : null}
               {studentId && canWrite ? (
                 <div className="mb-2 flex flex-wrap items-center gap-1.5 rounded-md border border-primary/20 bg-primary/5 px-2.5 py-2">
                   <span className="font-label-md text-label-md text-primary">
@@ -2383,6 +2413,7 @@ export function AttendanceBoard({
               ) : null}
               <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-3">
                 {dayOccurrences.map((o) => {
+                  const cancelled = o.status === "cancelled";
                   const selected =
                     o.id === activeOccurrenceId ||
                     Boolean(
@@ -2411,46 +2442,88 @@ export function AttendanceBoard({
                           ? "איחור"
                           : null;
                   return (
-                    <button
+                    <div
                       key={o.id}
-                      type="button"
-                      onClick={() => selectLesson(o.id)}
                       className={cn(
-                        "relative flex min-w-0 flex-col gap-0.5 overflow-hidden rounded-md border px-2 py-1.5 text-right hover:brightness-[0.98]",
-                        tone.card,
+                        "relative flex min-w-0 flex-col gap-0.5 overflow-hidden rounded-md border px-2 py-1.5 text-right",
+                        cancelled
+                          ? "border-outline-variant/40 bg-surface-container-low/50 opacity-90"
+                          : cn(tone.card, "hover:brightness-[0.98]"),
                         selected && "ring-2 ring-secondary/55"
                       )}
                     >
-                      <span className="truncate font-label-md text-label-md text-primary">
-                        {o.subject}
-                        {o.lessonNumber
-                          ? ` · ${formatLessonHours(o.lessonNumber, o.periodCount ?? 1)}`
-                          : ""}
-                      </span>
-                      <span className="line-clamp-2 font-caption text-caption text-on-surface-variant">
-                        {o.teacherName || "ללא מורה"}
-                        {o.groupLabel ? ` · ${o.groupLabel}` : ""}
-                      </span>
-                      <span className={cn("font-caption text-caption", tone.meta)}>
-                        {studentId && studentMarkLabel
-                          ? studentMarkLabel
-                          : `${o.markedCount}/${o.studentCount}${
-                              tone.complete ? " ✓" : tone.started ? " · חלקי" : ""
-                            }`}
-                        {hasNote ? (
-                          <>
-                            {" · "}
-                            <span className="font-semibold text-attendance-late">הערה</span>
-                          </>
-                        ) : null}
-                      </span>
-                      {o.lessonNumber && slotNoteByHour.get(o.lessonNumber) ? (
-                        <span className="line-clamp-2 font-caption text-caption text-primary">
-                          {o.markedCount === 0 ? "אין נוכחות · " : "הערת שעה · "}
-                          {slotNoteByHour.get(o.lessonNumber)}
+                      <button
+                        type="button"
+                        onClick={() => selectLesson(o.id)}
+                        className="flex min-w-0 flex-col gap-0.5 text-right"
+                      >
+                        <span
+                          className={cn(
+                            "truncate font-label-md text-label-md",
+                            cancelled ? "text-on-surface-variant" : "text-primary"
+                          )}
+                        >
+                          {o.subject}
+                          {o.lessonNumber
+                            ? ` · ${formatLessonHours(o.lessonNumber, o.periodCount ?? 1)}`
+                            : ""}
                         </span>
+                        <span className="line-clamp-2 font-caption text-caption text-on-surface-variant">
+                          {o.teacherName || "ללא מורה"}
+                          {o.groupLabel ? ` · ${o.groupLabel}` : ""}
+                        </span>
+                        <span
+                          className={cn(
+                            "font-caption text-caption",
+                            cancelled ? "text-on-surface-variant" : tone.meta
+                          )}
+                        >
+                          {cancelled
+                            ? "בוטל"
+                            : studentId && studentMarkLabel
+                              ? studentMarkLabel
+                              : `${o.markedCount}/${o.studentCount}${
+                                  tone.complete ? " ✓" : tone.started ? " · חלקי" : ""
+                                }`}
+                          {!cancelled && hasNote ? (
+                            <>
+                              {" · "}
+                              <span className="font-semibold text-attendance-late">הערה</span>
+                            </>
+                          ) : null}
+                        </span>
+                        {!cancelled &&
+                        o.lessonNumber &&
+                        slotNoteByHour.get(o.lessonNumber) ? (
+                          <span className="line-clamp-2 font-caption text-caption text-primary">
+                            {o.markedCount === 0 ? "אין נוכחות · " : "הערת שעה · "}
+                            {slotNoteByHour.get(o.lessonNumber)}
+                          </span>
+                        ) : null}
+                      </button>
+                      {canWrite && cancelled ? (
+                        <div className="mt-1 flex flex-wrap items-center gap-1">
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="outline"
+                            disabled={Boolean(cancellingId)}
+                            onClick={() => void restoreCancelledOccurrence(o.id, o.date)}
+                          >
+                            {cancellingId === o.id ? "…" : "החזר שיעור זה"}
+                          </Button>
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="secondary"
+                            disabled={Boolean(cancellingId)}
+                            onClick={() => void restoreShownDay(o.date)}
+                          >
+                            {cancellingId === `restore:${o.date}` ? "…" : "החזר את כל היום"}
+                          </Button>
+                        </div>
                       ) : null}
-                    </button>
+                    </div>
                   );
                 })}
               </div>

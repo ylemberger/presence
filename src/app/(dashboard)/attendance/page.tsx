@@ -204,6 +204,7 @@ export default async function AttendancePage({ searchParams }: Props) {
       ? monthTo
       : selectedDate;
 
+  // Always load cancelled so «החזר שיעור זה» / «החזר את כל היום» stay available after cancel.
   let rawOccs =
     scopedLessonIds.length === 0
       ? []
@@ -212,7 +213,7 @@ export default async function AttendancePage({ searchParams }: Props) {
           lessonId: params.lessonId,
           fromDate: occFromDate,
           toDate: occToDate,
-          includeCancelled: yearSheetMode,
+          includeCancelled: true,
           chunkByLesson: Boolean(params.studentId && params.subject && !params.lessonId),
         });
 
@@ -355,7 +356,6 @@ export default async function AttendancePage({ searchParams }: Props) {
   }
 
   let monthOccurrences = rawOccs
-    .filter((o) => o.status !== "cancelled")
     .filter((o) => o.occurrence_date >= monthFrom && o.occurrence_date <= monthTo)
     .map((o) => {
       const lesson = lessonById.get(o.lesson_id);
@@ -412,12 +412,15 @@ export default async function AttendancePage({ searchParams }: Props) {
   const vacationDateSet = new Set(holidaySetsEarly.vacation);
   // Hide automatic meetings on holiday / cancelled-studies days.
   // Manual «הוספת תאריך ידני» stays — those days can still take attendance.
+  // User-cancelled meetings stay visible so «החזר שיעור זה» / «החזר את כל היום» work.
   monthOccurrences = monthOccurrences.filter(
     (o) =>
+      o.status === "cancelled" ||
       o.isManual ||
       (!cancelledDateSet.has(o.date) && !vacationDateSet.has(o.date))
   );
   const dayOccurrences = monthOccurrences.filter((o) => o.date === selectedDate);
+  const openMonthOccurrences = monthOccurrences.filter((o) => o.status !== "cancelled");
   const allStudentsMap = new Map(shell.allStudents.map((s) => [s.id, s]));
   const allStudents = shell.allStudents;
   const yearGGradeIds = new Set(
@@ -827,9 +830,9 @@ export default async function AttendancePage({ searchParams }: Props) {
 
   const completeDates: string[] = [];
   const partialDates: string[] = [];
-  if (monthOccurrences.length > 0) {
-    const occsByDate = new Map<string, typeof monthOccurrences>();
-    for (const o of monthOccurrences) {
+  if (openMonthOccurrences.length > 0) {
+    const occsByDate = new Map<string, typeof openMonthOccurrences>();
+    for (const o of openMonthOccurrences) {
       const list = occsByDate.get(o.date) ?? [];
       list.push(o);
       occsByDate.set(o.date, list);
@@ -837,15 +840,14 @@ export default async function AttendancePage({ searchParams }: Props) {
 
     if (calendarFromStatus) {
       for (const [date, occs] of occsByDate) {
-        const active = occs.filter((o) => o.status !== "cancelled");
-        if (active.length === 0) continue;
-        if (active.every((o) => o.status === "completed")) completeDates.push(date);
-        else if (active.some((o) => o.status === "completed")) partialDates.push(date);
+        if (occs.length === 0) continue;
+        if (occs.every((o) => o.status === "completed")) completeDates.push(date);
+        else if (occs.some((o) => o.status === "completed")) partialDates.push(date);
       }
     } else {
       const monthStudentCounts = new Map<string, number>();
       const monthMarkedCounts = new Map<string, number>();
-      for (const occ of monthOccurrences) {
+      for (const occ of openMonthOccurrences) {
         monthStudentCounts.set(occ.id, countRoster(occ.lessonId, occ.date));
         monthMarkedCounts.set(occ.id, markedCountByOccurrence.get(occ.id) ?? 0);
       }
@@ -1162,7 +1164,7 @@ export default async function AttendancePage({ searchParams }: Props) {
         })}
         selectedLessonOccurrences={selectedLessonOccurrences}
         allStudents={allStudents.map((s) => ({ id: s.id, full_name: s.full_name }))}
-        monthOccurrences={monthOccurrences.map((o) => ({ id: o.id, date: o.date }))}
+        monthOccurrences={openMonthOccurrences.map((o) => ({ id: o.id, date: o.date }))}
         studentLessonIds={[...new Set((studentLinks.data ?? []).map((row) => row.lesson_id))]}
         dayOccurrences={dayBlocks.map((o) => {
           const multiLessonMerge = (o.linkedLessonIds?.length ?? 0) > 1;
