@@ -8,6 +8,10 @@ import { useAccess } from "@/components/auth/AccessProvider";
 import { parseFlexibleDate, todayIso } from "@/lib/dates/hebrew";
 import { createOccurrenceForLessonAction } from "../actions";
 
+function showSaveError(message: string) {
+  window.alert(message);
+}
+
 export function AddOccurrenceDate({ lessonId }: { lessonId: string }) {
   const { canWrite } = useAccess();
   const [open, setOpen] = useState(false);
@@ -18,7 +22,6 @@ export function AddOccurrenceDate({ lessonId }: { lessonId: string }) {
   if (!canWrite) return null;
 
   function close() {
-    // Always allow close — never trap the user on «מוסיף...»
     setOpen(false);
     setError(null);
     setLoading(false);
@@ -34,7 +37,15 @@ export function AddOccurrenceDate({ lessonId }: { lessonId: string }) {
     const fromTyped = typed ? parseFlexibleDate(typed, dateIso || todayIso()) : null;
     const iso = (fromTyped || dateIso).trim().slice(0, 10);
     if (!/^\d{4}-\d{2}-\d{2}$/.test(iso)) {
-      setError("בחרי תאריך מהיומן או כתבי תאריך בעברית (למשל כא חשוון) ואז לחצי הוספה.");
+      const msg = "בחרי תאריך מהיומן או כתבי תאריך בעברית (למשל כא חשוון) ואז לחצי הוספה. לא נשמר.";
+      setError(msg);
+      showSaveError(msg);
+      return;
+    }
+    if (!lessonId) {
+      const msg = "חסר שיעור. לא נשמר.";
+      setError(msg);
+      showSaveError(msg);
       return;
     }
     if (fromTyped) setDateIso(fromTyped);
@@ -44,31 +55,38 @@ export function AddOccurrenceDate({ lessonId }: { lessonId: string }) {
         createOccurrenceForLessonAction(lessonId, iso),
         new Promise<{ error: string }>((resolve) =>
           window.setTimeout(
-            () => resolve({ error: "ההוספה לקחה יותר מדי זמן. נסי שוב, או רענני את הדף." }),
+            () =>
+              resolve({
+                error: "ההוספה לקחה יותר מדי זמן ולא אושרה. לא נשמר. נסי שוב.",
+              }),
             25000
           )
         ),
       ]);
-      if (result && "error" in result && result.error) {
-        setError(result.error);
-        setLoading(false);
+      if (!result || ("error" in result && result.error)) {
+        const msg = (result && "error" in result && result.error) || "הוספה נכשלה. לא נשמר.";
+        setError(msg);
+        showSaveError(msg);
         return;
       }
-      if (result && "date" in result && result.date) {
-        const occ = "occurrenceId" in result ? String(result.occurrenceId) : "";
-        const qs = new URLSearchParams({
-          lessonId,
-          date: String(result.date),
-        });
-        if (occ) qs.set("occurrenceId", occ);
-        setOpen(false);
-        setLoading(false);
-        window.location.assign(`/attendance?${qs.toString()}`);
+      if (!("occurrenceId" in result) || !result.occurrenceId || !("date" in result) || !result.date) {
+        const msg = "השרת לא אישר שמירה של מפגש. לא נשמר.";
+        setError(msg);
+        showSaveError(msg);
         return;
       }
-      setError("הוספת התאריך לא החזירה מפגש. נסי שוב.");
+      const qs = new URLSearchParams({
+        lessonId,
+        date: String(result.date),
+        occurrenceId: String(result.occurrenceId),
+      });
+      setOpen(false);
+      window.location.assign(`/attendance?${qs.toString()}`);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "הוספה נכשלה");
+      const msg =
+        err instanceof Error ? `${err.message} לא נשמר.` : "הוספה נכשלה. לא נשמר.";
+      setError(msg);
+      showSaveError(msg);
     } finally {
       setLoading(false);
     }
@@ -103,12 +121,12 @@ export function AddOccurrenceDate({ lessonId }: { lessonId: string }) {
             name="occurrence_date"
             required
             value={dateIso}
-            onChange={(iso) => {
-              if (iso) setDateIso(iso);
+            onChange={(next) => {
+              if (next) setDateIso(next);
             }}
           />
           {error ? (
-            <p className="font-caption text-caption text-error" role="alert">
+            <p className="rounded-md bg-error-container/50 px-3 py-2 font-caption text-caption text-on-error-container" role="alert">
               {error}
             </p>
           ) : null}

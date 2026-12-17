@@ -557,19 +557,22 @@ export async function addOccurrenceMeetingsForDate(
   supabase: SupabaseClient,
   lessonId: string,
   date: string
-): Promise<{ occurrenceId: string }> {
+): Promise<{ occurrenceId: string; saved: number }> {
   const { data: lesson, error: lessonError } = await supabase
     .from("lessons")
     .select("id, day_of_week, lesson_number, period_count")
     .eq("id", lessonId)
     .maybeSingle();
-  if (lessonError || !lesson) throw new Error("השיעור לא נמצא");
+  if (lessonError || !lesson) throw new Error("השיעור לא נמצא. לא נשמר.");
 
   const slotsByLesson = await loadSlotsForLessons(supabase, [lessonId]);
   const slots = slotsFromLessonAndRows(lesson, slotsByLesson.get(lessonId));
   const weekday = parseIsoDate(date).getDay();
   const slot = slots.find((item) => item.dayOfWeek === weekday) ?? primarySlot(slots);
   const hours = occupiedLessonNumbers(slot.lessonNumber, slot.periodCount);
+  if (hours.length === 0) {
+    throw new Error("לא ניתן לקבוע שעות למפגש. לא נשמר.");
+  }
 
   const { data: existing, error: existingError } = await supabase
     .from("lesson_occurrences")
@@ -578,7 +581,7 @@ export async function addOccurrenceMeetingsForDate(
     .eq("occurrence_date", date);
   if (existingError) {
     if (isMissingOccurrenceHourColumn(existingError)) throw new Error(OCCURRENCE_HOUR_PATCH);
-    throw new Error("לא ניתן לקרוא את מפגשי היום");
+    throw new Error("לא ניתן לקרוא את מפגשי היום. לא נשמר.");
   }
 
   const byHour = new Map<number, { id: string; status: string }>();
@@ -587,39 +590,35 @@ export async function addOccurrenceMeetingsForDate(
     byHour.set(row.lesson_number, { id: row.id, status: row.status });
   }
 
+  async function markManual(id: string, alsoReopen: boolean): Promise<void> {
+    const patch = alsoReopen
+      ? { status: "scheduled" as const, gap_handling: null, is_manual: true }
+      : { is_manual: true };
+    const { data, error } = await supabase
+      .from("lesson_occurrences")
+      .update(patch)
+      .eq("id", id)
+      .select("id, is_manual")
+      .maybeSingle();
+    if (error && isMissingManualOccurrenceColumn(error)) {
+      throw new Error(MANUAL_OCCURRENCE_PATCH);
+    }
+    if (error) throw new Error("שמירת המפגש כתאריך ידני נכשלה. לא נשמר.");
+    if (!data?.id) throw new Error("המפגש לא עודכן במסד. לא נשמר.");
+  }
+
   let firstId = "";
+  let saved = 0;
   for (const hour of hours) {
     const found = byHour.get(hour);
     if (found) {
-      if (found.status === "cancelled") {
-        const { error } = await supabase
-          .from("lesson_occurrences")
-          .update({ status: "scheduled", gap_handling: null, is_manual: true })
-          .eq("id", found.id);
-        if (error && isMissingManualOccurrenceColumn(error)) {
-          const { error: reopenError } = await supabase
-            .from("lesson_occurrences")
-            .update({ status: "scheduled", gap_handling: null })
-            .eq("id", found.id);
-          if (reopenError) throw new Error("לא ניתן לפתוח מחדש את המפגש");
-        } else if (error) {
-          throw new Error("לא ניתן לפתוח מחדש את המפגש");
-        }
-      } else {
-        // Mark manual so lesson-edit soft-sync won't drop an off-template date.
-        const { error } = await supabase
-          .from("lesson_occurrences")
-          .update({ is_manual: true })
-          .eq("id", found.id);
-        if (error && !isMissingManualOccurrenceColumn(error)) {
-          throw new Error("לא ניתן לסמן את המפגש כתאריך ידני");
-        }
-      }
+      await markManual(found.id, found.status === "cancelled");
       if (!firstId) firstId = found.id;
+      saved += 1;
       continue;
     }
 
-    let { data: created, error } = await supabase
+    const { data: created, error } = await supabase
       .from("lesson_occurrences")
       .insert({
         lesson_id: lessonId,
@@ -628,49 +627,51 @@ export async function addOccurrenceMeetingsForDate(
         status: "scheduled",
         is_manual: true,
       })
-      .select("id")
+      .select("id, is_manual")
       .single();
-    // Before patch 042 the column is missing — still create the meeting so the
-    // date is not lost. Lesson-edit sync without is_manual may drop it later;
-    // attendance page load no longer soft-deletes.
+
     if (error && isMissingManualOccurrenceColumn(error)) {
-      ({ data: created, error } = await supabase
-        .from("lesson_occurrences")
-        .insert({
-          lesson_id: lessonId,
-          occurrence_date: date,
-          lesson_number: hour,
-          status: "scheduled",
-        })
-        .select("id")
-        .single());
+      throw new Error(MANUAL_OCCURRENCE_PATCH);
     }
     if (error?.code === "23505") {
-      const { data: again } = await supabase
+      const { data: again, error: againError } = await supabase
         .from("lesson_occurrences")
-        .select("id")
+        .select("id, status")
         .eq("lesson_id", lessonId)
         .eq("occurrence_date", date)
         .eq("lesson_number", hour)
         .maybeSingle();
-      if (!again?.id) throw new Error("הוספת המפגש נכשלה");
-      const { error: markError } = await supabase
-        .from("lesson_occurrences")
-        .update({ is_manual: true, status: "scheduled", gap_handling: null })
-        .eq("id", again.id);
-      if (markError && !isMissingManualOccurrenceColumn(markError)) {
-        throw new Error("הוספת המפגש נכשלה");
+      if (againError || !again?.id) {
+        throw new Error("הוספת המפגש נכשלה (כפילות). לא נשמר.");
       }
+      await markManual(again.id, again.status === "cancelled");
       if (!firstId) firstId = again.id;
+      saved += 1;
       continue;
     }
     if (error && isMissingOccurrenceHourColumn(error)) throw new Error(OCCURRENCE_HOUR_PATCH);
-    if (error || !created) throw new Error("הוספת המפגש נכשלה");
+    if (error) throw new Error("הוספת המפגש למסד נכשלה. לא נשמר.");
+    if (!created?.id) throw new Error("הוספת המפגש לא החזירה מזהה. לא נשמר.");
+
+    // Confirm the row is actually there (RLS can return empty without error).
+    const { data: confirmed, error: confirmError } = await supabase
+      .from("lesson_occurrences")
+      .select("id")
+      .eq("id", created.id)
+      .maybeSingle();
+    if (confirmError || !confirmed?.id) {
+      throw new Error("המפגש לא נשמר במסד (אין הרשאה או כשל כתיבה). לא נשמר.");
+    }
     if (!firstId) firstId = created.id;
+    saved += 1;
   }
 
-  if (!firstId) throw new Error("הוספת המפגש נכשלה");
-  return { occurrenceId: firstId };
+  if (!firstId || saved !== hours.length) {
+    throw new Error(
+      `לא כל המפגשים נשמרו (${saved} מתוך ${hours.length}). לא נשמר במלואו.`
+    );
+  }
+  return { occurrenceId: firstId, saved };
 }
 
 /** After editing a lesson: create missing dates, then drop/cancel dates that no longer belong. */

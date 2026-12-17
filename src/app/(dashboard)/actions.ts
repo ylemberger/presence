@@ -3715,12 +3715,22 @@ export async function createOccurrenceForLessonAction(lessonIdRaw: string, dateR
 
   try {
     const created = await addOccurrenceMeetingsForDate(supabase, lessonId, date);
+    if (!created.occurrenceId || created.saved < 1) {
+      return { error: "המפגש לא נשמר במסד. לא נשמר." };
+    }
     bustAttendanceShellCache();
     revalidatePath("/attendance");
     revalidatePath("/lessons");
-    return { success: true as const, occurrenceId: created.occurrenceId, date };
+    return {
+      success: true as const,
+      occurrenceId: created.occurrenceId,
+      date,
+      saved: created.saved,
+    };
   } catch (err) {
-    return { error: err instanceof Error ? err.message : "הוספת התאריך נכשלה" };
+    return {
+      error: err instanceof Error ? err.message : "הוספת התאריך נכשלה. לא נשמר.",
+    };
   }
 }
 
