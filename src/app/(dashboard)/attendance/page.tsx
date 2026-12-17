@@ -30,6 +30,7 @@ import { bustAttendanceShellCache } from "@/lib/attendance/shell-cache";
 import {
   fetchAttendanceCountsByOccurrence,
   fetchAttendanceForOccurrences,
+  fetchManualOccurrencesForLessons,
   fetchSkinnyOccurrences,
 } from "@/lib/attendance/load-occurrences";
 import { embedOne } from "@/lib/supabase/embed";
@@ -275,6 +276,72 @@ export default async function AttendancePage({ searchParams }: Props) {
     }
   }
 
+  // Lesson id for the scrollable «מופעים של…» list (may be set without URL lessonId
+  // when the user opened a day card under teacher/student search).
+  let browseLessonId =
+    params.lessonId ||
+    rawOccs.find((o) => o.id === pinnedOccurrenceId)?.lesson_id ||
+    "";
+
+  // Manual / reassigned meetings can sit outside the activity-range window. Always
+  // merge them into the scroll list (and into rawOccs so the day card stays too).
+  async function mergeManualMeetings(lessonIds: string[]) {
+    const ids = [...new Set(lessonIds.filter(Boolean))];
+    if (ids.length === 0) return;
+    try {
+      const manuals = await fetchManualOccurrencesForLessons(
+        supabase,
+        ids,
+        schoolBounds.start,
+        schoolBounds.end
+      );
+      if (manuals.length === 0) return;
+      const have = new Set(rawOccs.map((o) => o.id));
+      for (const row of manuals) {
+        if (have.has(row.id)) continue;
+        rawOccs.push(row);
+        have.add(row.id);
+      }
+    } catch {
+      // Missing is_manual column — day view already works without the flag.
+    }
+  }
+
+  if (browseLessonId) {
+    await mergeManualMeetings([browseLessonId]);
+  } else if (yearSheetLessonIds.length > 0 && yearSheetMode) {
+    await mergeManualMeetings(yearSheetLessonIds);
+  }
+
+  // Teacher/student day view: load that lesson's full schedule into rawOccs so the
+  // scrollable meeting list includes every date (not only the selected day card).
+  let browseLessonWindow = lessonWindow;
+  if (browseLessonId && !params.lessonId) {
+    try {
+      browseLessonWindow =
+        (await lessonScheduleWindow(browseLessonId, schoolBounds, supabase).catch(() => null)) ??
+        null;
+      const fromDate = browseLessonWindow?.fromDate ?? schoolBounds.start;
+      const toDate = browseLessonWindow?.toDate ?? schoolBounds.end;
+      const lessonOccs = await fetchSkinnyOccurrences(supabase, {
+        yearLessonIds: [browseLessonId],
+        lessonId: browseLessonId,
+        fromDate,
+        toDate,
+        includeCancelled: true,
+      });
+      const have = new Set(rawOccs.map((o) => o.id));
+      for (const row of lessonOccs) {
+        if (have.has(row.id)) continue;
+        rawOccs.push(row);
+        have.add(row.id);
+      }
+      await mergeManualMeetings([browseLessonId]);
+    } catch {
+      // Keep the day card; list may be partial.
+    }
+  }
+
   // Do NOT soft-sync-delete on page load. That wiped «הוספת תאריך ידני» and dates
   // the user brought back after an edit. Cleanup of truly stale meetings runs on
   // lesson edit (updateLessonAction → syncLessonOccurrences keepMarked). Off-schedule
@@ -475,14 +542,17 @@ export default async function AttendancePage({ searchParams }: Props) {
   let attendanceOccIds: string[];
   let calendarFromStatus = false;
   /** Lesson search: count marks for the year list; full rows only for the open meeting. */
-  const lessonSearchCounts = Boolean(params.lessonId) && !params.studentId;
-  const yearOccIdsForCounts = lessonSearchCounts ? rawOccs.map((o) => o.id) : [];
+  const studentYearSheet = Boolean(params.studentId && yearSheetMode);
+  const browseSheetActive = Boolean(browseLessonId) || studentYearSheet;
+  const lessonSearchCounts = Boolean(browseLessonId) && !params.studentId;
+  const yearOccIdsForCounts = lessonSearchCounts
+    ? rawOccs.filter((o) => o.lesson_id === browseLessonId).map((o) => o.id)
+    : [];
   /** Calendar dots for a selected lesson: counts only, not full month attendance rows. */
   let calendarCountOccIds: string[] = [];
-  const studentYearSheet = Boolean(params.studentId && yearSheetMode);
 
-  if (params.lessonId || studentYearSheet) {
-    linkLessonIds = params.lessonId ? [params.lessonId] : yearSheetLessonIds;
+  if (browseLessonId || studentYearSheet) {
+    linkLessonIds = browseLessonId ? [browseLessonId] : yearSheetLessonIds;
     if (params.studentId) {
       // One student's marks across the year sheet — needed for the picker per meeting.
       attendanceOccIds = rawOccs.map((o) => o.id);
@@ -882,15 +952,20 @@ export default async function AttendancePage({ searchParams }: Props) {
     cancelled: boolean;
     /** Kept after a weekday/hour edit — still has marks on the old date. */
     offSchedule?: boolean;
+    /** «הוספת תאריך ידני» / העברה לשיעור אחר */
+    isManual?: boolean;
   }> = [];
-  if (params.lessonId || studentYearSheet) {
+  if (browseSheetActive) {
     const studentCoverLinks = studentLinks.data ?? [];
-    const sheetLessonSet = new Set(yearSheetLessonIds);
+    const sheetLessonSet = new Set(
+      browseLessonId ? [browseLessonId] : yearSheetLessonIds
+    );
+    const scheduleWindow = browseLessonWindow ?? lessonWindow;
     selectedLessonOccurrences = rawOccs
       .filter((o) => sheetLessonSet.has(o.lesson_id))
       .filter((o) => {
         if (!params.studentId) return true;
-        if (params.teacherId || params.lessonId) return true;
+        if (params.teacherId || params.lessonId || browseLessonId) return true;
         return studentCoverLinks.some(
           (la) =>
             la.lesson_id === o.lesson_id &&
@@ -900,11 +975,12 @@ export default async function AttendancePage({ searchParams }: Props) {
       .map((o) => {
         const key =
           o.lesson_number == null ? null : `${o.occurrence_date}|${o.lesson_number}`;
+        const isManual = Boolean(o.is_manual);
         const offSchedule = Boolean(
-          lessonWindow &&
-            lessonWindow.expectedKeys.size > 0 &&
+          scheduleWindow &&
+            scheduleWindow.expectedKeys.size > 0 &&
             key != null &&
-            !lessonWindow.expectedKeys.has(key) &&
+            !scheduleWindow.expectedKeys.has(key) &&
             o.status !== "cancelled"
         );
         return {
@@ -915,10 +991,11 @@ export default async function AttendancePage({ searchParams }: Props) {
           markedCount: markedCountByOccurrence.get(o.id) ?? 0,
           cancelled:
             o.status === "cancelled" ||
-            (!o.is_manual &&
+            (!isManual &&
               (cancelledDateSet.has(o.occurrence_date) ||
                 vacationDateSet.has(o.occurrence_date))),
-          offSchedule: offSchedule || Boolean(o.is_manual),
+          offSchedule: offSchedule || isManual,
+          isManual,
         };
       })
       .sort(

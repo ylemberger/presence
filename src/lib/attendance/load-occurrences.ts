@@ -137,6 +137,54 @@ async function loadOccurrencesByDateRange(
   });
 }
 
+/**
+ * Manual «הוספת תאריך ידני» / reassigned meetings for these lessons, even outside
+ * the activity-range window used for automatic schedule fills.
+ */
+export async function fetchManualOccurrencesForLessons(
+  supabase: SupabaseClient,
+  lessonIds: string[],
+  fromDate: string,
+  toDate: string
+): Promise<SkinnyOccurrence[]> {
+  if (lessonIds.length === 0) return [];
+  if (occurrenceManualColumn === "no") return [];
+
+  const withHour = occurrenceHourColumn !== "no";
+  let columnMissing = false;
+  const pages = await Promise.all(
+    chunkIds(lessonIds).map((chunk) =>
+      fetchAllPages<OccRow>((from, to) => {
+        const parts = ["id", "occurrence_date", "status", "lesson_id", "is_manual"];
+        if (withHour) parts.push("lesson_number");
+        let query = supabase
+          .from("lesson_occurrences")
+          .select(parts.join(", "))
+          .in("lesson_id", chunk)
+          .eq("is_manual", true)
+          .gte("occurrence_date", fromDate)
+          .lte("occurrence_date", toDate)
+          .order("occurrence_date");
+        if (withHour) query = query.order("lesson_number");
+        return query.range(from, to) as PromiseLike<{
+          data: OccRow[] | null;
+          error: { message: string } | null;
+        }>;
+      }).catch((err) => {
+        if (isMissingManualOccurrenceColumn(err as { message?: string })) {
+          columnMissing = true;
+          occurrenceManualColumn = "no";
+          return [] as OccRow[];
+        }
+        throw err;
+      })
+    )
+  );
+  if (columnMissing) return [];
+  occurrenceManualColumn = "yes";
+  return asSkinny(pages.flat());
+}
+
 /** All matching occurrences, past the 1000-row cap. Skinny rows — lesson metadata comes from the shell. */
 export async function fetchSkinnyOccurrences(
   supabase: SupabaseClient,

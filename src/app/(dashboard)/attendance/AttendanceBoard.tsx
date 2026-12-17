@@ -163,6 +163,8 @@ interface Props {
     cancelled?: boolean;
     /** Marked meeting kept after weekday/hour edit — still on the old date. */
     offSchedule?: boolean;
+    /** «הוספת תאריך ידני» / העברה לשיעור אחר */
+    isManual?: boolean;
   }>;
   studentLessonIds?: string[];
   prevWeekBlocked?: boolean;
@@ -1716,8 +1718,8 @@ export function AttendanceBoard({
       )
     : Math.max(0, visibleLessonStudents.length - markedInLesson);
 
-  const selectedLessonMeta = lessonId
-    ? lessons.find((l) => l.id === lessonId)
+  const selectedLessonMeta = (lessonId || activeLesson?.lessonId)
+    ? lessons.find((l) => l.id === (lessonId || activeLesson?.lessonId))
     : subject
       ? lessons.find(
           (l) =>
@@ -2087,7 +2089,7 @@ export function AttendanceBoard({
               אין מופעים משויכים לתלמידה בשיעור או במקצוע זה.
             </p>
           ) : null}
-          {(lessonId || studentLessonSheet) && selectedLessonOccurrences.length > 0 && (
+          {selectedLessonOccurrences.length > 0 && (lessonId || studentLessonSheet || activeLesson) ? (
             <div className="mb-3 overflow-hidden rounded-lg border border-outline-variant/40 bg-surface-container-low/40">
               <button
                 type="button"
@@ -2097,8 +2099,12 @@ export function AttendanceBoard({
               >
                 <span className="min-w-0 font-label-md text-label-md text-primary">
                   מופעים של{" "}
-                  {selectedLessonMeta?.subject ?? subject ?? "השיעור"}
-                  {selectedLessonMeta?.groupLabel ? ` · ${selectedLessonMeta.groupLabel}` : ""}
+                  {selectedLessonMeta?.subject ?? activeLesson?.subject ?? subject ?? "השיעור"}
+                  {selectedLessonMeta?.groupLabel
+                    ? ` · ${selectedLessonMeta.groupLabel}`
+                    : activeLesson?.groupLabel
+                      ? ` · ${activeLesson.groupLabel}`
+                      : ""}
                   {studentLessonSheet
                     ? ` · ${allStudents.find((s) => s.id === studentId)?.full_name ?? "התלמידה"}`
                     : ""}
@@ -2118,20 +2124,24 @@ export function AttendanceBoard({
                   כל מפגש הוא שעה נפרדת. הסימון נשמר במסד לאותו מופע בלבד, רק לתלמידה זו.
                 </p>
               ) : null}
-              {canWrite && lessonId && (studentLessonSheet || !activeLesson) ? (
+              {canWrite && (lessonId || activeLesson?.lessonId) && (studentLessonSheet || !activeLesson) ? (
                 <div className="mb-2 flex flex-wrap items-center gap-1.5">
                   <Button
                     type="button"
                     size="sm"
                     variant="secondary"
                     title="עריכת תבנית השיעור: שם, מורה, קהל, יום ושעה. כמו בלשונית שיעורים. הסימונים נשארים."
-                    onClick={() => navigate(buildParams({ editLesson: lessonId }))}
+                    onClick={() =>
+                      navigate(
+                        buildParams({ editLesson: lessonId || activeLesson?.lessonId })
+                      )
+                    }
                   >
                     <Icon name="edit" className="text-[16px]" />
                     עריכת השיעור
                   </Button>
                   {!studentLessonSheet ? (
-                    <AddOccurrenceDate lessonId={lessonId} />
+                    <AddOccurrenceDate lessonId={(lessonId || activeLesson?.lessonId)!} />
                   ) : null}
                 </div>
               ) : null}
@@ -2198,7 +2208,12 @@ export function AttendanceBoard({
                               בוטל
                             </span>
                           ) : null}
-                          {!cancelled && o.offSchedule ? (
+                          {!cancelled && o.isManual ? (
+                            <span className="ms-1 font-caption text-caption text-amber-800">
+                              תאריך ידני
+                            </span>
+                          ) : null}
+                          {!cancelled && !o.isManual && o.offSchedule ? (
                             <span className="ms-1 font-caption text-caption text-amber-800">
                               תאריך ישן (עם סימון)
                             </span>
@@ -2287,7 +2302,7 @@ export function AttendanceBoard({
               </div>
               ) : null}
             </div>
-          )}
+          ) : null}
           {!studentLessonSheet && (
           <>
           <div className="mb-2 overflow-hidden rounded-lg border border-outline-variant/30">
