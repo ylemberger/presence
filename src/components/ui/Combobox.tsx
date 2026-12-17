@@ -229,7 +229,7 @@ export function Combobox({
             ref={listRef}
             id={listId}
             role="listbox"
-            className="z-[80] max-h-72 overflow-y-auto overflow-x-hidden rounded-lg border border-outline-variant bg-surface-container-lowest py-1 shadow-tactile-lg"
+            className="z-[200] max-h-72 overflow-y-auto overflow-x-hidden rounded-lg border border-outline-variant bg-surface-container-lowest py-1 shadow-tactile-lg"
             style={{
               position: "fixed",
               top: box.top,
@@ -274,8 +274,22 @@ export function Combobox({
                         : "text-on-surface hover:bg-surface-container"
                     )}
                     onMouseEnter={() => setHighlight(i)}
-                    onMouseDown={(ev) => ev.preventDefault()}
-                    onClick={() => commit(opt.value)}
+                    // pointerdown: commit before Modal/backdrop can steal the click
+                    // (list is portaled; preventDefault keeps input from blurring first).
+                    onPointerDown={(ev) => {
+                      ev.preventDefault();
+                      ev.stopPropagation();
+                      commit(opt.value);
+                    }}
+                    onMouseDown={(ev) => {
+                      ev.preventDefault();
+                      ev.stopPropagation();
+                    }}
+                    onClick={(ev) => {
+                      ev.preventDefault();
+                      ev.stopPropagation();
+                      commit(opt.value);
+                    }}
                   >
                     <span className="block whitespace-normal">{opt.label}</span>
                     {opt.description ? (

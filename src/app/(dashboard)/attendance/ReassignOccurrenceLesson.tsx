@@ -51,12 +51,13 @@ export function ReassignOccurrenceLesson({
         const sameTeacher = Boolean(
           currentTeacherId && lesson.teacherId && lesson.teacherId === currentTeacherId
         );
+        const label = [lesson.subject, lesson.teacherName, lesson.groupLabel]
+          .filter(Boolean)
+          .join(" · ");
         return {
           value: lesson.id,
           sameTeacher,
-          label: [lesson.subject, lesson.teacherName, lesson.groupLabel]
-            .filter(Boolean)
-            .join(" · "),
+          label,
           description: [
             sameTeacher ? "אותה מורה" : null,
             formatLessonOptionLabel({
@@ -80,6 +81,8 @@ export function ReassignOccurrenceLesson({
     return rows.map(({ sameTeacher: _s, ...opt }) => opt);
   }, [lessons, currentLessonId, currentTeacherId]);
 
+  const selectedOption = options.find((opt) => opt.value === targetLessonId);
+
   if (!canWrite || occurrenceIds.length === 0) return null;
 
   function close() {
@@ -96,7 +99,7 @@ export function ReassignOccurrenceLesson({
     setError(null);
     setSaved(false);
     if (!targetLessonId) {
-      setError("יש לבחור שיעור יעד מהרשימה");
+      setError("יש לבחור שיעור יעד מהרשימה (לחצי על שורה ברשימה)");
       return;
     }
     setSaving(true);
@@ -118,20 +121,21 @@ export function ReassignOccurrenceLesson({
         result && "lessonId" in result && result.lessonId
           ? String(result.lessonId)
           : targetLessonId;
-      // Land on the target lesson + same meeting so the move is visible immediately.
       const params = new URLSearchParams();
       if (occurrenceDate) params.set("date", occurrenceDate);
       if (occ) params.set("occurrenceId", occ);
       if (nextLesson) params.set("lessonId", nextLesson);
+      const href = `/attendance?${params.toString()}`;
       setOpen(false);
       setSaved(false);
       setTargetLessonId("");
       if (result && "notice" in result && result.notice) {
-        // Meeting moved — still navigate; surface the notice after landing.
         window.setTimeout(() => window.alert(String(result.notice)), 0);
       }
-      push(`/attendance?${params.toString()}`, { scroll: false });
-      router.refresh();
+      // Full navigation so the moved meeting is always loaded on the target lesson.
+      window.location.assign(href);
+      void push;
+      void router;
     } catch {
       setError("העברת המופע נכשלה. לא נשמר.");
     } finally {
@@ -170,6 +174,34 @@ export function ReassignOccurrenceLesson({
             emptyLabel="אין שיעור אחר בשנה הזו"
             required
           />
+          {/* Native fallback — always works if the search list click is flaky in the modal */}
+          <label className="block space-y-1">
+            <span className="font-label-md text-label-md text-on-surface">או בחרי מרשימה</span>
+            <select
+              className="w-full rounded-lg border border-outline-variant bg-surface-container-lowest px-3 py-2 font-body-md text-body-md text-on-surface"
+              value={targetLessonId}
+              onChange={(e) => setTargetLessonId(e.target.value)}
+              required
+            >
+              <option value="">— בחרי שיעור יעד —</option>
+              {options.map((opt) => (
+                <option key={opt.value} value={opt.value}>
+                  {opt.label}
+                  {opt.description ? ` · ${opt.description}` : ""}
+                </option>
+              ))}
+            </select>
+          </label>
+          {selectedOption ? (
+            <p className="rounded-md bg-secondary-container/40 px-3 py-2 font-caption text-caption text-on-surface">
+              נבחר: <strong>{selectedOption.label}</strong>
+              {selectedOption.description ? ` · ${selectedOption.description}` : ""}
+            </p>
+          ) : (
+            <p className="font-caption text-caption text-on-surface-variant">
+              לחצי על שיעור ברשימה או בחרי בתיבת הבחירה למטה, ואז «העבירי מופע זה».
+            </p>
+          )}
           {error && (
             <p className="font-caption text-caption text-error" role="alert">
               {error}
