@@ -4178,7 +4178,11 @@ export async function reassignOccurrenceLessonAction(payload: {
     const markedClashes = rows.filter((row) => clashMarked.has(row.id));
     if (markedClashes.length > 0) {
       const hours = [
-        ...new Set(markedClashes.map((row) => formatLessonHours(row.lesson_number, 1))),
+        ...new Set(
+          markedClashes.map((row) =>
+            formatLessonHours(row.lesson_number ?? 1, 1)
+          )
+        ),
       ].join(", ");
       return {
         error: `לשיעור היעד כבר יש מפגש עם סימוני נוכחות באותו תאריך ב${hours}. אפסי קודם את המפגש בשיעור היעד, או בחרי שיעור אחר. לא דורסים סימונים.`,
