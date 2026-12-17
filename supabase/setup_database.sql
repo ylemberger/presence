@@ -404,7 +404,7 @@ insert into public.app_access_emails (email, role) values
   ('sby7935@gmail.com', 'read_all'),
   ('t025959714@gmail.com', 'editor'),
   ('yehudit.b@bybs.org.il', 'editor'),
-  ('shaindi.s@bybs.org.il', 'editor'),
+  ('shaindi.s@bybs.org.il', 'viewer'),
   ('y.lemberger@bybs.org.il', 'editor')
 on conflict (email) do nothing;
 
