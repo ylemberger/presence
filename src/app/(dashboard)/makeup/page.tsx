@@ -221,6 +221,8 @@ export default async function MakeupPage({ searchParams }: Props) {
   const makeupCatalogMissing =
     isMissingMakeupCatalog(makeupDatesRes.error ?? null) ||
     isMissingMakeupCatalog(makeupPricesRes.error ?? null);
+  const makeupCatalogLoadFailed =
+    Boolean(makeupDatesRes.error || makeupPricesRes.error) && !makeupCatalogMissing;
   const examDateOptions = (makeupDatesRes.data ?? []).map((row) => {
     const iso = String(row.exam_date).slice(0, 10);
     return {
@@ -470,19 +472,31 @@ export default async function MakeupPage({ searchParams }: Props) {
       alreadyOpen:
         existingKeys.has(`${s.studentId}::${s.unitKey}`) ||
         (Boolean(s.subjectId) && existingSubjectKeys.has(`${s.studentId}::${s.subjectId}`)),
-    }));
+    }))
+    .filter(
+      (row) =>
+        row.alreadyOpen ||
+        row.tier === "tier1" ||
+        row.tier === "tier2" ||
+        row.tier === "blocked"
+    );
 
   return (
     <div className="flex flex-col gap-stack_lg">
       <PageHeader
         title="ניהול מבחני השלמה"
-        description="ברשימה: כל התלמידות עם היעדרות מעל 60% בכל שיעור חורג. יצירת מבחן לפי שיעורי התלמידה. אחוז מתוך מפגשים שסומנו בלבד."
+        description="ברשימה: כל התלמידות עם היעדרות מעל 60% בכל שיעור חורג. ביצירה מוצגים רק השיעורים הבעייתיים של התלמידה. אחוז מתוך מפגשים שסומנו בלבד."
         size="headline"
       />
 
       {makeupCatalogMissing ? (
         <p className="rounded-lg bg-error-container/60 px-3 py-2 font-body-sm text-body-sm text-on-error-container">
           {MAKEUP_CATALOG_PATCH}
+        </p>
+      ) : null}
+      {makeupCatalogLoadFailed ? (
+        <p className="rounded-lg bg-error-container/60 px-3 py-2 font-body-sm text-body-sm text-on-error-container">
+          לא ניתן לטעון את רשימות התאריכים והמחירים. רענני את הדף. בלי הרשימות אפשר ליצור מבחן בלי תאריך, ואז לבחור תאריך בשורה אחרי שהרשימה נטענת.
         </p>
       ) : null}
 

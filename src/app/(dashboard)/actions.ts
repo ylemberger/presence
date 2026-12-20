@@ -4002,21 +4002,38 @@ export async function upsertMakeupExamAction(formData: FormData) {
   const catalog = await resolveMakeupCatalogIds(supabase, yearId, formData);
   if ("error" in catalog) return catalog;
 
-  const { error } = await supabase.from("makeup_exams").upsert(
-    {
-      academic_year_id: yearId,
-      student_id: studentId,
-      lesson_id: lessonId,
-      subject_id: subjectId,
-      required_exams: required,
-      status: "open",
-      ...catalog.fields,
-    },
-    { onConflict: "student_id,subject_id" }
-  );
+  const { data: saved, error } = await supabase
+    .from("makeup_exams")
+    .upsert(
+      {
+        academic_year_id: yearId,
+        student_id: studentId,
+        lesson_id: lessonId,
+        subject_id: subjectId,
+        required_exams: required,
+        status: "open",
+        ...catalog.fields,
+      },
+      { onConflict: "student_id,subject_id" }
+    )
+    .select("id, exam_date_id, exam_price_id")
+    .maybeSingle();
   if (error) {
     if (isMissingMakeupCatalog(error)) return { error: MAKEUP_CATALOG_PATCH };
     return { error: hebrewDbError(error, "לא ניתן לפתוח מבחן השלמה. לא נשמר.") };
+  }
+  if (!saved?.id) return { error: "מבחן ההשלמה לא נשמר. נסי שוב." };
+  if (
+    catalog.fields.exam_date_id &&
+    saved.exam_date_id !== catalog.fields.exam_date_id
+  ) {
+    return { error: "המבחן נוצר, אבל תאריך המבחן לא נשמר. עדכני את התאריך בשורה." };
+  }
+  if (
+    catalog.fields.exam_price_id &&
+    saved.exam_price_id !== catalog.fields.exam_price_id
+  ) {
+    return { error: "המבחן נוצר, אבל מחיר המבחן לא נשמר. עדכני את המחיר בשורה." };
   }
   revalidatePath("/makeup");
   return { success: true };
@@ -4027,12 +4044,26 @@ export async function deleteMakeupExamAction(id: string) {
   if (isError(examId)) return examId;
   const actionAuth = await createActionClient();
   if ("error" in actionAuth) return { error: actionAuth.error };
-  const { error, count } = await actionAuth.supabase
+  const supabase = actionAuth.supabase;
+  const { data: before, error: loadError } = await supabase
     .from("makeup_exams")
-    .delete({ count: "exact" })
-    .eq("id", examId);
+    .select("id")
+    .eq("id", examId)
+    .maybeSingle();
+  if (loadError) return { error: hebrewDbError(loadError, "לא ניתן לבדוק את מבחן ההשלמה. לא נמחק.") };
+  if (!before?.id) return { error: "מבחן ההשלמה לא נמצא. לא נמחק." };
+
+  const { error } = await supabase.from("makeup_exams").delete().eq("id", examId);
   if (error) return { error: hebrewDbError(error, "לא ניתן למחוק את מבחן ההשלמה. לא נמחק.") };
-  if ((count ?? 0) < 1) return { error: "מבחן ההשלמה לא נמצא. לא נמחק." };
+
+  const { data: after, error: checkError } = await supabase
+    .from("makeup_exams")
+    .select("id")
+    .eq("id", examId)
+    .maybeSingle();
+  if (checkError) return { error: hebrewDbError(checkError, "המחיקה רצה, אבל לא ניתן לוודא שהשורה ירדה. רענני את הרשימה.") };
+  if (after?.id) return { error: "מבחן ההשלמה עדיין ברשימה. לא נמחק." };
+
   revalidatePath("/makeup");
   return { success: true };
 }
@@ -4058,7 +4089,7 @@ export async function updateMakeupExamAction(id: string, formData: FormData) {
   const catalog = await resolveMakeupCatalogIds(supabase, existing.academic_year_id, formData);
   if ("error" in catalog) return catalog;
 
-  const { error } = await supabase
+  const { data: saved, error } = await supabase
     .from("makeup_exams")
     .update({
       completed_exams: Number.isNaN(completed) ? 0 : completed,
@@ -4067,10 +4098,25 @@ export async function updateMakeupExamAction(id: string, formData: FormData) {
       notes: String(formData.get("notes") ?? "").trim() || null,
       ...catalog.fields,
     })
-    .eq("id", id);
+    .eq("id", id)
+    .select("id, exam_date_id, exam_price_id")
+    .maybeSingle();
   if (error) {
     if (isMissingMakeupCatalog(error)) return { error: MAKEUP_CATALOG_PATCH };
     return { error: hebrewDbError(error, "לא ניתן לעדכן את מבחן ההשלמה. לא נשמר.") };
+  }
+  if (!saved?.id) return { error: "העדכון לא נשמר. רענני את הרשימה ונסי שוב." };
+  if (
+    "exam_date_id" in catalog.fields &&
+    (saved.exam_date_id ?? null) !== (catalog.fields.exam_date_id ?? null)
+  ) {
+    return { error: "המבחן עודכן, אבל תאריך המבחן לא נשמר. נסי שוב." };
+  }
+  if (
+    "exam_price_id" in catalog.fields &&
+    (saved.exam_price_id ?? null) !== (catalog.fields.exam_price_id ?? null)
+  ) {
+    return { error: "המבחן עודכן, אבל מחיר המבחן לא נשמר. נסי שוב." };
   }
   revalidatePath("/makeup");
   return { success: true };

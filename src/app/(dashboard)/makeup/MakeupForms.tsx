@@ -75,12 +75,16 @@ export function MakeupForms({
         : await upsertMakeupExamAction(fd);
       if (result && "error" in result && result.error) {
         setError(result.error);
+        alert(result.error);
         return;
       }
       setSaved(true);
       router.refresh();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "שמירה נכשלה");
+      const message = err instanceof Error ? err.message : "";
+      const hebrew = /[\u0590-\u05FF]/.test(message) ? message : "שמירה נכשלה";
+      setError(hebrew);
+      alert(hebrew);
     } finally {
       setLoading(false);
     }
@@ -118,14 +122,14 @@ export function MakeupForms({
           ]}
         />
         <Select
-          label={compact ? undefined : "תאריך"}
+          label="תאריך"
           name="exam_date_id"
           defaultValue={editDefaults.exam_date_id ?? ""}
           options={dateOptions}
           className="min-w-[9rem]"
         />
         <Select
-          label={compact ? undefined : "מחיר"}
+          label="מחיר"
           name="exam_price_id"
           defaultValue={editDefaults.exam_price_id ?? ""}
           options={priceOptions}

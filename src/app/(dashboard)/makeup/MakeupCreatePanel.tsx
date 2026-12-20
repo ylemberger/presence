@@ -52,6 +52,13 @@ export function MakeupCreatePanel({
     () =>
       lessons
         .filter((row) => row.studentId === studentId)
+        .filter(
+          (row) =>
+            row.alreadyOpen ||
+            row.tier === "tier1" ||
+            row.tier === "tier2" ||
+            row.tier === "blocked"
+        )
         .sort((a, b) => b.absencePercent - a.absencePercent || a.subject.localeCompare(b.subject, "he")),
     [lessons, studentId]
   );
@@ -82,13 +89,18 @@ export function MakeupCreatePanel({
       const result = await upsertMakeupExamAction(fd);
       if (result && "error" in result && result.error) {
         setError(result.error);
+        alert(result.error);
         return;
       }
       setSavedLessonId(row.lessonId);
+      const dateNote = examDateId ? " התאריך שנבחר נשמר." : " אפשר לבחור תאריך גם אחר כך בשורת המבחן.";
+      alert(`נוצר מבחן השלמה.${dateNote}`);
       router.refresh();
     } catch (err) {
       const message = err instanceof Error ? err.message : "";
-      setError(/[\u0590-\u05FF]/.test(message) ? message : "שמירה נכשלה");
+      const hebrew = /[\u0590-\u05FF]/.test(message) ? message : "שמירה נכשלה";
+      setError(hebrew);
+      alert(hebrew);
     } finally {
       setLoadingLessonId(null);
     }
@@ -113,20 +125,34 @@ export function MakeupCreatePanel({
         onChange={(e) => setExamDateId(e.target.value)}
         options={dateOptions}
       />
+      {examDates.length === 0 ? (
+        <p className="font-caption text-caption text-on-surface-variant">
+          אין תאריכים ברשימה. הוסיפי תאריך בהגדרות → מבחני השלמה, או השאירי ריק ובחרי אחר כך בשורה.
+        </p>
+      ) : (
+        <p className="font-caption text-caption text-on-surface-variant">
+          התאריך נבחר מהרשימה בהגדרות, ונשמר עם יצירת המבחן. אפשר להשאיר ריק.
+        </p>
+      )}
       <Select
         label="מחיר מבחן"
         value={examPriceId}
         onChange={(e) => setExamPriceId(e.target.value)}
         options={priceOptions}
       />
+      {examPrices.length === 0 ? (
+        <p className="font-caption text-caption text-on-surface-variant">
+          אין מחירים ברשימה. הוסיפי מחיר בהגדרות → מבחני השלמה, או השאירי ריק ובחרי אחר כך בשורה.
+        </p>
+      ) : null}
 
       {!studentId ? (
         <p className="font-body-sm text-body-sm text-on-surface-variant">
-          אחרי בחירת תלמידה יופיעו כל השיעורים שלה, עם אחוז ההיעדרות והחריגות.
+          אחרי בחירת תלמידה יופיעו רק השיעורים הבעייתיים שלה, עם אחוז ההיעדרות והחריגות.
         </p>
       ) : studentLessons.length === 0 ? (
         <p className="font-body-sm text-body-sm text-on-surface-variant">
-          אין שיעורים משויכים לתלמידה בשנה זו.
+          אין שיעורים בעייתיים לתלמידה זו.
         </p>
       ) : (
         <Table compact headers={["שיעור", "היעדרות", "מה נדרש", "יצירה"]}>
