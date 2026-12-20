@@ -904,7 +904,7 @@ export default async function ReportsPage({ searchParams }: Props) {
   const printedOn = todayIso();
   const canPrint = shouldRun && (reportRows.length > 0 || lessonRows.length > 0);
 
-  const printFilters: Array<{ label: string; value: string }> = [
+  const printFilters: Array<{ label: string; value: string; printKey?: string }> = [
     { label: "שנה", value: activeYear.name },
   ];
   const filterGradeName = (grades ?? []).find((g) => g.id === params.gradeId)?.name;
@@ -962,10 +962,11 @@ export default async function ReportsPage({ searchParams }: Props) {
       value: `${filterFrom}%`,
     });
   }
-  if (canPrint) {
+  if (canPrint && !singleStudentName) {
     printFilters.push({
       label: "תלמידות",
       value: reportRows.length.toLocaleString("he-IL"),
+      printKey: "student-count",
     });
   }
 

@@ -153,7 +153,7 @@ export function ReportPrintOptions({
       ? `[data-print-regular]{display:none!important}[data-print-detailed]{display:block!important}`
       : `[data-print-detailed]{display:none!important}`,
     cardPrint?.printStudentId
-      ? `[data-print-detail-student]{display:none!important}[data-print-detail-student="${cssAttrValue(cardPrint.printStudentId)}"]{display:block!important}`
+      ? `[data-print-detail-student]{display:none!important}[data-print-detail-student="${cssAttrValue(cardPrint.printStudentId)}"]{display:block!important}[data-print-filter="student-count"]{display:none!important}`
       : "",
     ...hiddenDetailLessonIds.map(
       (id) => `[data-print-detail-lesson="${cssAttrValue(id)}"]{display:none!important}`

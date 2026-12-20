@@ -3,6 +3,7 @@ import { SEMINAR_LOGO_DATA_URI } from "@/components/print/seminar-logo";
 interface FilterItem {
   label: string;
   value: string;
+  printKey?: string;
 }
 
 interface ReportPrintHeaderProps {
@@ -68,7 +69,11 @@ export function ReportPrintHeader({
             className="mt-2 grid grid-cols-2 gap-x-8 gap-y-1 text-caption sm:grid-cols-3"
           >
             {filters.map((item) => (
-              <div key={item.label} className="flex gap-2">
+              <div
+                key={item.label}
+                className="flex gap-2"
+                data-print-filter={item.printKey}
+              >
                 <dt className="shrink-0 text-on-surface-variant">{item.label}:</dt>
                 <dd className="font-semibold text-on-surface">{item.value}</dd>
               </div>
