@@ -46,6 +46,7 @@ export function StudentCardPrintControls({
   notes,
   hidePersonalNote = false,
   autoPrint = false,
+  initialNoteId = "",
   children,
 }: {
   studentName: string;
@@ -53,6 +54,7 @@ export function StudentCardPrintControls({
   notes: Pick<ReportPrintNote, "id" | "label" | "body" | "kind">[];
   hidePersonalNote?: boolean;
   autoPrint?: boolean;
+  initialNoteId?: string;
   children: ReactNode;
 }) {
   const [panelOpen, setPanelOpen] = useState(false);
@@ -65,7 +67,7 @@ export function StudentCardPrintControls({
     attendance: true,
     makeup: true,
   });
-  const [noteId, setNoteId] = useState<string>("");
+  const [noteId, setNoteId] = useState<string>(initialNoteId);
   const [detailsOpen, setDetailsOpen] = useState(false);
 
   const selectedNote = useMemo(

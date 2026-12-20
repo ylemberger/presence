@@ -68,6 +68,7 @@ export function ReportPrintOptions({
   selectedHideLabel,
   detailLessons = [],
   autoPrint = false,
+  initialPrintMode = "regular",
 }: {
   printTitle: string;
   canPrint: boolean;
@@ -79,6 +80,7 @@ export function ReportPrintOptions({
   selectedHideLabel?: string;
   detailLessons?: PrintLessonOption[];
   autoPrint?: boolean;
+  initialPrintMode?: "regular" | "detail";
 }) {
   const [panelOpen, setPanelOpen] = useState(false);
   const [studentCols, setStudentCols] = useState<Record<StudentColId, boolean>>(() =>
@@ -98,7 +100,7 @@ export function ReportPrintOptions({
   const [detailsOpen, setDetailsOpen] = useState(false);
   const [hiddenLessonIds, setHiddenLessonIds] = useState<string[]>([]);
   const [lessonQuery, setLessonQuery] = useState("");
-  const [printMode, setPrintMode] = useState<"regular" | "detail">("regular");
+  const [printMode, setPrintMode] = useState<"regular" | "detail">(initialPrintMode);
   const [hiddenDetailLessonIds, setHiddenDetailLessonIds] = useState<string[]>([]);
 
   const lessonIdsKey = lessons.map((lesson) => lesson.id).join("|");

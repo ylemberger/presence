@@ -49,6 +49,7 @@ interface Props {
     chetz?: string;
     run?: string;
     autoprint?: string;
+    printMode?: string;
   };
 }
 
@@ -136,6 +137,33 @@ function buildReportHref(
   if (lessonId) p.set("lessonId", lessonId);
   if (occurrenceId) p.set("occurrenceId", occurrenceId);
   p.set("run", "1");
+  return `/reports?${p.toString()}`;
+}
+
+function buildStudentDetailHref(
+  current: Props["searchParams"],
+  studentId: string
+): string {
+  const p = new URLSearchParams();
+  for (const key of [
+    "gradeId",
+    "classId",
+    "trackId",
+    "specializationId",
+    "teacherId",
+    "subject",
+    "minAbsence",
+    "ruleId",
+    "chetz",
+    "lessonId",
+  ] as const) {
+    const value = current[key];
+    if (value) p.set(key, value);
+  }
+  p.set("studentId", studentId);
+  p.set("run", "1");
+  p.set("autoprint", "1");
+  p.set("printMode", "detail");
   return `/reports?${p.toString()}`;
 }
 
@@ -1009,6 +1037,7 @@ export default async function ReportsPage({ searchParams }: Props) {
           ).values(),
         ]}
         autoPrint={params.autoprint === "1"}
+        initialPrintMode={params.printMode === "detail" ? "detail" : "regular"}
       />
 
       <div className="print:hidden">
@@ -1184,6 +1213,8 @@ export default async function ReportsPage({ searchParams }: Props) {
                     <ReportStudentPrintButtons
                       studentId={row.studentId}
                       studentName={row.studentName}
+                      detailHref={buildStudentDetailHref(params, row.studentId)}
+                      notes={printNotes}
                     />
                   </TableCell>
                   <TableCell compact className="text-on-surface-variant" data-print-scol="unmarked">

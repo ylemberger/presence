@@ -1,16 +1,33 @@
+"use client";
+
+import { useState } from "react";
 import Link from "next/link";
+import type { ReportPrintNote } from "@/types/database";
+
+const NOTE_KIND_LABEL: Record<string, string> = {
+  general: "כללי",
+  half_a: "מחצית א",
+  half_b: "מחצית ב",
+  student: "לתלמידה",
+  custom: "מותאם",
+};
 
 export function ReportStudentPrintButtons({
   studentId,
   studentName,
+  detailHref,
+  notes,
 }: {
   studentId: string;
   studentName: string;
+  detailHref: string;
+  notes: Pick<ReportPrintNote, "id" | "label" | "kind">[];
 }) {
+  const [noteOpen, setNoteOpen] = useState(false);
   const cardHref = `/students/${studentId}?personalNote=0&autoprint=1`;
-  const attendanceHref = `/reports?studentId=${studentId}&run=1&autoprint=1`;
+
   return (
-    <div className="flex flex-col gap-0.5 print:hidden">
+    <div className="flex flex-col items-start gap-0.5 print:hidden">
       <Link
         href={cardHref}
         className="whitespace-nowrap font-caption text-caption text-primary hover:underline"
@@ -19,12 +36,47 @@ export function ReportStudentPrintButtons({
         דוח רגיל
       </Link>
       <Link
-        href={attendanceHref}
+        href={detailHref}
         className="whitespace-nowrap font-caption text-caption text-primary hover:underline"
-        title={`הדפסת דוח נוכחות · ${studentName}`}
+        title={`הדפסת דוח מפורט · ${studentName}`}
       >
-        דוח נוכחות
+        דוח מפורט
       </Link>
+      <button
+        type="button"
+        className="whitespace-nowrap font-caption text-caption text-primary hover:underline"
+        title={`הערת הדפסה · ${studentName}`}
+        onClick={() => setNoteOpen((open) => !open)}
+      >
+        הערה הדפסה
+      </button>
+      {noteOpen ? (
+        <select
+          className="max-w-[9rem] rounded border border-outline-variant/50 bg-surface-container-lowest px-1 py-0.5 text-caption text-on-surface"
+          defaultValue=""
+          aria-label={`בחרי הערת הדפסה · ${studentName}`}
+          onChange={(event) => {
+            const noteId = event.target.value;
+            if (!noteId) return;
+            window.location.assign(
+              `/students/${studentId}?personalNote=0&autoprint=1&noteId=${encodeURIComponent(noteId)}`
+            );
+          }}
+        >
+          <option value="">בחרי הערה…</option>
+          {notes.map((note) => (
+            <option key={note.id} value={note.id}>
+              {note.label}
+              {NOTE_KIND_LABEL[note.kind] ? ` · ${NOTE_KIND_LABEL[note.kind]}` : ""}
+            </option>
+          ))}
+        </select>
+      ) : null}
+      {noteOpen && notes.length === 0 ? (
+        <Link href="/settings?tab=printNotes" className="text-caption text-primary underline">
+          הוסיפי בהגדרות
+        </Link>
+      ) : null}
     </div>
   );
 }

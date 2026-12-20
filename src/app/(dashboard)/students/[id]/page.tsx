@@ -36,7 +36,7 @@ import {
 
 interface Props {
   params: { id: string };
-  searchParams?: { personalNote?: string; autoprint?: string };
+  searchParams?: { personalNote?: string; autoprint?: string; noteId?: string };
 }
 
 const PAGE_SIZE = 1000;
@@ -800,6 +800,7 @@ export default async function StudentDetailPage({ params, searchParams }: Props)
         notes={printNotes}
         hidePersonalNote={searchParams?.personalNote === "0"}
         autoPrint={searchParams?.autoprint === "1"}
+        initialNoteId={searchParams?.noteId}
       >
       <Link
         href="/students"
