@@ -13,6 +13,8 @@ import {
   type EligibleOccurrence,
 } from "@/lib/attendance/calculator";
 import { fetchAttendancePools, calcUnitForLesson } from "@/lib/attendance/pools";
+import { fetchAttendanceForOccurrences } from "@/lib/attendance/load-occurrences";
+import { fetchAllPages } from "@/lib/supabase/paged";
 import { ReportsFilter } from "./ReportsFilter";
 import { ExportCsvButton } from "./ExportCsvButton";
 import { ReportPrintFooter, ReportPrintHeader } from "./ReportPrintChrome";
@@ -467,9 +469,8 @@ export default async function ReportsPage({ searchParams }: Props) {
       const [
         { data: students },
         { data: assignments },
-        { data: lessonAssignments },
-        { data: occurrences },
-        { data: attendanceRecords },
+        lessonAssignments,
+        occurrences,
       ] = await Promise.all([
         supabase.from("students").select("id, full_name").in("id", studentIds),
         supabase
@@ -477,23 +478,49 @@ export default async function ReportsPage({ searchParams }: Props) {
           .select("*, classes(name), grades(name)")
           .eq("academic_year_id", activeYear.id)
           .in("student_id", studentIds),
-        supabase
-          .from("student_lesson_assignments")
-          .select("*, lessons!inner(academic_year_id)")
-          .eq("lessons.academic_year_id", activeYear.id)
-          .in("student_id", studentIds),
-        supabase
-          .from("lesson_occurrences")
-          .select(
-            `id, occurrence_date, status, lesson_id,
+        fetchAllPages<{
+          student_id: string;
+          lesson_id: string;
+          start_date: string;
+          end_date: string | null;
+        }>((from, to) =>
+          supabase
+            .from("student_lesson_assignments")
+            .select("student_id, lesson_id, start_date, end_date, lessons!inner(academic_year_id)")
+            .eq("lessons.academic_year_id", activeYear.id)
+            .in("student_id", studentIds)
+            .range(from, to)
+        ),
+        fetchAllPages<{
+          id: string;
+          occurrence_date: string;
+          status: string;
+          lesson_id: string;
+          lessons: unknown;
+        }>((from, to) =>
+          supabase
+            .from("lesson_occurrences")
+            .select(
+              `id, occurrence_date, status, lesson_id,
              lessons!inner(academic_year_id, subject, teacher_teaching_assignments(teachers(full_name)))`
-          )
-          .eq("lessons.academic_year_id", activeYear.id)
-          .gte("occurrence_date", startDate)
-          .lte("occurrence_date", endDate)
-          .neq("status", "cancelled"),
-        supabase.from("attendance").select("*").in("student_id", studentIds),
+            )
+            .eq("lessons.academic_year_id", activeYear.id)
+            .gte("occurrence_date", startDate)
+            .lte("occurrence_date", endDate)
+            .neq("status", "cancelled")
+            .range(from, to)
+        ),
       ]);
+      const attendanceRecords = await fetchAttendanceForOccurrences<{
+        student_id: string;
+        lesson_occurrence_id: string;
+        status: string;
+      }>(
+        supabase,
+        occurrences.map((row) => row.id),
+        "student_id, lesson_occurrence_id, status",
+        studentIds
+      );
 
       let occList = occurrences ?? [];
       if (scopedLessonIds) {

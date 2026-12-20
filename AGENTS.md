@@ -39,6 +39,8 @@
 - **מסך מבחני השלמה:** רשימת כל הבנות עם מעל 60%, יצירה לפי שיעורי התלמידה, מחיקת מבחן, ייצוא אקסל לתשלומים. פירוט: [`.cursor/rules/makeup-screen.mdc`](.cursor/rules/makeup-screen.mdc).
 - **סינון רשימת מבחני השלמה:** לפי השלמה, תלמידה ושיעור. פירוט: [`.cursor/rules/makeup-list-filters.mdc`](.cursor/rules/makeup-list-filters.mdc).
 - **יצירה ומחיקה במבחני השלמה:** רק שיעורים בעייתיים, תאריך מההגדרות, ואימות שהמחיקה באמת ירדה. פירוט: [`.cursor/rules/makeup-create-delete-verify.mdc`](.cursor/rules/makeup-create-delete-verify.mdc).
+- **יצירה לתלמידה ולכיתה:** נדרש מול הושלם, «עדכון» שומר שורה קיימת, יצירה לכל הכיתה ולכל מבחני התלמידה. פירוט: [`.cursor/rules/makeup-class-bulk-create.mdc`](.cursor/rules/makeup-class-bulk-create.mdc).
+- **מהירות קריאה:** מבחני השלמה ודוחות לא טוענים את כל הנוכחות בלי סינון; הסיידבר לא מרנדר מראש את כל הדפים. פירוט: [`.cursor/rules/app-speed-reads.mdc`](.cursor/rules/app-speed-reads.mdc).
 - **הדפסת דוחות:** שולי צד צרים. שם שיעור בלי יום/שעה, עם שם מורה. בכרטיס תלמידה אפשר לבחור אם להדפיס הערה אישית. פירוט: [`.cursor/rules/reports-print.mdc`](.cursor/rules/reports-print.mdc).
 - כל שינוי נרשם ב-`attendance_change_log` (טריגר DB).
 

@@ -94,7 +94,7 @@ export function MakeupForms({
     return (
       <form onSubmit={handleSubmit} className="flex flex-wrap items-end gap-2">
         <Input
-          label={compact ? undefined : "נדרש"}
+          label="נדרש"
           name="required_exams"
           type="number"
           min={1}
@@ -103,7 +103,7 @@ export function MakeupForms({
           className="w-20"
         />
         <Input
-          label={compact ? undefined : "הושלם"}
+          label="הושלם"
           name="completed_exams"
           type="number"
           min={0}
@@ -112,7 +112,7 @@ export function MakeupForms({
           className="w-20"
         />
         <Select
-          label={compact ? undefined : "סטטוס"}
+          label="סטטוס"
           name="status"
           defaultValue={editDefaults.status}
           options={[

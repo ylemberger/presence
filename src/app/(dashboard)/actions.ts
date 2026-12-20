@@ -60,7 +60,7 @@ import { addDays, todayIso, formatHebrewDate, schoolYearIsoBounds } from "@/lib/
 import { embedOne } from "@/lib/supabase/embed";
 import { resolveOrCreateSubject } from "@/lib/lessons/subjects";
 import { formatLessonHours, occupiedLessonNumbers } from "@/lib/lessons/hours";
-import { fingerprintForLesson } from "@/lib/attendance/pools";
+import { calcUnitForLesson, fingerprintForLesson } from "@/lib/attendance/pools";
 import { uniqueCoveredStudentIds } from "@/lib/attendance/roster";
 import {
   FLEXIBLE_RANGE_FORM_VALUE,
@@ -93,6 +93,7 @@ import {
   isMissingMakeupCatalog,
   parseMakeupPrice,
 } from "@/lib/makeup/catalog";
+import { loadMakeupYearData } from "@/lib/makeup/load-year";
 
 function thrownHebrew(error: unknown, fallback: string): string {
   const message = error instanceof Error ? error.message : "";
@@ -4037,6 +4038,228 @@ export async function upsertMakeupExamAction(formData: FormData) {
   }
   revalidatePath("/makeup");
   return { success: true };
+}
+
+export async function createMakeupExamsBatchAction(input: {
+  yearId: string;
+  studentId?: string;
+  classId?: string;
+  examDateId?: string;
+  examPriceId?: string;
+}) {
+  const yearId = requireUuid(input.yearId, "שנה");
+  if (isError(yearId)) return yearId;
+  const studentId = input.studentId ? requireUuid(input.studentId, "תלמידה") : "";
+  if (studentId && isError(studentId)) return studentId;
+  const classId = input.classId ? requireUuid(input.classId, "כיתה") : "";
+  if (classId && isError(classId)) return classId;
+  if (!studentId && !classId) return { error: "יש לבחור תלמידה או כיתה." };
+  if (studentId && classId) return { error: "בחרי תלמידה או כיתה, לא את שתיהן יחד." };
+
+  const actionAuth = await createActionClient();
+  if ("error" in actionAuth) return { error: actionAuth.error };
+  const supabase = actionAuth.supabase;
+
+  const catalogFd = new FormData();
+  catalogFd.set("exam_date_id", String(input.examDateId ?? "").trim());
+  catalogFd.set("exam_price_id", String(input.examPriceId ?? "").trim());
+  const catalog = await resolveMakeupCatalogIds(supabase, yearId, catalogFd);
+  if ("error" in catalog) return catalog;
+
+  if (classId) {
+    const { data: classRow, error: classError } = await supabase
+      .from("classes")
+      .select("id")
+      .eq("id", classId)
+      .eq("academic_year_id", yearId)
+      .maybeSingle();
+    if (classError) return { error: hebrewDbError(classError, "לא ניתן לבדוק את הכיתה. לא נוצר.") };
+    if (!classRow?.id) return { error: "הכיתה לא נמצאה בשנה הפעילה. לא נוצר." };
+  }
+
+  let yearData: Awaited<ReturnType<typeof loadMakeupYearData>>;
+  try {
+    yearData = await loadMakeupYearData(supabase, yearId);
+  } catch {
+    return { error: "לא ניתן לחשב את מבחני ההשלמה. לא נוצר." };
+  }
+  const existing = await fetchAllPages<{
+    student_id: string;
+    lesson_id: string | null;
+    subject_id: string | null;
+  }>((from, to) =>
+    supabase
+      .from("makeup_exams")
+      .select("student_id, lesson_id, subject_id")
+      .eq("academic_year_id", yearId)
+      .range(from, to)
+  );
+
+  const existingKeys = new Set(
+    existing.map((row) => {
+      const unit = calcUnitForLesson(String(row.lesson_id ?? ""), yearData.poolCatalog.byLesson);
+      return `${row.student_id}::${unit.key}`;
+    })
+  );
+  const existingSubjectKeys = new Set(
+    existing.map((row) => `${row.student_id}::${row.subject_id}`)
+  );
+
+  const targetStudentIds = new Set<string>();
+  if (studentId) {
+    if (!yearData.students.some((s) => s.id === studentId)) {
+      return { error: "התלמידה לא נמצאה. לא נוצר." };
+    }
+    targetStudentIds.add(studentId);
+  } else {
+    for (const student of yearData.students) {
+      if (yearData.currentClassIdByStudent.get(student.id) === classId) {
+        targetStudentIds.add(student.id);
+      }
+    }
+    if (targetStudentIds.size === 0) {
+      return { error: "אין תלמידות פעילות בכיתה שנבחרה. לא נוצר." };
+    }
+  }
+
+  let skippedBlocked = 0;
+  let skippedExisting = 0;
+  const planned: Array<{
+    academic_year_id: string;
+    student_id: string;
+    lesson_id: string;
+    subject_id: string;
+    required_exams: number;
+    status: "open";
+    exam_date_id?: string | null;
+    exam_price_id?: string | null;
+  }> = [];
+  const plannedSubjectKeys = new Set<string>();
+
+  for (const stat of yearData.stats) {
+    if (!targetStudentIds.has(stat.studentId)) continue;
+    const alreadyOpen =
+      existingKeys.has(`${stat.studentId}::${stat.unitKey}`) ||
+      (Boolean(stat.subjectId) && existingSubjectKeys.has(`${stat.studentId}::${stat.subjectId}`));
+    if (stat.tier === "blocked") {
+      skippedBlocked += 1;
+      continue;
+    }
+    if (stat.tier !== "tier1" && stat.tier !== "tier2") continue;
+    if (stat.requiredExams < 1) continue;
+    if (alreadyOpen) {
+      skippedExisting += 1;
+      continue;
+    }
+    if (!stat.subjectId) {
+      return { error: "לא נמצא מקצוע לאחד השיעורים. לא נוצר." };
+    }
+    const subjectKey = `${stat.studentId}::${stat.subjectId}`;
+    if (plannedSubjectKeys.has(subjectKey)) continue;
+    plannedSubjectKeys.add(subjectKey);
+    planned.push({
+      academic_year_id: yearId,
+      student_id: stat.studentId,
+      lesson_id: stat.lessonId,
+      subject_id: stat.subjectId,
+      required_exams: stat.requiredExams,
+      status: "open",
+      ...catalog.fields,
+    });
+  }
+
+  if (planned.length === 0) {
+    return {
+      error:
+        skippedBlocked > 0
+          ? `אין מבחנים ליצירה. ${skippedBlocked} שיעורים מעל 60% נשארים לפנייה להנהלה.`
+          : "אין מבחני השלמה ליצירה בבחירה הזו.",
+    };
+  }
+
+  let created = 0;
+  let skippedRace = 0;
+  for (let i = 0; i < planned.length; i += 80) {
+    const chunk = planned.slice(i, i + 80);
+    const { data: saved, error } = await supabase
+      .from("makeup_exams")
+      .insert(chunk)
+      .select("id, student_id, subject_id, exam_date_id, exam_price_id");
+    if (error) {
+      if (isMissingMakeupCatalog(error)) return { error: MAKEUP_CATALOG_PATCH };
+      if (error.code === "23505") {
+        for (const row of chunk) {
+          const { data: one, error: oneError } = await supabase
+            .from("makeup_exams")
+            .insert(row)
+            .select("id, exam_date_id, exam_price_id")
+            .maybeSingle();
+          if (oneError) {
+            if (oneError.code === "23505") {
+              skippedRace += 1;
+              skippedExisting += 1;
+              continue;
+            }
+            revalidatePath("/makeup");
+            return { error: hebrewDbError(oneError, "לא ניתן לפתוח את כל מבחני ההשלמה. חלק לא נשמרו.") };
+          }
+          if (!one?.id) {
+            revalidatePath("/makeup");
+            return { error: "מבחן השלמה לא נשמר. בדקי את הרשימה ונסי שוב." };
+          }
+          if (catalog.fields.exam_date_id && one.exam_date_id !== catalog.fields.exam_date_id) {
+            revalidatePath("/makeup");
+            return { error: "חלק מהמבחנים נוצרו, אבל תאריך המבחן לא נשמר. בדקי את הרשימה." };
+          }
+          if (catalog.fields.exam_price_id && one.exam_price_id !== catalog.fields.exam_price_id) {
+            revalidatePath("/makeup");
+            return { error: "חלק מהמבחנים נוצרו, אבל מחיר המבחן לא נשמר. בדקי את הרשימה." };
+          }
+          created += 1;
+        }
+        continue;
+      }
+      revalidatePath("/makeup");
+      return { error: hebrewDbError(error, "לא ניתן לפתוח את מבחני ההשלמה. לא נשמר.") };
+    }
+    const savedRows = saved ?? [];
+    if (savedRows.length !== chunk.length) {
+      revalidatePath("/makeup");
+      return {
+        error: `נשמרו ${created + savedRows.length} מתוך ${planned.length} מבחנים. בדקי את הרשימה.`,
+      };
+    }
+    for (const row of savedRows) {
+      if (catalog.fields.exam_date_id && row.exam_date_id !== catalog.fields.exam_date_id) {
+        revalidatePath("/makeup");
+        return { error: "המבחנים נוצרו, אבל תאריך המבחן לא נשמר. בדקי את הרשימה." };
+      }
+      if (catalog.fields.exam_price_id && row.exam_price_id !== catalog.fields.exam_price_id) {
+        revalidatePath("/makeup");
+        return { error: "המבחנים נוצרו, אבל מחיר המבחן לא נשמר. בדקי את הרשימה." };
+      }
+    }
+    created += savedRows.length;
+  }
+
+  if (created + skippedRace !== planned.length) {
+    revalidatePath("/makeup");
+    return {
+      error: `נוצרו ${created} מתוך ${planned.length} מבחנים. בדקי את הרשימה ונסי שוב.`,
+    };
+  }
+  if (created === 0) {
+    return { error: "לא נוצר אף מבחן. ייתכן שכבר קיימים מבחנים לבחירה הזו." };
+  }
+
+  revalidatePath("/makeup");
+  return {
+    success: true,
+    created,
+    skippedExisting,
+    skippedBlocked,
+    planned: planned.length,
+  };
 }
 
 export async function deleteMakeupExamAction(id: string) {

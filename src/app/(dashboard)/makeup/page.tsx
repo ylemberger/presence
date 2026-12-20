@@ -3,10 +3,11 @@ import { Section } from "@/components/ui/Section";
 import { Table, TableRow, TableCell } from "@/components/ui/Table";
 import { getActiveAcademicYear } from "@/lib/utils";
 import { createClient } from "@/lib/supabase/server";
-import { fetchAttendancePools, calcUnitForLesson } from "@/lib/attendance/pools";
+import { calcUnitForLesson } from "@/lib/attendance/pools";
 import { embeddedTeacher } from "@/lib/supabase/embed";
 import { fetchAllPages } from "@/lib/supabase/paged";
 import { audienceForLesson, audienceMapFromRows } from "@/lib/lessons/autoAssign";
+import { loadMakeupYearData, makeupParentName } from "@/lib/makeup/load-year";
 import { MakeupForms } from "./MakeupForms";
 import { MakeupCreatePanel, type MakeupCreateLesson } from "./MakeupCreatePanel";
 import { MakeupDeleteButton } from "./MakeupDeleteButton";
@@ -22,7 +23,7 @@ import {
   formatMakeupPrice,
   isMissingMakeupCatalog,
 } from "@/lib/makeup/catalog";
-import { computeStudentLessonStats, type MakeupLessonStat } from "@/lib/makeup/student-lessons";
+import { type MakeupLessonStat } from "@/lib/makeup/student-lessons";
 
 interface Props {
   searchParams: {
@@ -62,20 +63,14 @@ export default async function MakeupPage({ searchParams }: Props) {
 
   const [
     existing,
-    students,
     classes,
     tracks,
     specializations,
     teachers,
-    lessons,
     audienceRows,
-    placements,
-    lessonLinks,
-    occurrences,
-    attendance,
     makeupDatesRes,
     makeupPricesRes,
-    classPlacements,
+    yearData,
   ] = await Promise.all([
     fetchAllPages<Record<string, unknown>>((from, to) =>
       supabase
@@ -85,14 +80,6 @@ export default async function MakeupPage({ searchParams }: Props) {
         )
         .eq("academic_year_id", activeYear.id)
         .order("created_at", { ascending: false })
-        .range(from, to)
-    ),
-    fetchAllPages<{ id: string; full_name: string; chetz_program: boolean | null }>((from, to) =>
-      supabase
-        .from("students")
-        .select("id, full_name, chetz_program")
-        .eq("is_active", true)
-        .order("full_name")
         .range(from, to)
     ),
     supabase
@@ -119,27 +106,6 @@ export default async function MakeupPage({ searchParams }: Props) {
       .order("full_name")
       .then((r) => r.data ?? []),
     fetchAllPages<{
-      id: string;
-      subject: string;
-      subject_id: string | null;
-      attendance_rule_id: string | null;
-      attendance_rules: unknown;
-      class_id: string | null;
-      track_id: string | null;
-      specialization_id: string | null;
-      subjects: unknown;
-      teacher_teaching_assignments: unknown;
-    }>((from, to) =>
-      supabase
-        .from("lessons")
-        .select(
-          "id, subject, subject_id, attendance_rule_id, attendance_rules(max_allowed_absence_percent), class_id, track_id, specialization_id, subjects(name), teacher_teaching_assignments(teacher_id, teachers(full_name))"
-        )
-        .eq("academic_year_id", activeYear.id)
-        .order("subject")
-        .range(from, to)
-    ),
-    fetchAllPages<{
       lesson_id: string;
       grade_id: string | null;
       class_id: string | null;
@@ -151,50 +117,6 @@ export default async function MakeupPage({ searchParams }: Props) {
         .select("lesson_id, grade_id, class_id, track_id, specialization_id")
         .range(from, to)
     ),
-    fetchAllPages<{
-      student_id: string;
-      start_date: string;
-      end_date: string | null;
-    }>((from, to) =>
-      supabase
-        .from("student_assignments")
-        .select("student_id, start_date, end_date")
-        .eq("academic_year_id", activeYear.id)
-        .range(from, to)
-    ),
-    fetchAllPages<{
-      student_id: string;
-      lesson_id: string;
-      start_date: string;
-      end_date: string | null;
-    }>((from, to) =>
-      supabase
-        .from("student_lesson_assignments")
-        .select("student_id, lesson_id, start_date, end_date, lessons!inner(academic_year_id)")
-        .eq("lessons.academic_year_id", activeYear.id)
-        .is("end_date", null)
-        .range(from, to)
-    ),
-    fetchAllPages<{
-      id: string;
-      occurrence_date: string;
-      status: string;
-      lesson_id: string;
-    }>((from, to) =>
-      supabase
-        .from("lesson_occurrences")
-        .select("id, occurrence_date, status, lesson_id, lessons!inner(academic_year_id)")
-        .eq("lessons.academic_year_id", activeYear.id)
-        .neq("status", "cancelled")
-        .range(from, to)
-    ),
-    fetchAllPages<{
-      student_id: string;
-      lesson_occurrence_id: string;
-      status: string;
-    }>((from, to) =>
-      supabase.from("attendance").select("student_id, lesson_occurrence_id, status").range(from, to)
-    ),
     supabase
       .from("makeup_exam_dates")
       .select("id, exam_date")
@@ -205,18 +127,23 @@ export default async function MakeupPage({ searchParams }: Props) {
       .select("id, amount")
       .eq("academic_year_id", activeYear.id)
       .order("amount"),
-    fetchAllPages<{
-      student_id: string;
-      class_id: string | null;
-      end_date: string | null;
-    }>((from, to) =>
-      supabase
-        .from("student_assignments")
-        .select("student_id, class_id, end_date")
-        .eq("academic_year_id", activeYear.id)
-        .range(from, to)
-    ),
+    loadMakeupYearData(supabase, activeYear.id).catch(() => null),
   ]);
+  if (!yearData) {
+    return (
+      <div>
+        <PageHeader
+          title="מבחני השלמה"
+          description="לא ניתן לטעון את נתוני מבחני ההשלמה. רענני את הדף."
+          size="headline"
+        />
+      </div>
+    );
+  }
+  const students = yearData.students;
+  const lessons = yearData.lessons;
+  const lessonStats = yearData.stats;
+  const poolCatalog = yearData.poolCatalog;
 
   const makeupCatalogMissing =
     isMissingMakeupCatalog(makeupDatesRes.error ?? null) ||
@@ -238,22 +165,17 @@ export default async function MakeupPage({ searchParams }: Props) {
   const priceLabelById = new Map(examPriceOptions.map((p) => [p.id, p.label]));
   const classNameById = new Map(classes.map((c) => [c.id, c.name]));
   const currentClassByStudent = new Map<string, string>();
-  for (const row of classPlacements) {
-    if (row.end_date == null && row.class_id) {
-      currentClassByStudent.set(row.student_id, classNameById.get(row.class_id) ?? "");
-    }
+  for (const [studentId, classId] of yearData.currentClassIdByStudent) {
+    currentClassByStudent.set(studentId, classNameById.get(classId) ?? "");
   }
 
-  const poolCatalog = await fetchAttendancePools(supabase, activeYear.id);
   const audienceMap = audienceMapFromRows(audienceRows ?? []);
 
   function parentName(lesson: {
     subject: string;
     subjects?: unknown;
   }): string {
-    const embedded = lesson.subjects as { name: string } | { name: string }[] | null | undefined;
-    const name = Array.isArray(embedded) ? embedded[0]?.name : embedded?.name;
-    return (name ?? "").trim() || lesson.subject;
+    return makeupParentName(lesson);
   }
 
   function lessonAudienceIds(lesson: {
@@ -281,21 +203,6 @@ export default async function MakeupPage({ searchParams }: Props) {
     if (chetzOnly === null) return true;
     return chetzByStudent.get(studentId) === chetzOnly;
   }
-
-  const lessonStats = computeStudentLessonStats({
-    lessonLinks,
-    lessons,
-    placements,
-    occurrences,
-    attendance,
-    poolCatalog,
-    parentName,
-    audienceOf: lessonAudienceIds,
-    teacherIdOf: (lesson) =>
-      embeddedTeacher(
-        (lesson as { teacher_teaching_assignments?: unknown }).teacher_teaching_assignments
-      )?.id ?? null,
-  });
 
   const subjects = [...new Set(lessons.map((l) => parentName(l)))].sort((a, b) =>
     a.localeCompare(b, "he")
@@ -461,6 +368,7 @@ export default async function MakeupPage({ searchParams }: Props) {
     .filter((s) => matchesChetz(s.studentId))
     .map((s) => ({
       studentId: s.studentId,
+      studentClassId: yearData.currentClassIdByStudent.get(s.studentId) ?? null,
       lessonId: s.lessonId,
       subject: s.subject,
       absencePercent: s.absencePercent,
@@ -485,7 +393,7 @@ export default async function MakeupPage({ searchParams }: Props) {
     <div className="flex flex-col gap-stack_lg">
       <PageHeader
         title="ניהול מבחני השלמה"
-        description="ברשימה: כל התלמידות עם היעדרות מעל 60% בכל שיעור חורג. ביצירה מוצגים רק השיעורים הבעייתיים של התלמידה. אחוז מתוך מפגשים שסומנו בלבד."
+        description="ברשימה: כל התלמידות עם היעדרות מעל 60%. ביצירה: תלמידה או כיתה שלמה. נדרש = כמה מבחנים צריך. הושלם = כמה כבר עשתה. «עדכון» שומר שינוי בשורה קיימת."
         size="headline"
       />
 
@@ -668,11 +576,17 @@ export default async function MakeupPage({ searchParams }: Props) {
               students={[...students]
                 .filter((s) => matchesChetz(s.id))
                 .sort(compareByFamilyName)
-                .map((s) => ({ id: s.id, full_name: s.full_name }))}
+                .map((s) => ({
+                  id: s.id,
+                  full_name: s.full_name,
+                  classId: yearData.currentClassIdByStudent.get(s.id) ?? null,
+                }))}
+              classes={classes.map((c) => ({ id: c.id, name: c.name }))}
               lessons={createLessons}
               examDates={examDateOptions}
               examPrices={examPriceOptions}
               defaultStudentId={params.studentId}
+              defaultClassId={params.classId}
             />
           </Section>
         </div>

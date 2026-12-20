@@ -86,17 +86,21 @@ export function computeStudentLessonStats(input: {
   teacherIdOf: (lesson: LessonRow) => string | null;
 }): MakeupLessonStat[] {
   const lessonById = new Map(input.lessons.map((l) => [l.id, l]));
-  const attendanceByStudent = new Map<string, AttendanceRow[]>();
+  const attendanceByStudentOcc = new Map<string, string>();
   for (const a of input.attendance) {
-    const list = attendanceByStudent.get(a.student_id) ?? [];
-    list.push(a);
-    attendanceByStudent.set(a.student_id, list);
+    attendanceByStudentOcc.set(`${a.student_id}::${a.lesson_occurrence_id}`, a.status);
   }
   const placementsByStudent = new Map<string, Placement[]>();
   for (const p of input.placements) {
     const list = placementsByStudent.get(p.student_id) ?? [];
     list.push(p);
     placementsByStudent.set(p.student_id, list);
+  }
+  const occurrencesByLesson = new Map<string, Occurrence[]>();
+  for (const occurrence of input.occurrences) {
+    const list = occurrencesByLesson.get(occurrence.lesson_id) ?? [];
+    list.push(occurrence);
+    occurrencesByLesson.set(occurrence.lesson_id, list);
   }
 
   const groups = new Map<
@@ -136,13 +140,16 @@ export function computeStudentLessonStats(input: {
       return Number(rule?.max_allowed_absence_percent) || 20;
     });
     const max = Math.min(...percents);
-    const studentAtt = attendanceByStudent.get(g.studentId) ?? [];
     const studentPlacements = placementsByStudent.get(g.studentId) ?? [];
     const lessonIds = new Set(g.lessonsInGroup.map((l) => l.id));
     const linkByLesson = new Map(g.links.map((link) => [link.lesson_id, link]));
+    const groupOccurrences: Occurrence[] = [];
+    for (const lessonId of lessonIds) {
+      const rows = occurrencesByLesson.get(lessonId);
+      if (rows) groupOccurrences.push(...rows);
+    }
 
-    const eligible = input.occurrences
-      .filter((o) => lessonIds.has(o.lesson_id))
+    const eligible = groupOccurrences
       .filter((o) => {
         const date = o.occurrence_date;
         const inPlacement = studentPlacements.some((p) =>
@@ -157,7 +164,7 @@ export function computeStudentLessonStats(input: {
         occurrenceId: o.id,
         occurrenceDate: o.occurrence_date,
         status: o.status,
-        attendanceStatus: studentAtt.find((a) => a.lesson_occurrence_id === o.id)?.status as
+        attendanceStatus: attendanceByStudentOcc.get(`${g.studentId}::${o.id}`) as
           | AttendanceStatus
           | undefined,
       }));
