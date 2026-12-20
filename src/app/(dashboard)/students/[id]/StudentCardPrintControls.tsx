@@ -24,6 +24,7 @@ type DetailFieldId = (typeof DETAIL_FIELDS)[number]["id"];
 
 const SECTION_OPTS = [
   { id: "profile", label: "פרטי תלמידה" },
+  { id: "personalNote", label: "הערה אישית" },
   { id: "attendance", label: "אחוזי נוכחות" },
   { id: "makeup", label: "הנחיית מבחנים" },
 ] as const;
@@ -55,6 +56,7 @@ export function StudentCardPrintControls({
   );
   const [sections, setSections] = useState<Record<SectionId, boolean>>({
     profile: true,
+    personalNote: true,
     attendance: true,
     makeup: true,
   });

@@ -24,7 +24,7 @@ export function ReportPrintHeader({
 }: ReportPrintHeaderProps) {
   const noteText = (note ?? "").trim();
   return (
-    <header className="mb-4 hidden print:block">
+    <header className="mb-3 hidden print:block">
       <div className="flex items-start justify-between gap-3 border-b-[3px] border-primary pb-2">
         <div className="flex min-w-0 items-start gap-3">
           {/* eslint-disable-next-line @next/next/no-img-element */}
@@ -86,7 +86,7 @@ interface ReportPrintFooterProps {
 
 export function ReportPrintFooter({ studentCount }: ReportPrintFooterProps) {
   return (
-    <footer className="mt-8 hidden break-inside-avoid print:block">
+    <footer className="mt-6 hidden break-inside-avoid print:block">
       <p className="text-caption text-on-surface-variant">
         {studentCount.toLocaleString("he-IL")} תלמידות בדוח · כל שני איחורים = חיסור אחד · מעל
         20%/40%/60% → מבחני בקיאות לפי הכלל

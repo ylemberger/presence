@@ -36,6 +36,7 @@
 - מכנה לאחוז היעדרות: רק מופעים **שסומנו** (`present`/`absent`/`late`) בתוקף שיבוץ + שיוך שיעור. מופע בלי סימון לא נכנס לחישוב. פירוט: [`.cursor/rules/absence-percent-marked-only.mdc`](.cursor/rules/absence-percent-marked-only.mdc).
 - מבחני השלמה לפי אחוז מוחלט: מעל 20%→מבחן 1, מעל 40%→שניים, מעל 60%→חסומה / פנייה להנהלה.
 - **תאריך ומחיר במבחני השלמה:** בהגדרות ממלאים רשימת תאריכים ורשימת מחירים; במסך המבחנים בוחרים מהרשימות. פירוט: [`.cursor/rules/makeup-exam-date-price.mdc`](.cursor/rules/makeup-exam-date-price.mdc).
+- **הדפסת דוחות:** שולי צד צרים. שם שיעור בלי יום/שעה, עם שם מורה. בכרטיס תלמידה אפשר לבחור אם להדפיס הערה אישית. פירוט: [`.cursor/rules/reports-print.mdc`](.cursor/rules/reports-print.mdc).
 - כל שינוי נרשם ב-`attendance_change_log` (טריגר DB).
 
 ## קוד

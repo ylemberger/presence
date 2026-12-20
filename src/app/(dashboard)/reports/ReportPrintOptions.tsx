@@ -24,7 +24,7 @@ const STUDENT_COLS = [
 const LESSON_COLS = [
   { id: "subject", label: "שיעור", defaultOn: true },
   { id: "teacher", label: "מורה", defaultOn: true },
-  { id: "day", label: "יום", defaultOn: true },
+  { id: "day", label: "יום", defaultOn: false },
   { id: "billing", label: "סוג", defaultOn: false },
   { id: "total", label: "מופעים", defaultOn: true },
   { id: "present", label: "נוכחת", defaultOn: true },

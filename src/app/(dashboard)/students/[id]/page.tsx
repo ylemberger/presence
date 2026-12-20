@@ -17,7 +17,6 @@ import {
   audienceMapFromRows,
   studentMatchesLesson,
 } from "@/lib/lessons/autoAssign";
-import { formatLessonOptionLabel } from "@/lib/lessons/hours";
 import { formatSubjectLessonLabel } from "@/lib/lessons/subject-label";
 import { LeaveStudentButton } from "./LeaveStudentButton";
 import { StudentEditDetails } from "./StudentEditDetails";
@@ -75,6 +74,15 @@ function embeddedName(
   if (!value) return null;
   if (Array.isArray(value)) return value[0]?.name ?? null;
   return value.name ?? null;
+}
+
+function teacherFullName(ta: unknown): string {
+  const assignment = Array.isArray(ta) ? ta[0] : ta;
+  if (!assignment || typeof assignment !== "object") return "";
+  const teachers = (assignment as { teachers?: unknown }).teachers;
+  const teacher = Array.isArray(teachers) ? teachers[0] : teachers;
+  if (!teacher || typeof teacher !== "object") return "";
+  return String((teacher as { full_name?: string }).full_name ?? "");
 }
 
 export default async function StudentDetailPage({ params }: Props) {
@@ -187,6 +195,7 @@ export default async function StudentDetailPage({ params }: Props) {
   let subjectStats: Array<{
     unitKey: string;
     subject: string;
+    teacherName: string;
     lessonNames: string;
     totalRequired: number;
     absentCount: number;
@@ -225,7 +234,7 @@ export default async function StudentDetailPage({ params }: Props) {
       supabase
         .from("lessons")
         .select(
-          "id, subject, subject_id, day_of_week, lesson_number, period_count, billing_type, for_psychology, grade_id, class_id, track_id, specialization_id, attendance_rule_id, attendance_rules(name, max_allowed_absence_percent), subjects(name)"
+          "id, subject, subject_id, day_of_week, lesson_number, period_count, billing_type, for_psychology, grade_id, class_id, track_id, specialization_id, attendance_rule_id, attendance_rules(name, max_allowed_absence_percent), subjects(name), teacher_teaching_assignments(teacher_id, teachers(full_name))"
         )
         .eq("academic_year_id", activeYear.id)
         .order("subject"),
@@ -459,6 +468,7 @@ export default async function StudentDetailPage({ params }: Props) {
         string,
         {
           name: string;
+          teacherName: string;
           lessonNames: Set<string>;
           rows: Array<{
             occurrenceId: string;
@@ -498,14 +508,8 @@ export default async function StudentDetailPage({ params }: Props) {
           embeddedName(occLesson?.subjects) ??
           embeddedName(catalog?.subjects as { name?: string } | { name?: string }[] | null);
         const shortName = occLesson?.subject || String(catalog?.subject ?? "");
-        const label = formatLessonOptionLabel({
-          subject: shortName,
-          subjectName: parentName,
-          day_of_week: (catalog?.day_of_week as number | null) ?? null,
-          lesson_number: (catalog?.lesson_number as number | null) ?? null,
-          period_count: (catalog?.period_count as number | null) ?? 1,
-          billing_type: (catalog?.billing_type as string | null) ?? null,
-        });
+        const label = formatSubjectLessonLabel(parentName, shortName);
+        const teacherName = teacherFullName(catalog?.teacher_teaching_assignments);
         const fromOcc = ruleFromEmbedded(occLesson?.attendance_rules);
         const fromCatalog = ruleFromEmbedded(
           catalog?.attendance_rules as
@@ -521,11 +525,13 @@ export default async function StudentDetailPage({ params }: Props) {
         const key = `lesson:${lessonId}`;
         const bucket = byUnit.get(key) ?? {
           name: label || "ללא",
+          teacherName,
           lessonNames: new Set<string>(),
           rows: [],
           maxAllowed: null as number | null,
           ruleName: null as string | null,
         };
+        if (!bucket.teacherName && teacherName) bucket.teacherName = teacherName;
         bucket.maxAllowed =
           bucket.maxAllowed == null ? resolvedMax : Math.min(bucket.maxAllowed, resolvedMax);
         bucket.ruleName = ruleName ?? bucket.ruleName;
@@ -575,6 +581,7 @@ export default async function StudentDetailPage({ params }: Props) {
         return {
           unitKey,
           subject: bucket.name,
+          teacherName: bucket.teacherName,
           lessonNames: extraLessons.join(", "),
           ...summary,
           maxAllowed,
@@ -693,7 +700,7 @@ export default async function StudentDetailPage({ params }: Props) {
     : activeYear?.name;
 
   return (
-    <div className="flex flex-col gap-gutter">
+    <div className="print-sheet flex flex-col gap-gutter">
       <StudentCardPrintControls
         studentName={displayName}
         subtitle={printSubtitle}
@@ -745,11 +752,13 @@ export default async function StudentDetailPage({ params }: Props) {
                   </span>
                 )}
               </div>
-              <StudentPersonalNote
-                studentId={id}
-                note={student.personal_note ?? null}
-                compact
-              />
+              <div data-print-section="personalNote">
+                <StudentPersonalNote
+                  studentId={id}
+                  note={student.personal_note ?? null}
+                  compact
+                />
+              </div>
 
               {currentPlacement && (
                 <p className="mt-1 text-[12px] leading-snug text-on-surface-variant">
@@ -858,6 +867,11 @@ export default async function StudentDetailPage({ params }: Props) {
                   <TableRow key={row.unitKey}>
                     <TableCell compact className="font-semibold text-primary">
                       <div>{row.subject}</div>
+                      {row.teacherName ? (
+                        <div className="report-teacher-name mt-0.5 text-[12px] font-semibold text-on-surface print:text-[10px]">
+                          מורה: {row.teacherName}
+                        </div>
+                      ) : null}
                       {row.lessonNames ? (
                         <div className="mt-0.5 font-caption text-caption font-normal text-on-surface-variant">
                           {row.lessonNames}

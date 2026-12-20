@@ -158,7 +158,7 @@ body {
     background: white !important;
     color: #181c1c;
     margin: 0 !important;
-    padding: 12mm 14mm !important;
+    padding: 8mm 6mm !important;
     print-color-adjust: exact;
     -webkit-print-color-adjust: exact;
   }
@@ -196,6 +196,19 @@ body {
 
   .seminar-print-note {
     break-inside: avoid;
+  }
+
+  .print-sheet table th,
+  .print-sheet table td {
+    padding-inline: 0.3rem;
+    padding-block: 0.18rem;
+    font-size: 10px;
+    line-height: 1.25;
+  }
+
+  .print-sheet .report-teacher-name {
+    color: #181c1c !important;
+    font-weight: 600;
   }
 
   thead {

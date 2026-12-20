@@ -90,6 +90,11 @@ function lessonOptionLabel(
     .join(" · ");
 }
 
+function lessonPrintLabel(subject: string, lessonName: string, teacherName: string): string {
+  const name = formatSubjectLessonLabel(subject, lessonName);
+  return teacherName ? `${name} · ${teacherName}` : name;
+}
+
 function statusLabel(status: AttendanceStatus | undefined): string {
   return status ? ATTENDANCE_STATUS_LABELS[status] : "לא סומן";
 }
@@ -735,12 +740,10 @@ export default async function ReportsPage({ searchParams }: Props) {
   const printTitle = singleStudentName
     ? `דוח נוכחות · ${singleStudentName} · ${activeYear.name}`
     : selectedLessonMeta
-      ? `דוח נוכחות · ${lessonOptionLabel(
+      ? `דוח נוכחות · ${lessonPrintLabel(
           selectedLessonMeta.subject,
-          selectedLessonMeta.teacherName,
-          selectedLessonMeta.dayOfWeek,
-          selectedLessonMeta.lessonNumber,
-          selectedLessonMeta.periodCount
+          selectedLessonMeta.lessonName,
+          selectedLessonMeta.teacherName
         )} · ${activeYear.name}`
     : filterTeacherName
       ? `דוח נוכחות · ${filterTeacherName} · ${activeYear.name}`
@@ -756,12 +759,10 @@ export default async function ReportsPage({ searchParams }: Props) {
   if (selectedLessonMeta) {
     printFilters.push({
       label: "שיעור",
-      value: lessonOptionLabel(
+      value: lessonPrintLabel(
         selectedLessonMeta.subject,
-        selectedLessonMeta.teacherName,
-        selectedLessonMeta.dayOfWeek,
-        selectedLessonMeta.lessonNumber,
-        selectedLessonMeta.periodCount
+        selectedLessonMeta.lessonName,
+        selectedLessonMeta.teacherName
       ),
     });
   }
@@ -790,7 +791,7 @@ export default async function ReportsPage({ searchParams }: Props) {
   }
 
   return (
-    <div className="flex flex-col gap-stack_lg print:gap-4">
+    <div className="print-sheet flex flex-col gap-stack_lg print:gap-3">
       {canPrint && (
         <ReportPrintHeader
           title={printTitle}
@@ -1093,8 +1094,8 @@ export default async function ReportsPage({ searchParams }: Props) {
                         ) : null}
                       </Link>
                     </TableCell>
-                    <TableCell compact className="text-on-surface-variant" data-print-lcol="teacher">
-                      {row.teacherName}
+                    <TableCell compact className="report-teacher-name font-semibold text-on-surface" data-print-lcol="teacher">
+                      {row.teacherName || "—"}
                     </TableCell>
                     <TableCell compact className="text-on-surface-variant" data-print-lcol="day">
                       {row.dayLabel}
