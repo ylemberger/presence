@@ -26,6 +26,11 @@ import { StudentLessonAssignments } from "./StudentLessonAssignments";
 import { StudentPersonalNote } from "./StudentPersonalNote";
 import { FillAttendanceTarget } from "./FillAttendanceTarget";
 import { StudentCardPrintControls } from "./StudentCardPrintControls";
+import {
+  CARD_DETAIL_FIELDS,
+  CARD_DETAIL_SECTIONS,
+  parseHiddenList,
+} from "@/lib/print/card-details";
 import type { AttendanceStatus, ReportPrintNote } from "@/types/database";
 import { cn } from "@/lib/cn";
 import { Icon } from "@/components/ui/Icon";
@@ -36,7 +41,14 @@ import {
 
 interface Props {
   params: { id: string };
-  searchParams?: { personalNote?: string; autoprint?: string; noteId?: string };
+  searchParams?: {
+    personalNote?: string;
+    autoprint?: string;
+    noteId?: string;
+    cardPrint?: string;
+    hideFields?: string;
+    hideSections?: string;
+  };
 }
 
 const PAGE_SIZE = 1000;
@@ -801,6 +813,16 @@ export default async function StudentDetailPage({ params, searchParams }: Props)
         hidePersonalNote={searchParams?.personalNote === "0"}
         autoPrint={searchParams?.autoprint === "1"}
         initialNoteId={searchParams?.noteId}
+        hiddenFieldIds={
+          searchParams?.cardPrint === "1"
+            ? parseHiddenList(searchParams.hideFields ?? "", CARD_DETAIL_FIELDS)
+            : undefined
+        }
+        hiddenSectionIds={
+          searchParams?.cardPrint === "1"
+            ? parseHiddenList(searchParams.hideSections ?? "", CARD_DETAIL_SECTIONS)
+            : undefined
+        }
       >
       <Link
         href="/students"

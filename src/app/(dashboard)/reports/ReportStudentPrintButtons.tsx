@@ -3,6 +3,7 @@
 import { useState } from "react";
 import Link from "next/link";
 import type { ReportPrintNote } from "@/types/database";
+import { useReportCardPrint } from "./ReportCardPrintScope";
 
 const NOTE_KIND_LABEL: Record<string, string> = {
   general: "כללי",
@@ -15,16 +16,16 @@ const NOTE_KIND_LABEL: Record<string, string> = {
 export function ReportStudentPrintButtons({
   studentId,
   studentName,
-  detailHref,
   notes,
 }: {
   studentId: string;
   studentName: string;
-  detailHref: string;
   notes: Pick<ReportPrintNote, "id" | "label" | "kind">[];
 }) {
   const [noteOpen, setNoteOpen] = useState(false);
-  const cardHref = `/students/${studentId}?personalNote=0&autoprint=1`;
+  const cardPrint = useReportCardPrint();
+  const printQuery = cardPrint?.query ?? "personalNote=0";
+  const cardHref = `/students/${studentId}?${printQuery}&autoprint=1`;
 
   return (
     <div className="flex flex-col items-start gap-0.5 print:hidden">
@@ -35,13 +36,14 @@ export function ReportStudentPrintButtons({
       >
         דוח רגיל
       </Link>
-      <Link
-        href={detailHref}
+      <button
+        type="button"
         className="whitespace-nowrap font-caption text-caption text-primary hover:underline"
         title={`הדפסת דוח מפורט · ${studentName}`}
+        onClick={() => cardPrint?.printStudentDetail(studentId)}
       >
         דוח מפורט
-      </Link>
+      </button>
       <button
         type="button"
         className="whitespace-nowrap font-caption text-caption text-primary hover:underline"
@@ -59,7 +61,7 @@ export function ReportStudentPrintButtons({
             const noteId = event.target.value;
             if (!noteId) return;
             window.location.assign(
-              `/students/${studentId}?personalNote=0&autoprint=1&noteId=${encodeURIComponent(noteId)}`
+              `/students/${studentId}?${printQuery}&autoprint=1&noteId=${encodeURIComponent(noteId)}`
             );
           }}
         >

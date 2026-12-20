@@ -1,10 +1,14 @@
 "use client";
 
 import { useMemo, useState } from "react";
+import { useReportCardPrint } from "./ReportCardPrintScope";
 
 export type ReportDetailDate = {
   key: string;
   label: string;
+  dateLabel: string;
+  statusLabel: string;
+  isoDate: string;
 };
 
 export type ReportDetailLesson = {
@@ -29,11 +33,59 @@ export function ReportDetailPrint({ students }: { students: ReportDetailStudent[
   const [open, setOpen] = useState(false);
   const [hiddenDateKeys, setHiddenDateKeys] = useState<string[]>([]);
   const hidden = useMemo(() => new Set(hiddenDateKeys), [hiddenDateKeys]);
-  const css = hiddenDateKeys
-    .map((key) => `[data-print-detail-date="${cssAttrValue(key)}"]{display:none!important}`)
-    .join("");
+  const focusStudentId = useReportCardPrint()?.printStudentId ?? null;
+  const visibleStudents = focusStudentId
+    ? students.filter((student) => student.studentId === focusStudentId)
+    : students;
+  const css = [
+    ...hiddenDateKeys.map(
+      (key) => `[data-print-detail-date="${cssAttrValue(key)}"]{display:none!important}`
+    ),
+    `@media print {
+      .detail-print-student { margin: 0 0 10mm; }
+      .detail-print-student + .detail-print-student { break-before: page; }
+      .detail-print-name {
+        margin: 0 0 3mm;
+        padding: 0 0 2mm;
+        border-bottom: 1.5px solid #1b4d4a;
+        font-size: 16px;
+        font-weight: 700;
+        color: #1b4d4a;
+      }
+      .detail-print-table {
+        width: 100%;
+        border-collapse: collapse;
+        table-layout: fixed;
+      }
+      .detail-print-table th,
+      .detail-print-table td {
+        border: 1px solid #b7c0bf;
+        padding: 2.2mm 2.4mm !important;
+        font-size: 11.5px !important;
+        line-height: 1.35 !important;
+        text-align: right;
+        vertical-align: top;
+      }
+      .detail-print-table th {
+        background: #eef3f2 !important;
+        font-weight: 700;
+        color: #1b4d4a;
+      }
+      .detail-print-table .detail-print-lesson {
+        width: 38%;
+        font-weight: 600;
+      }
+      .detail-print-table .detail-print-teacher { width: 24%; }
+      .detail-print-table .detail-print-date { width: 24%; }
+      .detail-print-table .detail-print-status { width: 14%; }
+      .detail-print-summary td {
+        background: #f6f8f8 !important;
+        font-weight: 600;
+      }
+    }`,
+  ].join("");
 
-  if (students.length === 0) {
+  if (visibleStudents.length === 0) {
     return (
       <div data-print-detailed className="hidden print:block">
         <p className="text-body-md text-on-surface-variant">אין חיסורים או איחורים לפי הסינון.</p>
@@ -54,7 +106,7 @@ export function ReportDetailPrint({ students }: { students: ReportDetailStudent[
         </button>
         {open ? (
           <div className="mt-2 max-h-64 overflow-y-auto rounded-lg border border-outline-variant/40 p-3">
-            {students.map((student) => (
+            {visibleStudents.map((student) => (
               <div key={student.studentId} className="mb-3 last:mb-0">
                 <p className="font-label-md text-label-md text-primary">{student.studentName}</p>
                 {student.lessons.map((lesson) => (
@@ -92,33 +144,54 @@ export function ReportDetailPrint({ students }: { students: ReportDetailStudent[
       </div>
 
       <div data-print-detailed className="hidden print:block">
-        <h2 className="mb-2 font-title-lg text-title-lg text-primary">דוח מפורט · חיסורים ואיחורים</h2>
-        {students.map((student) => (
-          <section key={student.studentId} className="mb-3 break-inside-avoid">
-            <p className="font-label-md text-label-md text-primary">{student.studentName}</p>
-            {student.lessons.map((lesson) => (
-              <div
-                key={`${student.studentId}-${lesson.lessonId}`}
-                data-print-detail-lesson={lesson.lessonId}
-                data-print-lesson={lesson.lessonId}
-                className="mt-1"
-              >
-                <p className="text-caption font-semibold text-on-surface">
-                  {lesson.subject}
-                  {lesson.teacherName ? ` · ${lesson.teacherName}` : ""}
-                </p>
-                <ul className="ms-4 list-disc text-caption text-on-surface">
-                  {lesson.dates.map((item) => (
-                    <li key={item.key} data-print-detail-date={item.key}>
-                      {item.label}
-                    </li>
-                  ))}
-                </ul>
-                {lesson.poolSummary ? (
-                  <p className="mt-0.5 text-caption text-on-surface-variant">{lesson.poolSummary}</p>
-                ) : null}
-              </div>
-            ))}
+        <h2 className="mb-3 font-title-lg text-title-lg text-primary">דוח מפורט · חיסורים ואיחורים</h2>
+        {visibleStudents.map((student) => (
+          <section
+            key={student.studentId}
+            data-print-detail-student={student.studentId}
+            className="detail-print-student"
+          >
+            <p className="detail-print-name">{student.studentName}</p>
+            <table className="detail-print-table">
+              <thead>
+                <tr>
+                  <th className="detail-print-lesson">שיעור</th>
+                  <th className="detail-print-teacher">מורה</th>
+                  <th className="detail-print-date">תאריך</th>
+                  <th className="detail-print-status">סטטוס</th>
+                </tr>
+              </thead>
+              <tbody>
+                {student.lessons.flatMap((lesson) => {
+                  const rows = lesson.dates.map((item) => (
+                    <tr
+                      key={item.key}
+                      data-print-detail-date={item.key}
+                      data-print-detail-lesson={lesson.lessonId}
+                      data-print-lesson={lesson.lessonId}
+                    >
+                      <td className="detail-print-lesson">{lesson.subject}</td>
+                      <td className="detail-print-teacher">{lesson.teacherName || "—"}</td>
+                      <td className="detail-print-date">{item.dateLabel}</td>
+                      <td className="detail-print-status">{item.statusLabel}</td>
+                    </tr>
+                  ));
+                  if (lesson.poolSummary) {
+                    rows.push(
+                      <tr
+                        key={`${student.studentId}-${lesson.lessonId}-pool`}
+                        className="detail-print-summary"
+                        data-print-detail-lesson={lesson.lessonId}
+                        data-print-lesson={lesson.lessonId}
+                      >
+                        <td colSpan={4}>{lesson.poolSummary}</td>
+                      </tr>
+                    );
+                  }
+                  return rows;
+                })}
+              </tbody>
+            </table>
           </section>
         ))}
       </div>

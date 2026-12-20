@@ -19,6 +19,7 @@ import { ReportsFilter } from "./ReportsFilter";
 import { ExportCsvButton } from "./ExportCsvButton";
 import { ReportPrintFooter, ReportPrintHeader } from "./ReportPrintChrome";
 import { ReportPrintOptions } from "./ReportPrintOptions";
+import { ReportCardPrintProvider } from "./ReportCardPrintScope";
 import { ReportStudentPrintButtons } from "./ReportStudentPrintButtons";
 import { ReportDetailPrint, type ReportDetailStudent } from "./ReportDetailPrint";
 import { StudentTrendChart } from "./StudentTrendChart";
@@ -667,15 +668,27 @@ export default async function ReportsPage({ searchParams }: Props) {
 
         const detailByLesson = new Map<
           string,
-          { dates: { key: string; label: string }[] }
+          {
+            dates: {
+              key: string;
+              label: string;
+              dateLabel: string;
+              statusLabel: string;
+              isoDate: string;
+            }[];
+          }
         >();
         for (const e of eligibleWithAttendance) {
           if (e.attendanceStatus === "absent" || e.attendanceStatus === "late") {
             const bucket = detailByLesson.get(e.lessonId) ?? { dates: [] };
             const statusText = e.attendanceStatus === "absent" ? "נעדרה" : "איחור";
+            const dateLabel = formatHebrewDate(e.occurrenceDate);
             bucket.dates.push({
               key: `${studentId}|${e.lessonId}|${e.occurrenceId}`,
-              label: `${formatHebrewDate(e.occurrenceDate)} · ${statusText}`,
+              label: `${dateLabel} · ${statusText}`,
+              dateLabel,
+              statusLabel: statusText,
+              isoDate: e.occurrenceDate,
             });
             detailByLesson.set(e.lessonId, bucket);
           }
@@ -742,7 +755,7 @@ export default async function ReportsPage({ searchParams }: Props) {
           for (const lessonId of lessonIdsForDetail) {
             const meta = lessonCatalog.get(lessonId);
             const dates = (detailByLesson.get(lessonId)?.dates ?? []).sort((a, b) =>
-              a.label.localeCompare(b.label, "he")
+              a.isoDate.localeCompare(b.isoDate)
             );
             detailLessonsForStudent.push({
               lessonId,
@@ -957,6 +970,9 @@ export default async function ReportsPage({ searchParams }: Props) {
   }
 
   return (
+    <ReportCardPrintProvider
+      initialPrintMode={params.printMode === "detail" ? "detail" : "regular"}
+    >
     <div className="print-sheet flex flex-col gap-stack_lg print:gap-3">
       {canPrint && (
         <ReportPrintHeader
@@ -1213,7 +1229,6 @@ export default async function ReportsPage({ searchParams }: Props) {
                     <ReportStudentPrintButtons
                       studentId={row.studentId}
                       studentName={row.studentName}
-                      detailHref={buildStudentDetailHref(params, row.studentId)}
                       notes={printNotes}
                     />
                   </TableCell>
@@ -1533,5 +1548,6 @@ export default async function ReportsPage({ searchParams }: Props) {
         </>
       )}
     </div>
+    </ReportCardPrintProvider>
   );
 }

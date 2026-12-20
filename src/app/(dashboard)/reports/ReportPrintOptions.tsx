@@ -6,6 +6,11 @@ import { PrintButton } from "@/components/ui/PrintButton";
 import { AutoPrint } from "@/components/print/AutoPrint";
 import { Icon } from "@/components/ui/Icon";
 import type { ReportPrintNote } from "@/types/database";
+import {
+  CARD_DETAIL_FIELDS,
+  CARD_DETAIL_SECTIONS,
+  useReportCardPrint,
+} from "./ReportCardPrintScope";
 
 export type PrintLessonOption = {
   id: string;
@@ -100,7 +105,10 @@ export function ReportPrintOptions({
   const [detailsOpen, setDetailsOpen] = useState(false);
   const [hiddenLessonIds, setHiddenLessonIds] = useState<string[]>([]);
   const [lessonQuery, setLessonQuery] = useState("");
-  const [printMode, setPrintMode] = useState<"regular" | "detail">(initialPrintMode);
+  const cardPrint = useReportCardPrint();
+  const [localPrintMode, setLocalPrintMode] = useState<"regular" | "detail">(initialPrintMode);
+  const printMode = cardPrint?.printMode ?? localPrintMode;
+  const setPrintMode = cardPrint?.setPrintMode ?? setLocalPrintMode;
   const [hiddenDetailLessonIds, setHiddenDetailLessonIds] = useState<string[]>([]);
 
   const lessonIdsKey = lessons.map((lesson) => lesson.id).join("|");
@@ -144,6 +152,9 @@ export function ReportPrintOptions({
     printMode === "detail"
       ? `[data-print-regular]{display:none!important}[data-print-detailed]{display:block!important}`
       : `[data-print-detailed]{display:none!important}`,
+    cardPrint?.printStudentId
+      ? `[data-print-detail-student]{display:none!important}[data-print-detail-student="${cssAttrValue(cardPrint.printStudentId)}"]{display:block!important}`
+      : "",
     ...hiddenDetailLessonIds.map(
       (id) => `[data-print-detail-lesson="${cssAttrValue(id)}"]{display:none!important}`
     ),
@@ -200,6 +211,47 @@ export function ReportPrintOptions({
           </div>
         </div>
         {autoPrint && canPrint ? <AutoPrint enabled documentTitle={printTitle} /> : null}
+
+        {cardPrint ? (
+          <div className="border-t border-outline-variant/30 px-3 py-3">
+            <p className="mb-1 font-label-md text-label-md text-primary">הסתרת פרטים</p>
+            <p className="mb-2 font-caption text-caption text-on-surface-variant">
+              מה שמסומן כאן חל על כל התלמידות בסינון הזה, ב«דוח רגיל» וב«הערה הדפסה».
+            </p>
+            <div className="flex flex-wrap gap-3">
+              {CARD_DETAIL_SECTIONS.map((section) => (
+                <label
+                  key={section.id}
+                  className="inline-flex items-center gap-1.5 text-caption text-on-surface"
+                >
+                  <input
+                    type="checkbox"
+                    checked={cardPrint.sections[section.id]}
+                    onChange={(e) => cardPrint.setSection(section.id, e.target.checked)}
+                  />
+                  {section.label}
+                </label>
+              ))}
+            </div>
+            {cardPrint.sections.profile ? (
+              <div className="mt-2 flex flex-wrap gap-3">
+                {CARD_DETAIL_FIELDS.map((field) => (
+                  <label
+                    key={field.id}
+                    className="inline-flex items-center gap-1.5 text-caption text-on-surface"
+                  >
+                    <input
+                      type="checkbox"
+                      checked={cardPrint.fields[field.id]}
+                      onChange={(e) => cardPrint.setField(field.id, e.target.checked)}
+                    />
+                    {field.label}
+                  </label>
+                ))}
+              </div>
+            ) : null}
+          </div>
+        ) : null}
 
         {panelOpen ? (
           <div className="flex flex-col gap-3 border-t border-outline-variant/30 px-3 py-3">

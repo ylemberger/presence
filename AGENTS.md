@@ -46,6 +46,9 @@
 - **הסתרת שיעורים בהדפסה:** לפני הדפסת דוח אפשר להסיר שיעורים מהדף המודפס. במסך הם נשארים. פירוט: [`.cursor/rules/report-print-hide-lessons.mdc`](.cursor/rules/report-print-hide-lessons.mdc).
 - **דוח מפורט והדפסה משורה:** דוח מפורט רק לחיסורים ואיחורים עם תאריכים, כפתור הסתר לשיעור/מקצוע נבחר, וכפתורי הדפסה בשורת תלמידה בלי הערה אישית. פירוט: [`.cursor/rules/report-print-detail-and-row-buttons.mdc`](.cursor/rules/report-print-detail-and-row-buttons.mdc).
 - **שורה בדוח:** במקום «דוח נוכחות» יש «דוח מפורט», ולידו «הערה הדפסה» מההגדרות. פירוט: [`.cursor/rules/report-row-detail-and-print-note.mdc`](.cursor/rules/report-row-detail-and-print-note.mdc).
+- **הסתרת פרטים בדוח:** בחירה אחת בחוץ חלה על כל התלמידות בסינון. פירוט: [`.cursor/rules/report-shared-detail-hide.mdc`](.cursor/rules/report-shared-detail-hide.mdc).
+- **דוח מפורט משורה:** אותו דוח מפורט שבתוך ההדפסה, רק לתלמידה של השורה, מהנתונים שכבר נטענו. פירוט: [`.cursor/rules/report-row-detail-same-as-inside.mdc`](.cursor/rules/report-row-detail-same-as-inside.mdc).
+- **טבלת דוח מפורט:** ההדפסה היא טבלה של שיעור, מורה, תאריך וסטטוס, על עמודים רגילים. פירוט: [`.cursor/rules/report-detail-print-table.mdc`](.cursor/rules/report-detail-print-table.mdc).
 - כל שינוי נרשם ב-`attendance_change_log` (טריגר DB).
 
 ## קוד

@@ -7,30 +7,19 @@ import { AutoPrint } from "@/components/print/AutoPrint";
 import { SeminarPrintHeader } from "@/components/print/SeminarPrintHeader";
 import { Icon } from "@/components/ui/Icon";
 import type { ReportPrintNote } from "@/types/database";
+import {
+  CARD_DETAIL_FIELDS,
+  CARD_DETAIL_SECTIONS,
+  type CardDetailFieldId,
+  type CardDetailSectionId,
+  defaultCardFields,
+  flagsFromHidden,
+} from "@/lib/print/card-details";
 
-const DETAIL_FIELDS = [
-  { id: "identity", label: "מ.ז." },
-  { id: "cohort", label: "מחזור" },
-  { id: "city", label: "עיר" },
-  { id: "address", label: "כתובת" },
-  { id: "birth", label: "תאריכי לידה" },
-  { id: "phone", label: "טלפון" },
-  { id: "fatherPhone", label: "פל׳ אב" },
-  { id: "motherPhone", label: "פל׳ אם" },
-  { id: "studentPhone", label: "פל׳ תלמידה" },
-  { id: "highSchool", label: "תיכון" },
-] as const;
-
-type DetailFieldId = (typeof DETAIL_FIELDS)[number]["id"];
-
-const SECTION_OPTS = [
-  { id: "profile", label: "פרטי תלמידה" },
-  { id: "personalNote", label: "הערה אישית" },
-  { id: "attendance", label: "אחוזי נוכחות" },
-  { id: "makeup", label: "הנחיית מבחנים" },
-] as const;
-
-type SectionId = (typeof SECTION_OPTS)[number]["id"];
+const DETAIL_FIELDS = CARD_DETAIL_FIELDS;
+type DetailFieldId = CardDetailFieldId;
+const SECTION_OPTS = CARD_DETAIL_SECTIONS;
+type SectionId = CardDetailSectionId;
 
 const NOTE_KIND_LABEL: Record<string, string> = {
   general: "כללי",
@@ -47,6 +36,8 @@ export function StudentCardPrintControls({
   hidePersonalNote = false,
   autoPrint = false,
   initialNoteId = "",
+  hiddenFieldIds,
+  hiddenSectionIds,
   children,
 }: {
   studentName: string;
@@ -55,18 +46,22 @@ export function StudentCardPrintControls({
   hidePersonalNote?: boolean;
   autoPrint?: boolean;
   initialNoteId?: string;
+  hiddenFieldIds?: string[];
+  hiddenSectionIds?: string[];
   children: ReactNode;
 }) {
   const [panelOpen, setPanelOpen] = useState(false);
   const [fields, setFields] = useState<Record<DetailFieldId, boolean>>(() =>
-    Object.fromEntries(DETAIL_FIELDS.map((f) => [f.id, true])) as Record<DetailFieldId, boolean>
+    flagsFromHidden(DETAIL_FIELDS, hiddenFieldIds, defaultCardFields())
   );
-  const [sections, setSections] = useState<Record<SectionId, boolean>>({
-    profile: true,
-    personalNote: !hidePersonalNote,
-    attendance: true,
-    makeup: true,
-  });
+  const [sections, setSections] = useState<Record<SectionId, boolean>>(() =>
+    flagsFromHidden(SECTION_OPTS, hiddenSectionIds, {
+      profile: true,
+      personalNote: !hidePersonalNote,
+      attendance: true,
+      makeup: true,
+    })
+  );
   const [noteId, setNoteId] = useState<string>(initialNoteId);
   const [detailsOpen, setDetailsOpen] = useState(false);
 
