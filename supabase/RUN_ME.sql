@@ -942,6 +942,37 @@ analyze lesson_occurrences;
 analyze attendance;
 analyze student_lesson_assignments;
 
+-- ========== תאריכי ומחירי מבחני השלמה (046) ==========
+create table if not exists public.makeup_exam_dates (
+  id uuid primary key default gen_random_uuid(),
+  academic_year_id uuid not null references public.academic_years(id) on delete cascade,
+  exam_date date not null,
+  created_at timestamptz not null default now(),
+  unique (academic_year_id, exam_date)
+);
+
+create table if not exists public.makeup_exam_prices (
+  id uuid primary key default gen_random_uuid(),
+  academic_year_id uuid not null references public.academic_years(id) on delete cascade,
+  amount numeric(10, 2) not null check (amount >= 0),
+  created_at timestamptz not null default now(),
+  unique (academic_year_id, amount)
+);
+
+alter table public.makeup_exams
+  add column if not exists exam_date_id uuid references public.makeup_exam_dates(id);
+
+alter table public.makeup_exams
+  add column if not exists exam_price_id uuid references public.makeup_exam_prices(id);
+
+alter table public.makeup_exam_dates enable row level security;
+alter table public.makeup_exam_dates force row level security;
+alter table public.makeup_exam_prices enable row level security;
+alter table public.makeup_exam_prices force row level security;
+
+grant select, insert, update, delete on table public.makeup_exam_dates to authenticated;
+grant select, insert, update, delete on table public.makeup_exam_prices to authenticated;
+
 notify pgrst, 'reload schema';
 
 -- סיום

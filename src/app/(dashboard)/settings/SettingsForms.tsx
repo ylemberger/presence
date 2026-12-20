@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/Button";
 import { ActionSubmitButton } from "@/components/ui/ActionSubmitButton";
 import { Input, Select } from "@/components/ui/Input";
 import { HebrewDateRangePicker } from "@/components/ui/HebrewDateRangePicker";
+import { HebrewDateInput } from "@/components/ui/HebrewDateInput";
 import { RANGE_TYPE_LABELS } from "@/lib/constants";
 import { FIXED_GRADE_NAMES } from "@/lib/years/grades";
 import type { Grade } from "@/types/database";
@@ -153,6 +154,22 @@ export function SettingsForms({ type, yearId, grades, createAction }: SettingsFo
             required
           />
         </>
+      )}
+
+      {type === "makeup_exam_date" && (
+        <HebrewDateInput label="תאריך מבחן השלמה" name="exam_date" required />
+      )}
+
+      {type === "makeup_exam_price" && (
+        <Input
+          label="מחיר מבחן השלמה"
+          name="amount"
+          type="number"
+          min={0}
+          step="0.01"
+          required
+          placeholder="למשל 50"
+        />
       )}
 
       {(type !== "grade" || missingGrades.length > 0) && (

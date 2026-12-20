@@ -229,6 +229,22 @@ export interface MakeupExam {
   completed_exams: number;
   status: "open" | "done" | "blocked";
   notes: string | null;
+  exam_date_id: string | null;
+  exam_price_id: string | null;
+  created_at: string;
+}
+
+export interface MakeupExamDate {
+  id: string;
+  academic_year_id: string;
+  exam_date: string;
+  created_at: string;
+}
+
+export interface MakeupExamPrice {
+  id: string;
+  academic_year_id: string;
+  amount: number;
   created_at: string;
 }
 
@@ -313,7 +329,17 @@ export interface Database {
       student_lesson_assignments: { Row: StudentLessonAssignment; Insert: Omit<StudentLessonAssignment, "id"> & { id?: string }; Update: Partial<StudentLessonAssignment> };
       attendance: { Row: Attendance; Insert: Omit<Attendance, "id"> & { id?: string }; Update: Partial<Attendance> };
       attendance_change_log: { Row: AttendanceChangeLog; Insert: Omit<AttendanceChangeLog, "id" | "changed_at"> & { id?: string; changed_at?: string }; Update: Partial<AttendanceChangeLog> };
-      makeup_exams: { Row: MakeupExam; Insert: Omit<MakeupExam, "id" | "created_at"> & { id?: string; created_at?: string }; Update: Partial<MakeupExam> };
+      makeup_exams: { Row: MakeupExam; Insert: Omit<MakeupExam, "id" | "created_at" | "exam_date_id" | "exam_price_id"> & { id?: string; created_at?: string; exam_date_id?: string | null; exam_price_id?: string | null }; Update: Partial<MakeupExam> };
+      makeup_exam_dates: {
+        Row: MakeupExamDate;
+        Insert: Omit<MakeupExamDate, "id" | "created_at"> & { id?: string; created_at?: string };
+        Update: Partial<MakeupExamDate>;
+      };
+      makeup_exam_prices: {
+        Row: MakeupExamPrice;
+        Insert: Omit<MakeupExamPrice, "id" | "created_at"> & { id?: string; created_at?: string };
+        Update: Partial<MakeupExamPrice>;
+      };
       report_print_notes: {
         Row: ReportPrintNote;
         Insert: Omit<ReportPrintNote, "id" | "created_at"> & { id?: string; created_at?: string };

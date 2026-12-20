@@ -8,10 +8,14 @@ import { Input, Select } from "@/components/ui/Input";
 import { upsertMakeupExamAction, updateMakeupExamAction } from "../actions";
 import { useAccess } from "@/components/auth/AccessProvider";
 
+export type MakeupCatalogOption = { id: string; label: string };
+
 interface Props {
   yearId: string;
   students: { id: string; full_name: string }[];
   lessons: { id: string; subject: string }[];
+  examDates?: MakeupCatalogOption[];
+  examPrices?: MakeupCatalogOption[];
   preset?: { studentId: string; lessonId: string; requiredExams: number };
   editId?: string;
   editDefaults?: {
@@ -19,6 +23,8 @@ interface Props {
     completed_exams: number;
     status: string;
     notes: string;
+    exam_date_id?: string | null;
+    exam_price_id?: string | null;
   };
   compact?: boolean;
 }
@@ -27,6 +33,8 @@ export function MakeupForms({
   yearId,
   students,
   lessons,
+  examDates = [],
+  examPrices = [],
   preset,
   editId,
   editDefaults,
@@ -38,6 +46,15 @@ export function MakeupForms({
   const [loading, setLoading] = useState(false);
   const [saved, setSaved] = useState(false);
   if (!canWrite) return null;
+
+  const dateOptions = [
+    { value: "", label: "בחרי תאריך" },
+    ...examDates.map((d) => ({ value: d.id, label: d.label })),
+  ];
+  const priceOptions = [
+    { value: "", label: "בחרי מחיר" },
+    ...examPrices.map((p) => ({ value: p.id, label: p.label })),
+  ];
 
   async function handleSubmit(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
@@ -100,6 +117,20 @@ export function MakeupForms({
             { value: "blocked", label: "חסום" },
           ]}
         />
+        <Select
+          label={compact ? undefined : "תאריך"}
+          name="exam_date_id"
+          defaultValue={editDefaults.exam_date_id ?? ""}
+          options={dateOptions}
+          className="min-w-[9rem]"
+        />
+        <Select
+          label={compact ? undefined : "מחיר"}
+          name="exam_price_id"
+          defaultValue={editDefaults.exam_price_id ?? ""}
+          options={priceOptions}
+          className="min-w-[7rem]"
+        />
         <ActionSubmitButton
           size="sm"
           loading={loading}
@@ -161,6 +192,8 @@ export function MakeupForms({
         max={4}
         defaultValue={1}
       />
+      <Select label="תאריך מבחן" name="exam_date_id" options={dateOptions} />
+      <Select label="מחיר מבחן" name="exam_price_id" options={priceOptions} />
       <ActionSubmitButton
         className="mt-1 w-full"
         loading={loading}

@@ -11,6 +11,8 @@ import {
   createSpecializationAction,
   createActivityRangeAction,
   createAttendanceRuleAction,
+  createMakeupExamDateAction,
+  createMakeupExamPriceAction,
   createReportPrintNoteAction,
   deleteAcademicYearAction,
   deleteGradeAction,
@@ -19,6 +21,8 @@ import {
   deleteSpecializationAction,
   deleteActivityRangeAction,
   deleteAttendanceRuleAction,
+  deleteMakeupExamDateAction,
+  deleteMakeupExamPriceAction,
   deleteReportPrintNoteAction,
   updateAcademicYearAction,
   updateGradeAction,
@@ -27,6 +31,8 @@ import {
   updateSpecializationAction,
   updateActivityRangeAction,
   updateAttendanceRuleAction,
+  updateMakeupExamDateAction,
+  updateMakeupExamPriceAction,
   updateReportPrintNoteAction,
 } from "../actions";
 import { SettingsForms } from "./SettingsForms";
@@ -41,9 +47,12 @@ import {
   EditableAttendanceRuleRow,
   EditableClassRow,
   EditableGradeRow,
+  EditableMakeupDateRow,
+  EditableMakeupPriceRow,
   EditableNameRow,
   EditableYearRow,
 } from "./EditableRows";
+import { isMissingMakeupCatalog } from "@/lib/makeup/catalog";
 import { ensureFixedGrades } from "@/lib/years/promote";
 import { isFlexibleActivityRange } from "@/lib/lessons/flexible-range";
 import { filterFixedGrades, isFixedGradeName } from "@/lib/years/grades";
@@ -68,7 +77,7 @@ function SettingsTableHead({ columns }: { columns: string[] }) {
   );
 }
 
-const SETTINGS_TABS = ["year", "structure", "ranges", "holidays", "rules", "printNotes"] as const;
+const SETTINGS_TABS = ["year", "structure", "ranges", "holidays", "rules", "printNotes", "makeup"] as const;
 
 function isIsoDate(value: string | undefined): value is string {
   return Boolean(value && /^\d{4}-\d{2}-\d{2}$/.test(value));
@@ -90,7 +99,7 @@ export default async function SettingsPage({
     await ensureFixedGrades(yearId);
   }
 
-  const [grades, classes, tracks, specializations, ranges, holidays, rules, printNotesRes] =
+  const [grades, classes, tracks, specializations, ranges, holidays, rules, printNotesRes, makeupDatesRes, makeupPricesRes] =
     await Promise.all([
       yearId
         ? supabase.from("grades").select("*").eq("academic_year_id", yearId).order("name")
@@ -116,6 +125,20 @@ export default async function SettingsPage({
       supabase.from("holiday_periods").select("*").order("start_date"),
       supabase.from("attendance_rules").select("*").order("name"),
       supabase.from("report_print_notes").select("*").order("sort_order").order("label"),
+      yearId
+        ? supabase
+            .from("makeup_exam_dates")
+            .select("*")
+            .eq("academic_year_id", yearId)
+            .order("exam_date")
+        : Promise.resolve({ data: [] as { id: string; exam_date: string }[], error: null }),
+      yearId
+        ? supabase
+            .from("makeup_exam_prices")
+            .select("*")
+            .eq("academic_year_id", yearId)
+            .order("amount")
+        : Promise.resolve({ data: [] as { id: string; amount: number }[], error: null }),
     ]);
 
   const printNotes: ReportPrintNote[] = printNotesRes.error
@@ -406,6 +429,87 @@ export default async function SettingsPage({
     </Section>
   );
 
+  const makeupCatalogMissing =
+    isMissingMakeupCatalog(makeupDatesRes.error ?? null) ||
+    isMissingMakeupCatalog(makeupPricesRes.error ?? null);
+
+  const makeupPanel = yearId ? (
+    <div className="grid grid-cols-1 gap-gutter lg:grid-cols-2">
+      {makeupCatalogMissing ? (
+        <Section className="lg:col-span-2">
+          <p className="font-body-md text-body-md text-on-surface">
+            טבלאות תאריכי ומחירי מבחני השלמה עדיין לא קיימות במסד. הריצי ב-Supabase SQL Editor את{" "}
+            <code className="font-mono text-caption">supabase/patches/046_makeup_exam_dates_and_prices.sql</code>
+            {" "}ואז רענני את הדף.
+          </p>
+        </Section>
+      ) : (
+        <>
+          <Section icon="event" title="תאריכי מבחן השלמה" bodyBleed>
+            <div className="p-6">
+              <p className="mb-4 font-caption text-caption text-on-surface-variant">
+                תאריכים אלה יופיעו ברשימה במסך מבחני השלמה, לבחירה לכל מבחן.
+              </p>
+              <SettingsForms
+                type="makeup_exam_date"
+                yearId={yearId}
+                createAction={createMakeupExamDateAction}
+              />
+            </div>
+            <div className="overflow-x-auto border-t border-outline-variant/30">
+              <table className="w-full text-body-md">
+                <SettingsTableHead columns={["תאריך", "פעולות"]} />
+                <tbody className="divide-y divide-outline-variant/25">
+                  {(makeupDatesRes.data ?? []).map((row) => (
+                    <EditableMakeupDateRow
+                      key={row.id}
+                      id={row.id}
+                      examDate={String(row.exam_date).slice(0, 10)}
+                      updateAction={updateMakeupExamDateAction}
+                      deleteAction={deleteMakeupExamDateAction}
+                    />
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </Section>
+          <Section icon="payments" title="מחירי מבחן השלמה" bodyBleed>
+            <div className="p-6">
+              <p className="mb-4 font-caption text-caption text-on-surface-variant">
+                מחירים אלה יופיעו ברשימה במסך מבחני השלמה, לבחירה לכל מבחן.
+              </p>
+              <SettingsForms
+                type="makeup_exam_price"
+                yearId={yearId}
+                createAction={createMakeupExamPriceAction}
+              />
+            </div>
+            <div className="overflow-x-auto border-t border-outline-variant/30">
+              <table className="w-full text-body-md">
+                <SettingsTableHead columns={["מחיר", "פעולות"]} />
+                <tbody className="divide-y divide-outline-variant/25">
+                  {(makeupPricesRes.data ?? []).map((row) => (
+                    <EditableMakeupPriceRow
+                      key={row.id}
+                      id={row.id}
+                      amount={Number(row.amount)}
+                      updateAction={updateMakeupExamPriceAction}
+                      deleteAction={deleteMakeupExamPriceAction}
+                    />
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </Section>
+        </>
+      )}
+    </div>
+  ) : (
+    <Section>
+      <p className="text-body-md text-on-surface-variant">צרי שנה אקדמית פעילה תחילה.</p>
+    </Section>
+  );
+
   const printNotesPanel = (
     <Section icon="edit_note" title="הערות להדפסת דוחות" accent="featured">
       <ReportPrintNotesPanel
@@ -422,7 +526,7 @@ export default async function SettingsPage({
     <div className="flex flex-col gap-stack_lg">
       <PageHeader
         title="הגדרות מוסד"
-        description="ניהול תצורת המערכת, שנות לימוד, שכבות, מסלולים, טווחי פעילות, לוח חופשות וכללי נוכחות."
+        description="ניהול תצורת המערכת, שנות לימוד, שכבות, מסלולים, טווחי פעילות, לוח חופשות, כללי נוכחות ותאריכי/מחירי מבחני השלמה."
         size="headline"
       />
       <SettingsTabs
@@ -439,6 +543,7 @@ export default async function SettingsPage({
           { id: "holidays", label: "לוח חופשות", content: holidaysPanel },
           { id: "rules", label: "כללי נוכחות", content: rulesPanel },
           { id: "printNotes", label: "הערות להדפסה", content: printNotesPanel },
+          { id: "makeup", label: "מבחני השלמה", content: makeupPanel },
         ]}
       />
     </div>

@@ -1123,6 +1123,8 @@ create table if not exists makeup_exams (
   status text not null default 'open'
     check (status in ('open', 'done', 'blocked')),
   notes text,
+  exam_date_id uuid,
+  exam_price_id uuid,
   created_at timestamptz default now(),
   unique (student_id, subject_id)
 );
@@ -1201,6 +1203,83 @@ end $$;
 create index if not exists idx_makeup_exams_year on makeup_exams (academic_year_id);
 create index if not exists idx_makeup_exams_student on makeup_exams (student_id);
 create index if not exists idx_makeup_exams_subject on makeup_exams (subject_id);
+
+create table if not exists makeup_exam_dates (
+  id uuid primary key default gen_random_uuid(),
+  academic_year_id uuid not null references academic_years(id) on delete cascade,
+  exam_date date not null,
+  created_at timestamptz not null default now(),
+  unique (academic_year_id, exam_date)
+);
+
+create table if not exists makeup_exam_prices (
+  id uuid primary key default gen_random_uuid(),
+  academic_year_id uuid not null references academic_years(id) on delete cascade,
+  amount numeric(10, 2) not null check (amount >= 0),
+  created_at timestamptz not null default now(),
+  unique (academic_year_id, amount)
+);
+
+alter table makeup_exams
+  add column if not exists exam_date_id uuid references makeup_exam_dates(id);
+alter table makeup_exams
+  add column if not exists exam_price_id uuid references makeup_exam_prices(id);
+
+do $$
+begin
+  if not exists (
+    select 1 from information_schema.table_constraints
+    where table_schema = 'public'
+      and table_name = 'makeup_exams'
+      and constraint_name = 'makeup_exams_exam_date_id_fkey'
+  ) then
+    alter table makeup_exams
+      add constraint makeup_exams_exam_date_id_fkey
+      foreign key (exam_date_id) references makeup_exam_dates(id);
+  end if;
+  if not exists (
+    select 1 from information_schema.table_constraints
+    where table_schema = 'public'
+      and table_name = 'makeup_exams'
+      and constraint_name = 'makeup_exams_exam_price_id_fkey'
+  ) then
+    alter table makeup_exams
+      add constraint makeup_exams_exam_price_id_fkey
+      foreign key (exam_price_id) references makeup_exam_prices(id);
+  end if;
+end $$;
+
+create index if not exists idx_makeup_exam_dates_year
+  on makeup_exam_dates (academic_year_id, exam_date);
+create index if not exists idx_makeup_exam_prices_year
+  on makeup_exam_prices (academic_year_id, amount);
+
+alter table makeup_exam_dates enable row level security;
+alter table makeup_exam_dates force row level security;
+alter table makeup_exam_prices enable row level security;
+alter table makeup_exam_prices force row level security;
+
+do $$
+begin
+  if not exists (
+    select 1 from pg_policies
+    where tablename = 'makeup_exam_dates' and policyname = 'authenticated_select_makeup_exam_dates'
+  ) then
+    create policy "authenticated_select_makeup_exam_dates" on makeup_exam_dates for select to authenticated using (public.has_app_access() and not public.is_attendance_viewer());
+    create policy "authenticated_insert_makeup_exam_dates" on makeup_exam_dates for insert to authenticated with check (not public.cannot_write_attendance());
+    create policy "authenticated_update_makeup_exam_dates" on makeup_exam_dates for update to authenticated using (not public.cannot_write_attendance()) with check (not public.cannot_write_attendance());
+    create policy "authenticated_delete_makeup_exam_dates" on makeup_exam_dates for delete to authenticated using (not public.cannot_write_attendance());
+  end if;
+  if not exists (
+    select 1 from pg_policies
+    where tablename = 'makeup_exam_prices' and policyname = 'authenticated_select_makeup_exam_prices'
+  ) then
+    create policy "authenticated_select_makeup_exam_prices" on makeup_exam_prices for select to authenticated using (public.has_app_access() and not public.is_attendance_viewer());
+    create policy "authenticated_insert_makeup_exam_prices" on makeup_exam_prices for insert to authenticated with check (not public.cannot_write_attendance());
+    create policy "authenticated_update_makeup_exam_prices" on makeup_exam_prices for update to authenticated using (not public.cannot_write_attendance()) with check (not public.cannot_write_attendance());
+    create policy "authenticated_delete_makeup_exam_prices" on makeup_exam_prices for delete to authenticated using (not public.cannot_write_attendance());
+  end if;
+end $$;
 
 -- Reusable notes for print headers (half-year letter, custom text, etc.)
 create table if not exists report_print_notes (
@@ -1511,7 +1590,8 @@ begin
     'teachers', 'teacher_source_records', 'teacher_teaching_assignments',
     'lessons', 'lesson_weekly_slots', 'lesson_audience', 'lesson_occurrences',
     'student_lesson_assignments', 'attendance', 'attendance_change_log',
-    'app_access_emails', 'makeup_exams', 'attendance_notes', 'report_print_notes',
+    'app_access_emails', 'makeup_exams', 'makeup_exam_dates', 'makeup_exam_prices',
+    'attendance_notes', 'report_print_notes',
     'attendance_pools', 'attendance_pool_members', 'student_lesson_exclusions'
   ]
   loop

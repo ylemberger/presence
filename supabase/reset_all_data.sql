@@ -5,6 +5,8 @@ truncate table
   attendance,
   attendance_notes,
   makeup_exams,
+  makeup_exam_dates,
+  makeup_exam_prices,
   lesson_occurrences,
   lesson_audience,
   student_lesson_assignments,

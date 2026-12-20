@@ -20,6 +20,12 @@ import { MakeupForms } from "./MakeupForms";
 import { MakeupFilters, type MakeupFilterStatus } from "./MakeupFilters";
 import { Icon } from "@/components/ui/Icon";
 import { compareByFamilyName } from "@/lib/students/sort";
+import { formatGregorianDate, formatHebrewDate } from "@/lib/dates/hebrew";
+import {
+  MAKEUP_CATALOG_PATCH,
+  formatMakeupPrice,
+  isMissingMakeupCatalog,
+} from "@/lib/makeup/catalog";
 
 interface Props {
   searchParams: {
@@ -69,6 +75,8 @@ export default async function MakeupPage({ searchParams }: Props) {
     { data: lessonLinks },
     { data: occurrences },
     { data: attendance },
+    makeupDatesRes,
+    makeupPricesRes,
   ] = await Promise.all([
     supabase
       .from("makeup_exams")
@@ -140,7 +148,34 @@ export default async function MakeupPage({ searchParams }: Props) {
       .eq("lessons.academic_year_id", activeYear.id)
       .neq("status", "cancelled"),
     supabase.from("attendance").select("student_id, lesson_occurrence_id, status"),
+    supabase
+      .from("makeup_exam_dates")
+      .select("id, exam_date")
+      .eq("academic_year_id", activeYear.id)
+      .order("exam_date"),
+    supabase
+      .from("makeup_exam_prices")
+      .select("id, amount")
+      .eq("academic_year_id", activeYear.id)
+      .order("amount"),
   ]);
+
+  const makeupCatalogMissing =
+    isMissingMakeupCatalog(makeupDatesRes.error ?? null) ||
+    isMissingMakeupCatalog(makeupPricesRes.error ?? null);
+  const examDateOptions = (makeupDatesRes.data ?? []).map((row) => {
+    const iso = String(row.exam_date).slice(0, 10);
+    return {
+      id: row.id,
+      label: `${formatHebrewDate(iso)} (${formatGregorianDate(iso)})`,
+    };
+  });
+  const examPriceOptions = (makeupPricesRes.data ?? []).map((row) => ({
+    id: row.id,
+    label: formatMakeupPrice(row.amount),
+  }));
+  const dateLabelById = new Map(examDateOptions.map((d) => [d.id, d.label]));
+  const priceLabelById = new Map(examPriceOptions.map((p) => [p.id, p.label]));
 
   const poolCatalog = await fetchAttendancePools(supabase, activeYear.id);
   const audienceMap = audienceMapFromRows(audienceRows ?? []);
@@ -437,6 +472,12 @@ export default async function MakeupPage({ searchParams }: Props) {
         size="headline"
       />
 
+      {makeupCatalogMissing ? (
+        <p className="rounded-lg bg-error-container/60 px-3 py-2 font-body-sm text-body-sm text-on-error-container">
+          {MAKEUP_CATALOG_PATCH}
+        </p>
+      ) : null}
+
       <div className="print:hidden">
         <MakeupFilters
           classes={(classes ?? []).map((c: any) => ({ id: c.id, name: c.name }))}
@@ -476,7 +517,7 @@ export default async function MakeupPage({ searchParams }: Props) {
               </div>
             ) : (
               <Table
-                headers={["תלמידה", "שיעור", "נדרש", "הושלם", "סטטוס", "עדכון"]}
+                headers={["תלמידה", "שיעור", "נדרש", "הושלם", "סטטוס", "תאריך", "מחיר", "עדכון"]}
               >
                 {filteredExisting.map((row: any) => (
                   <TableRow key={row.id}>
@@ -512,17 +553,31 @@ export default async function MakeupPage({ searchParams }: Props) {
                             : "חסום"}
                       </StatusPill>
                     </TableCell>
+                    <TableCell className="text-on-surface-variant">
+                      {row.exam_date_id
+                        ? dateLabelById.get(row.exam_date_id) ?? "—"
+                        : "—"}
+                    </TableCell>
+                    <TableCell className="text-on-surface-variant">
+                      {row.exam_price_id
+                        ? priceLabelById.get(row.exam_price_id) ?? "—"
+                        : "—"}
+                    </TableCell>
                     <TableCell>
                       <MakeupForms
                         yearId={activeYear.id}
                         students={[]}
                         lessons={[]}
+                        examDates={examDateOptions}
+                        examPrices={examPriceOptions}
                         editId={row.id}
                         editDefaults={{
                           required_exams: row.required_exams,
                           completed_exams: row.completed_exams,
                           status: row.status,
                           notes: row.notes ?? "",
+                          exam_date_id: row.exam_date_id ?? null,
+                          exam_price_id: row.exam_price_id ?? null,
                         }}
                         compact
                       />
@@ -657,6 +712,8 @@ export default async function MakeupPage({ searchParams }: Props) {
                 id: l.id,
                 subject: formatSubjectLessonLabel(parentName(l), l.subject),
               }))}
+              examDates={examDateOptions}
+              examPrices={examPriceOptions}
             />
           </Section>
 

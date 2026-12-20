@@ -6,10 +6,12 @@ import { useAccess } from "@/components/auth/AccessProvider";
 import { Button } from "@/components/ui/Button";
 import { Input, Select } from "@/components/ui/Input";
 import { HebrewDateRangePicker } from "@/components/ui/HebrewDateRangePicker";
+import { HebrewDateInput } from "@/components/ui/HebrewDateInput";
+import { formatDate, formatGregorianDate, formatHebrewDate } from "@/lib/dates/hebrew";
+import { formatMakeupPrice } from "@/lib/makeup/catalog";
 import { DeleteButton } from "@/components/ui/DeleteButton";
 import { StatusPill } from "@/components/ui/PageHeader";
 import { RANGE_TYPE_LABELS } from "@/lib/constants";
-import { formatDate } from "@/lib/dates/hebrew";
 import { FIXED_GRADE_NAMES, isFixedGradeName } from "@/lib/years/grades";
 import type { Grade } from "@/types/database";
 
@@ -410,5 +412,176 @@ export function EditableYearRow({
         </label>
       }
     />
+  );
+}
+
+export function EditableMakeupDateRow({
+  id,
+  examDate,
+  updateAction,
+  deleteAction,
+}: {
+  id: string;
+  examDate: string;
+  updateAction: UpdateAction;
+  deleteAction: (id: string) => Promise<{ error?: string }>;
+}) {
+  const { canWrite } = useAccess();
+  const router = useRouter();
+  const [editing, setEditing] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  async function handleSave(e: React.FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    const form = e.currentTarget;
+    setError(null);
+    setSaving(true);
+    try {
+      const result = await updateAction(id, new FormData(form));
+      if (result?.error) {
+        setError(result.error);
+        return;
+      }
+      await router.refresh();
+      setEditing(false);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "שמירה נכשלה");
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  if (!editing) {
+    return (
+      <tr className="transition-colors hover:bg-surface-container-low/60">
+        <td className="px-4 py-3 text-right font-semibold text-primary">
+          {formatHebrewDate(examDate)}
+          <span className="ms-1 font-caption text-caption text-on-surface-variant">
+            ({formatGregorianDate(examDate)})
+          </span>
+        </td>
+        <td className="px-4 py-3 text-right">
+          {canWrite ? (
+            <div className="flex items-center justify-end gap-2">
+              <Button size="sm" variant="secondary" type="button" onClick={() => setEditing(true)}>
+                עריכה
+              </Button>
+              <DeleteButton onDelete={() => deleteAction(id)} />
+            </div>
+          ) : null}
+          {error && <p className="mt-1 text-caption text-error">{error}</p>}
+        </td>
+      </tr>
+    );
+  }
+
+  return (
+    <tr className="bg-surface-container-low/60">
+      <td colSpan={2} className="px-4 py-3">
+        <form onSubmit={handleSave} className="flex flex-wrap items-end gap-3">
+          <HebrewDateInput label="תאריך" name="exam_date" defaultValue={examDate} required />
+          <Button type="submit" size="sm" disabled={saving}>
+            {saving ? "שומר..." : "שמירה"}
+          </Button>
+          <Button type="button" size="sm" variant="ghost" onClick={() => setEditing(false)} disabled={saving}>
+            ביטול
+          </Button>
+          {error && (
+            <p className="w-full rounded-lg bg-error-container/60 px-3 py-2 text-body-sm text-on-error-container">
+              {error}
+            </p>
+          )}
+        </form>
+      </td>
+    </tr>
+  );
+}
+
+export function EditableMakeupPriceRow({
+  id,
+  amount,
+  updateAction,
+  deleteAction,
+}: {
+  id: string;
+  amount: number;
+  updateAction: UpdateAction;
+  deleteAction: (id: string) => Promise<{ error?: string }>;
+}) {
+  const { canWrite } = useAccess();
+  const router = useRouter();
+  const [editing, setEditing] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  async function handleSave(e: React.FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    const form = e.currentTarget;
+    setError(null);
+    setSaving(true);
+    try {
+      const result = await updateAction(id, new FormData(form));
+      if (result?.error) {
+        setError(result.error);
+        return;
+      }
+      await router.refresh();
+      setEditing(false);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "שמירה נכשלה");
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  if (!editing) {
+    return (
+      <tr className="transition-colors hover:bg-surface-container-low/60">
+        <td className="px-4 py-3 text-right font-semibold text-primary">
+          {formatMakeupPrice(amount)}
+        </td>
+        <td className="px-4 py-3 text-right">
+          {canWrite ? (
+            <div className="flex items-center justify-end gap-2">
+              <Button size="sm" variant="secondary" type="button" onClick={() => setEditing(true)}>
+                עריכה
+              </Button>
+              <DeleteButton onDelete={() => deleteAction(id)} />
+            </div>
+          ) : null}
+          {error && <p className="mt-1 text-caption text-error">{error}</p>}
+        </td>
+      </tr>
+    );
+  }
+
+  return (
+    <tr className="bg-surface-container-low/60">
+      <td colSpan={2} className="px-4 py-3">
+        <form onSubmit={handleSave} className="flex flex-wrap items-end gap-3">
+          <Input
+            label="מחיר"
+            name="amount"
+            type="number"
+            min={0}
+            step="0.01"
+            defaultValue={String(amount)}
+            required
+          />
+          <Button type="submit" size="sm" disabled={saving}>
+            {saving ? "שומר..." : "שמירה"}
+          </Button>
+          <Button type="button" size="sm" variant="ghost" onClick={() => setEditing(false)} disabled={saving}>
+            ביטול
+          </Button>
+          {error && (
+            <p className="w-full rounded-lg bg-error-container/60 px-3 py-2 text-body-sm text-on-error-container">
+              {error}
+            </p>
+          )}
+        </form>
+      </td>
+    </tr>
   );
 }

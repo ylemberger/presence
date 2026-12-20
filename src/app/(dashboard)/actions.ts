@@ -78,6 +78,7 @@ import {
   parseLessonBilling,
   audienceKindFromForm,
   parseLessonGradeIds,
+  optionalUuid,
   requireId,
   requireIsoDate,
   requireText,
@@ -87,6 +88,11 @@ import {
   validatePhone,
 } from "@/lib/validation";
 import { hebrewDbError } from "@/lib/db/hebrew-error";
+import {
+  MAKEUP_CATALOG_PATCH,
+  isMissingMakeupCatalog,
+  parseMakeupPrice,
+} from "@/lib/makeup/catalog";
 
 function thrownHebrew(error: unknown, fallback: string): string {
   const message = error instanceof Error ? error.message : "";
@@ -497,7 +503,9 @@ async function deleteEntityWithChecks(
     | "specializations"
     | "subjects"
     | "activity_ranges"
-    | "attendance_rules",
+    | "attendance_rules"
+    | "makeup_exam_dates"
+    | "makeup_exam_prices",
   id: string,
   checks: Array<{ table: string; column: string }>,
   entityLabel: string
@@ -511,8 +519,14 @@ async function deleteEntityWithChecks(
   }
 
   const { error } = await supabase.from(table).delete().eq("id", id);
-  if (error) return { error: error.message };
+  if (error) {
+    if (isMissingMakeupCatalog(error)) return { error: MAKEUP_CATALOG_PATCH };
+    return { error: hebrewDbError(error, `לא ניתן למחוק ${entityLabel}. לא נשמר.`) };
+  }
   revalidatePath("/settings");
+  if (table === "makeup_exam_dates" || table === "makeup_exam_prices") {
+    revalidatePath("/makeup");
+  }
   return { success: true };
 }
 
@@ -3985,6 +3999,9 @@ export async function upsertMakeupExamAction(formData: FormData) {
   }
   if (!subjectId) return { error: "לא נמצא מקצוע לשיעור שנבחר" };
 
+  const catalog = await resolveMakeupCatalogIds(supabase, yearId, formData);
+  if ("error" in catalog) return catalog;
+
   const { error } = await supabase.from("makeup_exams").upsert(
     {
       academic_year_id: yearId,
@@ -3993,10 +4010,14 @@ export async function upsertMakeupExamAction(formData: FormData) {
       subject_id: subjectId,
       required_exams: required,
       status: "open",
+      ...catalog.fields,
     },
     { onConflict: "student_id,subject_id" }
   );
-  if (error) return { error: error.message };
+  if (error) {
+    if (isMissingMakeupCatalog(error)) return { error: MAKEUP_CATALOG_PATCH };
+    return { error: hebrewDbError(error, "לא ניתן לפתוח מבחן השלמה. לא נשמר.") };
+  }
   revalidatePath("/makeup");
   return { success: true };
 }
@@ -4010,6 +4031,18 @@ export async function updateMakeupExamAction(id: string, formData: FormData) {
   const actionAuth = await createActionClient();
   if ("error" in actionAuth) return { error: actionAuth.error };
   const supabase = actionAuth.supabase;
+
+  const { data: existing, error: loadError } = await supabase
+    .from("makeup_exams")
+    .select("id, academic_year_id")
+    .eq("id", id)
+    .maybeSingle();
+  if (loadError) return { error: hebrewDbError(loadError, "לא ניתן לטעון את מבחן ההשלמה") };
+  if (!existing?.id) return { error: "מבחן ההשלמה לא נמצא. לא נשמר." };
+
+  const catalog = await resolveMakeupCatalogIds(supabase, existing.academic_year_id, formData);
+  if ("error" in catalog) return catalog;
+
   const { error } = await supabase
     .from("makeup_exams")
     .update({
@@ -4017,11 +4050,170 @@ export async function updateMakeupExamAction(id: string, formData: FormData) {
       required_exams: Number.isNaN(required) ? 1 : required,
       status,
       notes: String(formData.get("notes") ?? "").trim() || null,
+      ...catalog.fields,
     })
     .eq("id", id);
-  if (error) return { error: error.message };
+  if (error) {
+    if (isMissingMakeupCatalog(error)) return { error: MAKEUP_CATALOG_PATCH };
+    return { error: hebrewDbError(error, "לא ניתן לעדכן את מבחן ההשלמה. לא נשמר.") };
+  }
   revalidatePath("/makeup");
   return { success: true };
+}
+
+async function resolveMakeupCatalogIds(
+  supabase: Awaited<ReturnType<typeof createClient>>,
+  yearId: string,
+  formData: FormData
+): Promise<
+  | { error: string }
+  | { fields: { exam_date_id?: string | null; exam_price_id?: string | null } }
+> {
+  const hasDateField = formData.has("exam_date_id");
+  const hasPriceField = formData.has("exam_price_id");
+  if (!hasDateField && !hasPriceField) return { fields: {} };
+
+  const fields: { exam_date_id?: string | null; exam_price_id?: string | null } = {};
+
+  if (hasDateField) {
+    const dateId = optionalUuid(formData.get("exam_date_id"), "תאריך מבחן");
+    if (dateId && typeof dateId === "object") return dateId;
+    if (dateId) {
+      const { data, error } = await supabase
+        .from("makeup_exam_dates")
+        .select("id")
+        .eq("id", dateId)
+        .eq("academic_year_id", yearId)
+        .maybeSingle();
+      if (error) {
+        if (isMissingMakeupCatalog(error)) return { error: MAKEUP_CATALOG_PATCH };
+        return { error: hebrewDbError(error, "לא ניתן לבדוק את תאריך המבחן") };
+      }
+      if (!data?.id) return { error: "תאריך המבחן שנבחר לא קיים בהגדרות. לא נשמר." };
+    }
+    fields.exam_date_id = dateId;
+  }
+
+  if (hasPriceField) {
+    const priceId = optionalUuid(formData.get("exam_price_id"), "מחיר מבחן");
+    if (priceId && typeof priceId === "object") return priceId;
+    if (priceId) {
+      const { data, error } = await supabase
+        .from("makeup_exam_prices")
+        .select("id")
+        .eq("id", priceId)
+        .eq("academic_year_id", yearId)
+        .maybeSingle();
+      if (error) {
+        if (isMissingMakeupCatalog(error)) return { error: MAKEUP_CATALOG_PATCH };
+        return { error: hebrewDbError(error, "לא ניתן לבדוק את מחיר המבחן") };
+      }
+      if (!data?.id) return { error: "מחיר המבחן שנבחר לא קיים בהגדרות. לא נשמר." };
+    }
+    fields.exam_price_id = priceId;
+  }
+
+  return { fields };
+}
+
+export async function createMakeupExamDateAction(formData: FormData) {
+  const yearId = requireId(formData.get("academic_year_id"), "שנה אקדמית");
+  if (isError(yearId)) return yearId;
+  const examDate = requireIsoDate(formData.get("exam_date"), "תאריך מבחן");
+  if (isError(examDate)) return examDate;
+
+  const actionAuth = await createActionClient();
+  if ("error" in actionAuth) return { error: actionAuth.error };
+  const supabase = actionAuth.supabase;
+  const { error } = await supabase.from("makeup_exam_dates").insert({
+    academic_year_id: yearId,
+    exam_date: examDate,
+  });
+  if (error) {
+    if (isMissingMakeupCatalog(error)) return { error: MAKEUP_CATALOG_PATCH };
+    return { error: hebrewDbError(error, "לא ניתן לשמור את תאריך המבחן. לא נשמר.") };
+  }
+  revalidatePath("/settings");
+  revalidatePath("/makeup");
+  return { success: true };
+}
+
+export async function updateMakeupExamDateAction(id: string, formData: FormData) {
+  const examDate = requireIsoDate(formData.get("exam_date"), "תאריך מבחן");
+  if (isError(examDate)) return examDate;
+  const actionAuth = await createActionClient();
+  if ("error" in actionAuth) return { error: actionAuth.error };
+  const supabase = actionAuth.supabase;
+  const { error } = await supabase
+    .from("makeup_exam_dates")
+    .update({ exam_date: examDate })
+    .eq("id", id);
+  if (error) {
+    if (isMissingMakeupCatalog(error)) return { error: MAKEUP_CATALOG_PATCH };
+    return { error: hebrewDbError(error, "לא ניתן לעדכן את תאריך המבחן. לא נשמר.") };
+  }
+  revalidatePath("/settings");
+  revalidatePath("/makeup");
+  return { success: true };
+}
+
+export async function deleteMakeupExamDateAction(id: string) {
+  return deleteEntityWithChecks(
+    "makeup_exam_dates",
+    id,
+    [{ table: "makeup_exams", column: "exam_date_id" }],
+    "תאריך מבחן השלמה"
+  );
+}
+
+export async function createMakeupExamPriceAction(formData: FormData) {
+  const yearId = requireId(formData.get("academic_year_id"), "שנה אקדמית");
+  if (isError(yearId)) return yearId;
+  const amount = parseMakeupPrice(String(formData.get("amount") ?? ""));
+  if (typeof amount !== "number") return amount;
+
+  const actionAuth = await createActionClient();
+  if ("error" in actionAuth) return { error: actionAuth.error };
+  const supabase = actionAuth.supabase;
+  const { error } = await supabase.from("makeup_exam_prices").insert({
+    academic_year_id: yearId,
+    amount,
+  });
+  if (error) {
+    if (isMissingMakeupCatalog(error)) return { error: MAKEUP_CATALOG_PATCH };
+    return { error: hebrewDbError(error, "לא ניתן לשמור את מחיר המבחן. לא נשמר.") };
+  }
+  revalidatePath("/settings");
+  revalidatePath("/makeup");
+  return { success: true };
+}
+
+export async function updateMakeupExamPriceAction(id: string, formData: FormData) {
+  const amount = parseMakeupPrice(String(formData.get("amount") ?? ""));
+  if (typeof amount !== "number") return amount;
+  const actionAuth = await createActionClient();
+  if ("error" in actionAuth) return { error: actionAuth.error };
+  const supabase = actionAuth.supabase;
+  const { error } = await supabase
+    .from("makeup_exam_prices")
+    .update({ amount })
+    .eq("id", id);
+  if (error) {
+    if (isMissingMakeupCatalog(error)) return { error: MAKEUP_CATALOG_PATCH };
+    return { error: hebrewDbError(error, "לא ניתן לעדכן את מחיר המבחן. לא נשמר.") };
+  }
+  revalidatePath("/settings");
+  revalidatePath("/makeup");
+  return { success: true };
+}
+
+export async function deleteMakeupExamPriceAction(id: string) {
+  return deleteEntityWithChecks(
+    "makeup_exam_prices",
+    id,
+    [{ table: "makeup_exams", column: "exam_price_id" }],
+    "מחיר מבחן השלמה"
+  );
 }
 
 export async function completeOccurrenceAction(occurrenceId: string) {
