@@ -1,4 +1,4 @@
-import type { TdHTMLAttributes } from "react";
+import type { HTMLAttributes, TdHTMLAttributes } from "react";
 import { cn } from "@/lib/cn";
 
 export type TableHeader =
@@ -61,12 +61,13 @@ export function Table({ headers, children, className, compact = false }: TablePr
 export function TableRow({
   children,
   className,
+  ...rest
 }: {
   children: React.ReactNode;
   className?: string;
-}) {
+} & HTMLAttributes<HTMLTableRowElement>) {
   return (
-    <tr className={cn("transition-colors hover:bg-[var(--accent-soft)]", className)}>
+    <tr className={cn("transition-colors hover:bg-[var(--accent-soft)]", className)} {...rest}>
       {children}
     </tr>
   );

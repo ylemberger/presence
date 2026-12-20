@@ -1,10 +1,15 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { PrintButton } from "@/components/ui/PrintButton";
 import { Icon } from "@/components/ui/Icon";
 import type { ReportPrintNote } from "@/types/database";
+
+export type PrintLessonOption = {
+  id: string;
+  label: string;
+};
 
 const STUDENT_COLS = [
   { id: "student", label: "תלמידה", defaultOn: true },
@@ -47,18 +52,24 @@ const NOTE_KIND_LABEL: Record<string, string> = {
 type StudentColId = (typeof STUDENT_COLS)[number]["id"];
 type LessonColId = (typeof LESSON_COLS)[number]["id"];
 
+function cssAttrValue(value: string): string {
+  return value.replace(/\\/g, "\\\\").replace(/"/g, '\\"');
+}
+
 export function ReportPrintOptions({
   printTitle,
   canPrint,
   notes,
   hasStudentRows,
   hasLessonRows,
+  lessons = [],
 }: {
   printTitle: string;
   canPrint: boolean;
   notes: Pick<ReportPrintNote, "id" | "label" | "body" | "kind">[];
   hasStudentRows: boolean;
   hasLessonRows: boolean;
+  lessons?: PrintLessonOption[];
 }) {
   const [panelOpen, setPanelOpen] = useState(false);
   const [studentCols, setStudentCols] = useState<Record<StudentColId, boolean>>(() =>
@@ -76,6 +87,24 @@ export function ReportPrintOptions({
   const [noteId, setNoteId] = useState("");
   const [showFilters, setShowFilters] = useState(true);
   const [detailsOpen, setDetailsOpen] = useState(false);
+  const [hiddenLessonIds, setHiddenLessonIds] = useState<string[]>([]);
+  const [lessonQuery, setLessonQuery] = useState("");
+
+  const lessonIdsKey = lessons.map((lesson) => lesson.id).join("|");
+  useEffect(() => {
+    const allowed = new Set(lessonIdsKey ? lessonIdsKey.split("|") : []);
+    setHiddenLessonIds((prev) => {
+      const next = prev.filter((id) => allowed.has(id));
+      return next.length === prev.length ? prev : next;
+    });
+  }, [lessonIdsKey]);
+
+  const hiddenLessonSet = useMemo(() => new Set(hiddenLessonIds), [hiddenLessonIds]);
+  const visiblePrintLessons = useMemo(() => {
+    const q = lessonQuery.trim().toLowerCase();
+    if (!q) return lessons;
+    return lessons.filter((lesson) => lesson.label.toLowerCase().includes(q));
+  }, [lessonQuery, lessons]);
 
   const selectedNote = useMemo(
     () => notes.find((n) => n.id === noteId)?.body ?? "",
@@ -94,6 +123,9 @@ export function ReportPrintOptions({
     selectedNote
       ? ""
       : `[data-print-section="report-note"]{display:none!important}`,
+    ...hiddenLessonIds.map(
+      (id) => `[data-print-lesson="${cssAttrValue(id)}"]{display:none!important}`
+    ),
   ].join("");
 
   return (
@@ -168,6 +200,71 @@ export function ReportPrintOptions({
                 </p>
               ) : null}
             </div>
+
+            {hasLessonRows && lessons.length > 0 ? (
+              <div className="rounded-lg border border-primary/15 bg-surface-container-lowest p-3">
+                <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+                  <p className="font-label-md text-label-md text-primary">
+                    שיעורים להדפסה
+                  </p>
+                  <div className="flex flex-wrap gap-2">
+                    <button
+                      type="button"
+                      className="font-caption text-caption text-primary underline"
+                      onClick={() => setHiddenLessonIds([])}
+                    >
+                      סמני הכל
+                    </button>
+                    <button
+                      type="button"
+                      className="font-caption text-caption text-primary underline"
+                      onClick={() => setHiddenLessonIds(lessons.map((lesson) => lesson.id))}
+                    >
+                      הסירי הכל
+                    </button>
+                  </div>
+                </div>
+                <p className="mb-2 font-caption text-caption text-on-surface-variant">
+                  הסירי סימון משיעור שלא יופיע בהדפסה. במסך הוא נשאר.
+                </p>
+                {lessons.length > 8 ? (
+                  <input
+                    type="search"
+                    value={lessonQuery}
+                    onChange={(e) => setLessonQuery(e.target.value)}
+                    placeholder="חיפוש שיעור…"
+                    className="mb-2 min-h-[2.25rem] w-full rounded-lg border border-outline-variant/50 bg-surface-container-lowest px-3 py-1.5 text-body-sm text-on-surface"
+                  />
+                ) : null}
+                <div className="flex max-h-56 flex-col gap-1.5 overflow-y-auto">
+                  {visiblePrintLessons.map((lesson) => {
+                    const checked = !hiddenLessonSet.has(lesson.id);
+                    return (
+                      <label
+                        key={lesson.id}
+                        className="inline-flex items-start gap-1.5 text-caption"
+                      >
+                        <input
+                          type="checkbox"
+                          className="mt-0.5"
+                          checked={checked}
+                          onChange={(e) => {
+                            setHiddenLessonIds((prev) =>
+                              e.target.checked
+                                ? prev.filter((id) => id !== lesson.id)
+                                : prev.includes(lesson.id)
+                                  ? prev
+                                  : [...prev, lesson.id]
+                            );
+                          }}
+                        />
+                        <span>{lesson.label}</span>
+                      </label>
+                    );
+                  })}
+                </div>
+              </div>
+            ) : null}
 
             <button
               type="button"

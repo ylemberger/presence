@@ -901,6 +901,10 @@ export default async function ReportsPage({ searchParams }: Props) {
         notes={printNotes}
         hasStudentRows={reportRows.length > 0}
         hasLessonRows={lessonRows.length > 0}
+        lessons={lessonRows.map((row) => ({
+          id: row.lessonId,
+          label: [row.subject, row.teacherName].filter(Boolean).join(" · "),
+        }))}
       />
 
       <div className="print:hidden">
@@ -1155,6 +1159,7 @@ export default async function ReportsPage({ searchParams }: Props) {
                 {lessonRows.map((row) => (
                   <TableRow
                     key={row.lessonId}
+                    data-print-lesson={row.lessonId}
                     className={
                       row.lessonId.startsWith("pool:")
                         ? "bg-surface-container-low"
@@ -1254,6 +1259,7 @@ export default async function ReportsPage({ searchParams }: Props) {
           )}
 
           {params.lessonId && (
+            <div data-print-lesson={params.lessonId}>
             <Section
               icon="event_repeat"
               title={
@@ -1326,9 +1332,11 @@ export default async function ReportsPage({ searchParams }: Props) {
                 </Table>
               )}
             </Section>
+            </div>
           )}
 
           {params.occurrenceId && (
+            <div data-print-lesson={params.lessonId ?? undefined}>
             <Section
               icon="how_to_reg"
               title="נוכחות במופע"
@@ -1369,6 +1377,7 @@ export default async function ReportsPage({ searchParams }: Props) {
                 </Table>
               )}
             </Section>
+            </div>
           )}
           <ReportPrintFooter studentCount={reportRows.length} />
         </>

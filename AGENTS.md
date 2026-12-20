@@ -43,6 +43,7 @@
 - **יצירה לתלמידה ולכיתה:** נדרש מול הושלם, «עדכון» שומר שורה קיימת, יצירה לכל הכיתה ולכל מבחני התלמידה. פירוט: [`.cursor/rules/makeup-class-bulk-create.mdc`](.cursor/rules/makeup-class-bulk-create.mdc).
 - **מהירות קריאה:** מבחני השלמה ודוחות לא טוענים את כל הנוכחות בלי סינון; הסיידבר לא מרנדר מראש את כל הדפים. פירוט: [`.cursor/rules/app-speed-reads.mdc`](.cursor/rules/app-speed-reads.mdc).
 - **הדפסת דוחות:** שולי צד צרים. שם שיעור בלי יום/שעה, עם שם מורה. בכרטיס תלמידה אפשר לבחור אם להדפיס הערה אישית. פירוט: [`.cursor/rules/reports-print.mdc`](.cursor/rules/reports-print.mdc).
+- **הסתרת שיעורים בהדפסה:** לפני הדפסת דוח אפשר להסיר שיעורים מהדף המודפס. במסך הם נשארים. פירוט: [`.cursor/rules/report-print-hide-lessons.mdc`](.cursor/rules/report-print-hide-lessons.mdc).
 - כל שינוי נרשם ב-`attendance_change_log` (טריגר DB).
 
 ## קוד
