@@ -24,21 +24,64 @@ export function ReportStudentPrintButtons({
 }) {
   const [noteOpen, setNoteOpen] = useState(false);
   const cardPrint = useReportCardPrint();
+  const [printing, setPrinting] = useState(false);
   const printQuery = cardPrint?.query ?? "personalNote=0";
   const cardHref = `/students/${studentId}?${printQuery}&autoprint=1`;
   const notePrintQuery = cardPrint?.query
     ? cardPrint.query.replace(/(?:^|&)noteId=[^&]*/g, "").replace(/^&/, "")
     : "personalNote=0";
 
+  function printCardInPlace(href: string) {
+    setPrinting(true);
+    const frame = document.createElement("iframe");
+    frame.title = "הדפסת דוח";
+    frame.setAttribute("aria-hidden", "true");
+    frame.setAttribute("sandbox", "allow-scripts allow-same-origin allow-modals");
+    frame.style.cssText =
+      "position:fixed;left:-100vw;top:0;width:210mm;height:297mm;border:0;opacity:0;pointer-events:none";
+    let finished = false;
+    const finish = () => {
+      if (finished) return;
+      finished = true;
+      window.removeEventListener("afterprint", finish);
+      frame.remove();
+      setPrinting(false);
+    };
+    frame.addEventListener("load", () => {
+      const win = frame.contentWindow;
+      if (!win) {
+        finish();
+        return;
+      }
+      try {
+        if (win.location.href === "about:blank") return;
+        if (!win.location.pathname.startsWith("/students/")) {
+          finish();
+          return;
+        }
+      } catch {
+        finish();
+        return;
+      }
+      win.addEventListener("afterprint", finish);
+      window.addEventListener("afterprint", finish);
+    });
+    frame.addEventListener("error", finish);
+    frame.src = href;
+    document.body.appendChild(frame);
+  }
+
   return (
     <div className="flex flex-col items-start gap-0.5 print:hidden">
-      <Link
-        href={cardHref}
-        className="whitespace-nowrap font-caption text-caption text-primary hover:underline"
+      <button
+        type="button"
+        className="whitespace-nowrap font-caption text-caption text-primary hover:underline disabled:opacity-50"
         title={`הדפסת דוח רגיל · ${studentName}`}
+        disabled={printing}
+        onClick={() => printCardInPlace(cardHref)}
       >
-        דוח רגיל
-      </Link>
+        {printing ? "מדפיסה…" : "דוח רגיל"}
+      </button>
       <button
         type="button"
         className="whitespace-nowrap font-caption text-caption text-primary hover:underline"
@@ -63,7 +106,7 @@ export function ReportStudentPrintButtons({
           onChange={(event) => {
             const noteId = event.target.value;
             if (!noteId) return;
-            window.location.assign(
+            printCardInPlace(
               `/students/${studentId}?${notePrintQuery}&autoprint=1&noteId=${encodeURIComponent(noteId)}`
             );
           }}

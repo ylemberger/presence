@@ -50,6 +50,7 @@
 - **דוח מפורט משורה:** אותו דוח מפורט שבתוך ההדפסה, רק לתלמידה של השורה, מהנתונים שכבר נטענו. פירוט: [`.cursor/rules/report-row-detail-same-as-inside.mdc`](.cursor/rules/report-row-detail-same-as-inside.mdc).
 - **טבלת דוח מפורט:** ההדפסה היא טבלה של שיעור, מורה, תאריך וסטטוס, על עמודים רגילים. פירוט: [`.cursor/rules/report-detail-print-table.mdc`](.cursor/rules/report-detail-print-table.mdc).
 - **דוח לתלמידה:** בראש ההדפסה לא מופיע כמה תלמידות יש. פירוט: [`.cursor/rules/report-student-print-no-count.mdc`](.cursor/rules/report-student-print-no-count.mdc).
+- **הדפסה מהשורה:** נשארים בדוחות, בלי קפיצה לנוכחות. פירוט: [`.cursor/rules/report-print-stays-on-reports.mdc`](.cursor/rules/report-print-stays-on-reports.mdc).
 - כל שינוי נרשם ב-`attendance_change_log` (טריגר DB).
 
 ## קוד

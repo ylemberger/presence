@@ -1,6 +1,6 @@
 "use client";
 
-import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
+import { createContext, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import {
   CARD_DETAIL_FIELDS,
   CARD_DETAIL_SECTIONS,
@@ -44,7 +44,9 @@ export function ReportCardPrintProvider({
   const [noteId, setNoteId] = useState("");
   const [printMode, setPrintMode] = useState<"regular" | "detail">(initialPrintMode);
   const [printStudentId, setPrintStudentId] = useState<string | null>(null);
+  const [printNonce, setPrintNonce] = useState(0);
   const [ready, setReady] = useState(false);
+  const restoreModeRef = useRef(initialPrintMode);
 
   useEffect(() => {
     const saved = readReportPrintChoice();
@@ -62,6 +64,32 @@ export function ReportCardPrintProvider({
     saveReportPrintChoice({ fields, sections, hiddenLessonIds, noteId });
   }, [ready, fields, sections, hiddenLessonIds, noteId]);
 
+  useEffect(() => {
+    if (!printStudentId || printNonce === 0) return;
+    const restoreMode = restoreModeRef.current;
+    let restored = false;
+    const onAfterPrint = () => {
+      if (restored) return;
+      restored = true;
+      setPrintStudentId(null);
+      setPrintMode(restoreMode);
+    };
+    const media = window.matchMedia("print");
+    const onPrintMedia = (event: MediaQueryListEvent) => {
+      if (!event.matches) onAfterPrint();
+    };
+    window.addEventListener("afterprint", onAfterPrint);
+    media.addEventListener("change", onPrintMedia);
+    const timer = window.setTimeout(() => {
+      window.print();
+    }, 80);
+    return () => {
+      window.clearTimeout(timer);
+      window.removeEventListener("afterprint", onAfterPrint);
+      media.removeEventListener("change", onPrintMedia);
+    };
+  }, [printStudentId, printNonce]);
+
   const value = useMemo<CardPrintScope>(
     () => ({
       fields,
@@ -78,19 +106,10 @@ export function ReportCardPrintProvider({
       setPrintMode,
       printStudentId,
       printStudentDetail: (studentId: string) => {
-        const previousMode = printMode;
+        restoreModeRef.current = printMode;
         setPrintMode("detail");
         setPrintStudentId(studentId);
-        const cleanup = () => {
-          setPrintStudentId(null);
-          setPrintMode(previousMode);
-          window.removeEventListener("afterprint", cleanup);
-        };
-        window.addEventListener("afterprint", cleanup);
-        window.setTimeout(() => {
-          window.print();
-          window.setTimeout(cleanup, 0);
-        }, 150);
+        setPrintNonce((nonce) => nonce + 1);
       },
     }),
     [fields, sections, hiddenLessonIds, noteId, printMode, printStudentId]
