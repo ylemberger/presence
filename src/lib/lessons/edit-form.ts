@@ -3,6 +3,7 @@ import type { ActivityRange, AttendanceRule } from "@/types/database";
 import { audienceForLesson, audienceMapFromRows } from "@/lib/lessons/autoAssign";
 import { slotsFromLessonAndRows } from "@/lib/lessons/weekly-slots";
 import { fetchAllPages } from "@/lib/supabase/paged";
+import { fetchMarkedOccurrencesForLessons } from "@/lib/attendance/load-occurrences";
 import { embedOne } from "@/lib/supabase/embed";
 import { compareByFamilyName } from "@/lib/students/sort";
 import { filterFixedGrades } from "@/lib/years/grades";
@@ -84,14 +85,7 @@ export async function loadLessonEditBundle(
         .is("end_date", null)
         .range(from, to)
     ),
-    fetchAllPages<{ id: string; occurrence_date: string }>((from, to) =>
-      supabase
-        .from("lesson_occurrences")
-        .select("id, occurrence_date, attendance!inner(id)")
-        .eq("lesson_id", lessonId)
-        .order("occurrence_date")
-        .range(from, to)
-    ),
+    fetchMarkedOccurrencesForLessons(supabase, [lessonId]),
   ]);
 
   const identityToTeacherId = new Map(

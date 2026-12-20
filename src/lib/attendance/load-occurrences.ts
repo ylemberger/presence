@@ -395,3 +395,54 @@ export async function fetchAttendanceCountsByOccurrence(
   }
   return counts;
 }
+
+export type MarkedOccurrence = {
+  id: string;
+  lesson_id: string;
+  occurrence_date: string;
+};
+
+/**
+ * Meetings that already have at least one attendance mark.
+ * Uses the existing count RPC when available; otherwise counts attendance rows.
+ */
+export async function fetchMarkedOccurrencesForLessons(
+  supabase: SupabaseClient,
+  lessonIds: string[]
+): Promise<MarkedOccurrence[]> {
+  if (lessonIds.length === 0) return [];
+
+  const occurrencePages = await Promise.all(
+    chunkIds(lessonIds).map((chunk) =>
+      fetchAllPages<MarkedOccurrence>((from, to) =>
+        supabase
+          .from("lesson_occurrences")
+          .select("id, lesson_id, occurrence_date")
+          .in("lesson_id", chunk)
+          .order("occurrence_date")
+          .order("id")
+          .range(from, to)
+      )
+    )
+  );
+  const occurrences = occurrencePages.flat();
+  if (occurrences.length === 0) return [];
+
+  const counts = await fetchAttendanceCountsByOccurrence(
+    supabase,
+    occurrences.map((row) => row.id)
+  );
+  const seen = new Set<string>();
+  const marked: MarkedOccurrence[] = [];
+  for (const row of occurrences) {
+    if (!row.id || !row.lesson_id || seen.has(row.id)) continue;
+    if ((counts.get(row.id) ?? 0) <= 0) continue;
+    seen.add(row.id);
+    marked.push({
+      id: row.id,
+      lesson_id: row.lesson_id,
+      occurrence_date: row.occurrence_date,
+    });
+  }
+  return marked;
+}

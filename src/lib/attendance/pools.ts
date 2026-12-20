@@ -1,6 +1,7 @@
 import type { createClient } from "@/lib/supabase/server";
 import { audienceFingerprint } from "@/lib/lessons/group-label";
 import type { LessonAudienceIds } from "@/lib/lessons/autoAssign";
+import { chunkIds, fetchAllPages } from "@/lib/supabase/paged";
 
 type Supabase = Awaited<ReturnType<typeof createClient>>;
 
@@ -79,21 +80,62 @@ export function buildPoolCatalog(
   return { pools: poolList, members: memberList, byLesson };
 }
 
+function isMissingPoolTable(error: { message?: string; code?: string } | null): boolean {
+  const msg = (error?.message ?? "").toLowerCase();
+  return (
+    error?.code === "42P01" ||
+    error?.code === "PGRST205" ||
+    msg.includes("attendance_pool") ||
+    msg.includes("schema cache")
+  );
+}
+
 /** טבלאות חדשות — אם עדיין לא הורץ 015, מחזיר ריק בלי להפיל את המסך. */
 export async function fetchAttendancePools(
   supabase: Supabase,
   academicYearId: string
 ): Promise<PoolCatalog> {
-  const [{ data: pools, error: poolError }, { data: members, error: memberError }] =
-    await Promise.all([
-      supabase
-        .from("attendance_pools")
-        .select("id, name")
-        .eq("academic_year_id", academicYearId)
-        .order("name"),
-      supabase.from("attendance_pool_members").select("pool_id, lesson_id"),
-    ]);
+  let pools: AttendancePoolRow[];
+  try {
+    pools = await fetchAllPages<AttendancePoolRow>(
+      (from, to) =>
+        supabase
+          .from("attendance_pools")
+          .select("id, name")
+          .eq("academic_year_id", academicYearId)
+          .order("name")
+          .range(from, to),
+      { strict: true }
+    );
+  } catch (error) {
+    const err = error as { message?: string; code?: string };
+    if (isMissingPoolTable(err)) return EMPTY_CATALOG;
+    console.error("attendance pools were not loaded");
+    return EMPTY_CATALOG;
+  }
 
-  if (poolError || memberError) return EMPTY_CATALOG;
-  return buildPoolCatalog(pools, members);
+  if (pools.length === 0) return buildPoolCatalog(pools, []);
+
+  const poolIds = pools.map((p) => p.id);
+  try {
+    const memberChunks = await Promise.all(
+      chunkIds(poolIds).map((chunk) =>
+        fetchAllPages<AttendancePoolMemberRow>(
+          (from, to) =>
+            supabase
+              .from("attendance_pool_members")
+              .select("pool_id, lesson_id")
+              .in("pool_id", chunk)
+              .range(from, to),
+          { strict: true }
+        )
+      )
+    );
+    return buildPoolCatalog(pools, memberChunks.flat());
+  } catch (error) {
+    const err = error as { message?: string; code?: string };
+    if (isMissingPoolTable(err)) return EMPTY_CATALOG;
+    console.error("attendance pool members were not loaded");
+    return buildPoolCatalog(pools, []);
+  }
 }

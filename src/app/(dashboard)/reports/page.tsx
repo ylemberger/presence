@@ -12,7 +12,7 @@ import {
   evaluateMakeupRequirement,
   type EligibleOccurrence,
 } from "@/lib/attendance/calculator";
-import { fetchAttendancePools, calcUnitForLesson } from "@/lib/attendance/pools";
+import { fetchAttendancePools, calcUnitForLesson, lessonIdsInCalcUnit } from "@/lib/attendance/pools";
 import { fetchAttendanceForOccurrences } from "@/lib/attendance/load-occurrences";
 import { fetchAllPages } from "@/lib/supabase/paged";
 import { ReportsFilter } from "./ReportsFilter";
@@ -391,9 +391,11 @@ export default async function ReportsPage({ searchParams }: Props) {
       );
     }
     if (params.lessonId) {
-      lessons = lessons.filter((l) => l.id === params.lessonId);
-    }
-    if (params.teacherId || params.subject || params.lessonId) {
+      const unitIds = lessonIdsInCalcUnit(params.lessonId, poolCatalog);
+      const unitSet = new Set(unitIds);
+      lessons = (yearLessons ?? []).filter((l) => unitSet.has(l.id));
+      scopedLessonIds = unitIds;
+    } else if (params.teacherId || params.subject) {
       scopedLessonIds = lessons.map((l) => l.id);
     }
 
@@ -728,6 +730,50 @@ export default async function ReportsPage({ searchParams }: Props) {
       });
     }
     lessonRows.sort((a, b) => a.subject.localeCompare(b.subject, "he"));
+    const poolLessonRows = new Map<string, typeof lessonRows>();
+    for (const row of lessonRows) {
+      const unit = calcUnitForLesson(row.lessonId, poolCatalog.byLesson);
+      if (!unit.poolId) continue;
+      const list = poolLessonRows.get(unit.poolId) ?? [];
+      list.push(row);
+      poolLessonRows.set(unit.poolId, list);
+    }
+    const emittedPoolIds = new Set<string>();
+    const groupedLessonRows: typeof lessonRows = [];
+    for (const row of lessonRows) {
+      const unit = calcUnitForLesson(row.lessonId, poolCatalog.byLesson);
+      const members = unit.poolId ? poolLessonRows.get(unit.poolId) ?? [] : [];
+      if (!unit.poolId || members.length < 2) {
+        groupedLessonRows.push(row);
+        continue;
+      }
+      if (emittedPoolIds.has(unit.poolId)) continue;
+      emittedPoolIds.add(unit.poolId);
+      const ordered = [...members].sort((a, b) => a.subject.localeCompare(b.subject, "he"));
+      groupedLessonRows.push(...ordered);
+      const combinedItems = ordered.flatMap((member) => lessonItems.get(member.lessonId) ?? []);
+      const summary = summarizeAttendance(combinedItems);
+      const evaluated = displayAbsenceStatusLabel(summary.absencePercent, threshold);
+      const makeup = evaluateMakeupRequirement(summary.absencePercent, threshold);
+      groupedLessonRows.push({
+        lessonId: `pool:${unit.poolId}`,
+        subject: `סיכום · ${unit.poolName || "קיבוץ נוכחות"}`,
+        teacherName: [...new Set(ordered.map((member) => member.teacherName).filter(Boolean))].join(" · "),
+        dayLabel: "",
+        billingLabel: "",
+        totalRequired: summary.totalRequired,
+        presentOnlyCount: summary.presentOnlyCount,
+        lateCount: summary.lateCount,
+        absentCount: summary.absentCount,
+        unmarkedCount: summary.unmarked,
+        absencePercent: summary.absencePercent,
+        ruleLabel: evaluated.label,
+        ruleLevel: evaluated.level,
+        makeupAction: makeup.actionLabel,
+        makeupTier: makeup.tier,
+      });
+    }
+    lessonRows = groupedLessonRows;
 
     if (params.lessonId) {
       occurrenceRows = [...occById.entries()]
@@ -1109,9 +1155,18 @@ export default async function ReportsPage({ searchParams }: Props) {
                 {lessonRows.map((row) => (
                   <TableRow
                     key={row.lessonId}
-                    className={params.lessonId === row.lessonId ? "bg-primary/5" : undefined}
+                    className={
+                      row.lessonId.startsWith("pool:")
+                        ? "bg-surface-container-low"
+                        : params.lessonId === row.lessonId
+                          ? "bg-primary/5"
+                          : undefined
+                    }
                   >
                     <TableCell compact className="font-medium text-primary" data-print-lcol="subject">
+                      {row.lessonId.startsWith("pool:") ? (
+                        <span>{row.subject}</span>
+                      ) : (
                       <Link
                         href={buildReportHref(params, { lessonId: row.lessonId })}
                         className="hover:underline"
@@ -1126,6 +1181,7 @@ export default async function ReportsPage({ searchParams }: Props) {
                           </span>
                         ) : null}
                       </Link>
+                      )}
                     </TableCell>
                     <TableCell compact className="report-teacher-name font-semibold text-on-surface" data-print-lcol="teacher">
                       {row.teacherName || "—"}

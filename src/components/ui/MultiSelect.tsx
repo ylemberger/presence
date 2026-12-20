@@ -24,6 +24,7 @@ export function MultiSelect({
   fieldSize = "md",
   emptyLabel = "הכל",
   placeholder = "הקלידי לחיפוש…",
+  allowSelectAll = true,
 }: {
   label: string;
   name: string;
@@ -36,6 +37,7 @@ export function MultiSelect({
   fieldSize?: FieldSize;
   emptyLabel?: string;
   placeholder?: string;
+  allowSelectAll?: boolean;
 }) {
   const autoId = useId();
   const listId = `${autoId}-list`;
@@ -79,9 +81,9 @@ export function MultiSelect({
 
   const rows = useMemo(() => {
     const q = debouncedQuery.trim();
-    if (q) return matches.map((opt) => ({ kind: "option" as const, opt }));
+    if (q || !allowSelectAll) return matches.map((opt) => ({ kind: "option" as const, opt }));
     return [{ kind: "all" as const }, ...matches.map((opt) => ({ kind: "option" as const, opt }))];
-  }, [debouncedQuery, matches]);
+  }, [allowSelectAll, debouncedQuery, matches]);
 
   const summaryLabel = useMemo(() => {
     if (selectedOptions.length === 0) return emptyLabel;

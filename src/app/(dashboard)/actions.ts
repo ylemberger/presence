@@ -62,6 +62,7 @@ import { resolveOrCreateSubject } from "@/lib/lessons/subjects";
 import { formatLessonHours, occupiedLessonNumbers } from "@/lib/lessons/hours";
 import { calcUnitForLesson, fingerprintForLesson } from "@/lib/attendance/pools";
 import { uniqueCoveredStudentIds } from "@/lib/attendance/roster";
+import { fetchMarkedOccurrencesForLessons } from "@/lib/attendance/load-occurrences";
 import {
   FLEXIBLE_RANGE_FORM_VALUE,
   isFlexibleActivityRange,
@@ -3017,15 +3018,7 @@ async function markedOccurrenceDates(
   supabase: Awaited<ReturnType<typeof createClient>>,
   lessonId: string
 ): Promise<string[]> {
-  const rows = await fetchAllPages<{ id: string; occurrence_date: string }>((from, to) =>
-    supabase
-      .from("lesson_occurrences")
-      .select("id, occurrence_date, attendance!inner(id)")
-      .eq("lesson_id", lessonId)
-      .order("occurrence_date")
-      .order("id")
-      .range(from, to)
-  );
+  const rows = await fetchMarkedOccurrencesForLessons(supabase, [lessonId]);
   return [...new Set(rows.map((row) => row.occurrence_date.slice(0, 10)))].sort();
 }
 
@@ -5263,10 +5256,11 @@ export async function saveAttendancePoolAction(input: {
     return { error: "כל השיעורים חייבים להיות מאותה שנה אקדמית" };
   }
 
-  const { data: audienceRows } = await supabase
+  const { data: audienceRows, error: audienceError } = await supabase
     .from("lesson_audience")
     .select("lesson_id, grade_id, class_id, track_id, specialization_id")
     .in("lesson_id", lessonIds);
+  if (audienceError) return { error: "לא ניתן לטעון את קבוצת השיעורים" };
   const audienceMap = audienceMapFromRows(audienceRows ?? []);
   const fingerprints = (lessons ?? []).map((l) =>
     fingerprintForLesson(audienceForLesson(l, audienceMap), Boolean(l.for_psychology))
@@ -5275,10 +5269,11 @@ export async function saveAttendancePoolAction(input: {
     return { error: "אפשר לקבץ רק שיעורים של אותה קבוצה (אותן שכבות / כיתות / מסלולים / התמחויות)" };
   }
 
-  const { data: taken } = await supabase
+  const { data: taken, error: takenError } = await supabase
     .from("attendance_pool_members")
     .select("lesson_id, pool_id")
     .in("lesson_id", lessonIds);
+  if (takenError) return { error: "לא ניתן לבדוק אם השיעורים כבר בקיבוץ" };
   const conflict = (taken ?? []).find(
     (row) => !input.poolId || row.pool_id !== input.poolId
   );
@@ -5287,7 +5282,24 @@ export async function saveAttendancePoolAction(input: {
   }
 
   let poolId = input.poolId ?? null;
+  let previousLessonIds: string[] = [];
+  const createdNow = !poolId;
   if (poolId) {
+    const { data: existingPool, error: poolLoadError } = await supabase
+      .from("attendance_pools")
+      .select("id")
+      .eq("id", poolId)
+      .eq("academic_year_id", yearId)
+      .maybeSingle();
+    if (poolLoadError || !existingPool) return { error: "הקיבוץ לא נמצא בשנה הנוכחית" };
+
+    const { data: previousMembers, error: previousError } = await supabase
+      .from("attendance_pool_members")
+      .select("lesson_id")
+      .eq("pool_id", poolId);
+    if (previousError) return { error: "לא ניתן לטעון את שיעורי הקיבוץ" };
+    previousLessonIds = (previousMembers ?? []).map((row) => row.lesson_id);
+
     const { error } = await supabase
       .from("attendance_pools")
       .update({ name })
@@ -5319,10 +5331,38 @@ export async function saveAttendancePoolAction(input: {
     poolId = created.id;
   }
 
-  const { error: memberError } = await supabase.from("attendance_pool_members").insert(
-    lessonIds.map((lesson_id) => ({ pool_id: poolId, lesson_id }))
-  );
-  if (memberError) return { error: "צירוף השיעורים לקיבוץ נכשל" };
+  const { data: inserted, error: memberError } = await supabase
+    .from("attendance_pool_members")
+    .insert(lessonIds.map((lesson_id) => ({ pool_id: poolId, lesson_id })))
+    .select("lesson_id");
+  if (memberError || (inserted ?? []).length !== lessonIds.length) {
+    if (createdNow && poolId) {
+      await supabase.from("attendance_pools").delete().eq("id", poolId);
+    } else if (poolId && previousLessonIds.length > 0) {
+      await supabase.from("attendance_pool_members").insert(
+        previousLessonIds.map((lesson_id) => ({ pool_id: poolId, lesson_id }))
+      );
+    }
+    return { error: "צירוף השיעורים לקיבוץ נכשל" };
+  }
+
+  const { data: savedMembers, error: verifyError } = await supabase
+    .from("attendance_pool_members")
+    .select("lesson_id")
+    .eq("pool_id", poolId);
+  if (verifyError || (savedMembers ?? []).length !== lessonIds.length) {
+    if (createdNow && poolId) {
+      await supabase.from("attendance_pools").delete().eq("id", poolId);
+    } else if (poolId) {
+      await supabase.from("attendance_pool_members").delete().eq("pool_id", poolId);
+      if (previousLessonIds.length > 0) {
+        await supabase.from("attendance_pool_members").insert(
+          previousLessonIds.map((lesson_id) => ({ pool_id: poolId, lesson_id }))
+        );
+      }
+    }
+    return { error: "צירוף השיעורים לקיבוץ נכשל" };
+  }
 
   revalidatePath("/lessons");
   revalidatePath("/attendance");
@@ -5340,6 +5380,12 @@ export async function deleteAttendancePoolAction(poolId: string) {
   const supabase = actionAuth.supabase;
   const { error } = await supabase.from("attendance_pools").delete().eq("id", id);
   if (error) return { error: "פירוק הקיבוץ נכשל" };
+  const { data: stillThere, error: verifyError } = await supabase
+    .from("attendance_pools")
+    .select("id")
+    .eq("id", id)
+    .maybeSingle();
+  if (verifyError || stillThere) return { error: "פירוק הקיבוץ נכשל" };
   revalidatePath("/lessons");
   revalidatePath("/attendance");
   revalidatePath("/students");

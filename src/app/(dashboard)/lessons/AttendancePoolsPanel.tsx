@@ -186,6 +186,7 @@ export function AttendancePoolsPanel({
             values={selected}
             onChange={setSelected}
             options={options}
+            allowSelectAll={Boolean(fingerprint)}
             hint="בחרי שיעור ראשון — יוצגו רק שיעורים של אותה קבוצה שעדיין לא בקיבוץ אחר."
           />
           {error && (

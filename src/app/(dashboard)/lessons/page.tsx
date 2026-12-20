@@ -25,6 +25,7 @@ import {
   slotsFromLessonAndRows,
 } from "@/lib/lessons/weekly-slots";
 import { fetchAttendancePools, fingerprintForLesson } from "@/lib/attendance/pools";
+import { fetchMarkedOccurrencesForLessons } from "@/lib/attendance/load-occurrences";
 import { formatLessonGroupLabel } from "@/lib/lessons/group-label";
 import { AttendancePoolsPanel } from "./AttendancePoolsPanel";
 import {
@@ -124,12 +125,21 @@ export default async function LessonsPage({ searchParams }: Props) {
   const rosterRepair = await repairOpenLessonRosters(supabase, activeYear.id);
   if (rosterRepair.error) console.error("open lesson rosters were not repaired");
 
-  const [lessonsRes, teachers, sourceRows, grades, classes, tracks, specializations, subjectsRes, ranges, rules, audienceRes, yearStudentsRes, weeklySlotsRes] =
+  type LessonRow = Lesson & {
+    subjects?: { name: string } | { name: string }[] | null;
+    teacher_teaching_assignments?: unknown;
+    classes?: unknown;
+    tracks?: unknown;
+    specializations?: unknown;
+  };
+
+  const [allLessons, teachers, sourceRows, grades, classes, tracks, specializations, subjectsRes, ranges, rules, yearStudentsRes] =
     await Promise.all([
-      supabase
-        .from("lessons")
-        .select(
-          `
+      fetchAllPages<LessonRow>((from, to) =>
+        supabase
+          .from("lessons")
+          .select(
+            `
           *,
           subjects(name),
           teacher_teaching_assignments(teacher_id, teachers(full_name)),
@@ -137,9 +147,11 @@ export default async function LessonsPage({ searchParams }: Props) {
           tracks(name),
           specializations(name)
         `
-        )
-        .eq("academic_year_id", activeYear.id)
-        .order("day_of_week"),
+          )
+          .eq("academic_year_id", activeYear.id)
+          .order("day_of_week")
+          .range(from, to)
+      ),
       supabase.from("teachers").select("id, full_name, identity_number").order("full_name"),
       fetchTeacherSourceRecords(supabase),
       supabase.from("grades").select("id, name").eq("academic_year_id", activeYear.id).order("name"),
@@ -157,7 +169,6 @@ export default async function LessonsPage({ searchParams }: Props) {
       supabase.from("subjects").select("id, name").eq("academic_year_id", activeYear.id).order("name"),
       supabase.from("activity_ranges").select("*"),
       supabase.from("attendance_rules").select("*"),
-      supabase.from("lesson_audience").select("lesson_id, grade_id, class_id, track_id, specialization_id"),
       supabase
         .from("student_assignments")
         .select(
@@ -165,26 +176,70 @@ export default async function LessonsPage({ searchParams }: Props) {
         )
         .eq("academic_year_id", activeYear.id)
         .is("end_date", null),
-      supabase
-        .from("lesson_weekly_slots")
-        .select("lesson_id, day_of_week, lesson_number, period_count"),
     ]);
 
-  type LessonRow = Lesson & {
-    subjects?: { name: string } | { name: string }[] | null;
-    teacher_teaching_assignments?: unknown;
-    classes?: unknown;
-    tracks?: unknown;
-    specializations?: unknown;
-  };
+  const yearLessonIds = allLessons.map((l) => l.id);
+  const [audienceRows, weeklySlotRows] = await Promise.all([
+    yearLessonIds.length === 0
+      ? Promise.resolve(
+          [] as {
+            lesson_id: string;
+            grade_id: string | null;
+            class_id: string | null;
+            track_id: string | null;
+            specialization_id: string | null;
+          }[]
+        )
+      : Promise.all(
+          chunkIds(yearLessonIds).map((chunk) =>
+            fetchAllPages<{
+              lesson_id: string;
+              grade_id: string | null;
+              class_id: string | null;
+              track_id: string | null;
+              specialization_id: string | null;
+            }>((from, to) =>
+              supabase
+                .from("lesson_audience")
+                .select("lesson_id, grade_id, class_id, track_id, specialization_id")
+                .in("lesson_id", chunk)
+                .range(from, to)
+            )
+          )
+        ).then((pages) => pages.flat()),
+    yearLessonIds.length === 0
+      ? Promise.resolve(
+          [] as {
+            lesson_id: string;
+            day_of_week: number;
+            lesson_number: number;
+            period_count: number;
+          }[]
+        )
+      : Promise.all(
+          chunkIds(yearLessonIds).map((chunk) =>
+            fetchAllPages<{
+              lesson_id: string;
+              day_of_week: number;
+              lesson_number: number;
+              period_count: number;
+            }>((from, to) =>
+              supabase
+                .from("lesson_weekly_slots")
+                .select("lesson_id, day_of_week, lesson_number, period_count")
+                .in("lesson_id", chunk)
+                .range(from, to)
+            )
+          )
+        ).then((pages) => pages.flat()),
+  ]);
 
-  const allLessons = (lessonsRes.data ?? []) as LessonRow[];
-  const audienceByLesson = audienceMapFromRows(audienceRes.data ?? []);
+  const audienceByLesson = audienceMapFromRows(audienceRows);
   const weeklySlotRowsByLesson = new Map<
     string,
     { day_of_week: number; lesson_number: number; period_count: number }[]
   >();
-  for (const row of weeklySlotsRes.data ?? []) {
+  for (const row of weeklySlotRows) {
     const list = weeklySlotRowsByLesson.get(row.lesson_id) ?? [];
     list.push({
       day_of_week: row.day_of_week,
@@ -465,25 +520,9 @@ export default async function LessonsPage({ searchParams }: Props) {
   ).values()].sort(compareByFamilyName);
 
   const markedByLesson = new Map<string, { id: string; date: string }[]>();
-  const yearLessonIds = allLessons.map((l) => l.id);
   if (yearLessonIds.length > 0) {
-    const markedPages = await Promise.all(
-      chunkIds(yearLessonIds).map((ids) =>
-        fetchAllPages<{ id: string; lesson_id: string; occurrence_date: string }>(
-          (from, to) =>
-            supabase
-              .from("lesson_occurrences")
-              .select("id, lesson_id, occurrence_date, attendance!inner(id)")
-              .in("lesson_id", ids)
-              .order("occurrence_date")
-              .range(from, to)
-        )
-      )
-    );
-    const seen = new Set<string>();
-    for (const row of markedPages.flat()) {
-      if (!row.id || !row.lesson_id || seen.has(row.id)) continue;
-      seen.add(row.id);
+    const markedRows = await fetchMarkedOccurrencesForLessons(supabase, yearLessonIds);
+    for (const row of markedRows) {
       const list = markedByLesson.get(row.lesson_id) ?? [];
       list.push({ id: row.id, date: row.occurrence_date });
       markedByLesson.set(row.lesson_id, list);

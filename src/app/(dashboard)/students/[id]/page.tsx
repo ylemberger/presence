@@ -18,6 +18,7 @@ import {
   studentMatchesLesson,
 } from "@/lib/lessons/autoAssign";
 import { formatSubjectLessonLabel } from "@/lib/lessons/subject-label";
+import { calcUnitForLesson, fetchAttendancePools } from "@/lib/attendance/pools";
 import { LeaveStudentButton } from "./LeaveStudentButton";
 import { StudentEditDetails } from "./StudentEditDetails";
 import { StudentDetailForms } from "./StudentDetailForms";
@@ -194,6 +195,7 @@ export default async function StudentDetailPage({ params }: Props) {
   }> = [];
   let subjectStats: Array<{
     unitKey: string;
+    isSummary: boolean;
     subject: string;
     teacherName: string;
     lessonNames: string;
@@ -225,19 +227,39 @@ export default async function StudentDetailPage({ params }: Props) {
   let defaultRuleName: string | null = "ברירת מחדל";
 
   if (activeYear) {
-    const [grades, classes, tracks, specializations, yearLessons, sla, rulesRes, notesRes] =
+    const [grades, classes, tracks, specializations, yearLessonRowsPaged, sla, rulesRes, notesRes, poolCatalog] =
       await Promise.all([
       supabase.from("grades").select("*").eq("academic_year_id", activeYear.id),
       supabase.from("classes").select("*").eq("academic_year_id", activeYear.id),
       supabase.from("tracks").select("*").eq("academic_year_id", activeYear.id),
       supabase.from("specializations").select("*").eq("academic_year_id", activeYear.id),
-      supabase
-        .from("lessons")
-        .select(
-          "id, subject, subject_id, day_of_week, lesson_number, period_count, billing_type, for_psychology, grade_id, class_id, track_id, specialization_id, attendance_rule_id, attendance_rules(name, max_allowed_absence_percent), subjects(name), teacher_teaching_assignments(teacher_id, teachers(full_name))"
-        )
-        .eq("academic_year_id", activeYear.id)
-        .order("subject"),
+      fetchPagedRows<{
+        id: string;
+        subject: string;
+        subject_id: string | null;
+        day_of_week: number;
+        lesson_number: number;
+        period_count: number;
+        billing_type: string;
+        for_psychology: boolean;
+        grade_id: string | null;
+        class_id: string | null;
+        track_id: string | null;
+        specialization_id: string | null;
+        attendance_rule_id: string | null;
+        attendance_rules: unknown;
+        subjects: unknown;
+        teacher_teaching_assignments: unknown;
+      }>((from, to) =>
+        supabase
+          .from("lessons")
+          .select(
+            "id, subject, subject_id, day_of_week, lesson_number, period_count, billing_type, for_psychology, grade_id, class_id, track_id, specialization_id, attendance_rule_id, attendance_rules(name, max_allowed_absence_percent), subjects(name), teacher_teaching_assignments(teacher_id, teachers(full_name))"
+          )
+          .eq("academic_year_id", activeYear.id)
+          .order("subject")
+          .range(from, to)
+      ),
       supabase
         .from("student_lesson_assignments")
         .select(
@@ -261,6 +283,7 @@ export default async function StudentDetailPage({ params }: Props) {
         .eq("is_active", true)
         .order("sort_order")
         .order("label"),
+      fetchAttendancePools(supabase, activeYear.id),
     ]);
     const defaultRule = (rulesRes.data ?? [])[0];
     if (defaultRule) {
@@ -277,9 +300,9 @@ export default async function StudentDetailPage({ params }: Props) {
       tracks: tracks.data ?? [],
       specializations: specializations.data ?? [],
     };
-    lessons = (yearLessons.data ?? []).map((l) => {
+    lessons = yearLessonRowsPaged.map((l) => {
       const parent = Array.isArray(l.subjects)
-        ? l.subjects[0]?.name
+        ? (l.subjects[0] as { name?: string } | undefined)?.name
         : (l.subjects as { name?: string } | null)?.name;
       return {
         id: l.id,
@@ -355,29 +378,42 @@ export default async function StudentDetailPage({ params }: Props) {
       } satisfies TimetableEntry;
     });
 
-    const yearLessonRows = yearLessons.data ?? [];
-    const yearLessonIds = yearLessonRows.map((l) => l.id as string);
+    const yearLessonRows = yearLessonRowsPaged;
+    const yearLessonIds = yearLessonRows.map((l) => l.id);
     const yearPlacementRows = (assignmentRows ?? []).filter(
       (a) => a.academic_year_id === activeYear.id
     );
     const matchPlacement =
       yearPlacementRows.find((a) => a.end_date == null) ?? yearPlacementRows[0] ?? null;
 
-    const [audienceRes, exclusionRes] = await Promise.all([
+    const [audienceRows, exclusionRes] = await Promise.all([
       yearLessonIds.length > 0
-        ? supabase
-            .from("lesson_audience")
-            .select("lesson_id, grade_id, class_id, track_id, specialization_id")
-            .in("lesson_id", yearLessonIds)
-        : Promise.resolve({
-            data: [] as {
+        ? Promise.all(
+            chunkIds(yearLessonIds).map((chunk) =>
+              fetchPagedRows<{
+                lesson_id: string;
+                grade_id: string | null;
+                class_id: string | null;
+                track_id: string | null;
+                specialization_id: string | null;
+              }>((from, to) =>
+                supabase
+                  .from("lesson_audience")
+                  .select("lesson_id, grade_id, class_id, track_id, specialization_id")
+                  .in("lesson_id", chunk)
+                  .range(from, to)
+              )
+            )
+          ).then((pages) => pages.flat())
+        : Promise.resolve(
+            [] as {
               lesson_id: string;
               grade_id: string | null;
               class_id: string | null;
               track_id: string | null;
               specialization_id: string | null;
-            }[],
-          }),
+            }[]
+          ),
       supabase.from("student_lesson_exclusions").select("lesson_id").eq("student_id", id),
     ]);
     const excludedLessonIds = new Set(
@@ -386,7 +422,7 @@ export default async function StudentDetailPage({ params }: Props) {
         : exclusionRes.data ?? []
       ).map((row) => row.lesson_id)
     );
-    const audienceByLesson = audienceMapFromRows(audienceRes.data ?? []);
+    const audienceByLesson = audienceMapFromRows(audienceRows);
     const assignedLessonIds = new Set<string>();
     for (const la of lessonAssignments) {
       if (!excludedLessonIds.has(la.lesson_id)) assignedLessonIds.add(la.lesson_id);
@@ -572,17 +608,20 @@ export default async function StudentDetailPage({ params }: Props) {
         });
       }
 
-      subjectStats = Array.from(byUnit.entries()).map(([unitKey, bucket]) => {
+      const lessonStats = Array.from(byUnit.entries()).map(([unitKey, bucket]) => {
+        const lessonId = unitKey.startsWith("lesson:") ? unitKey.slice("lesson:".length) : unitKey;
         const summary = summarizeAttendance(bucket.rows);
         const maxAllowed = bucket.maxAllowed ?? defaultMaxAllowed;
         const evaluated = displayAbsenceStatusLabel(summary.absencePercent, maxAllowed);
         const makeup = evaluateMakeupRequirement(summary.absencePercent, maxAllowed);
-        const extraLessons = [...bucket.lessonNames].filter((n) => n !== bucket.name);
         return {
           unitKey,
+          lessonId,
+          isSummary: false,
           subject: bucket.name,
           teacherName: bucket.teacherName,
-          lessonNames: extraLessons.join(", "),
+          lessonNames: "",
+          rows: bucket.rows,
           ...summary,
           maxAllowed,
           ruleName: bucket.ruleName,
@@ -593,6 +632,59 @@ export default async function StudentDetailPage({ params }: Props) {
           makeupTier: makeup.tier,
         };
       }).sort((a, b) => a.subject.localeCompare(b.subject, "he"));
+
+      const poolBuckets = new Map<string, typeof lessonStats>();
+      for (const row of lessonStats) {
+        const unit = calcUnitForLesson(row.lessonId, poolCatalog.byLesson);
+        if (!unit.poolId) continue;
+        const list = poolBuckets.get(unit.poolId) ?? [];
+        list.push(row);
+        poolBuckets.set(unit.poolId, list);
+      }
+      const emittedPools = new Set<string>();
+      const displayStats: typeof lessonStats = [];
+      for (const row of lessonStats) {
+        const unit = calcUnitForLesson(row.lessonId, poolCatalog.byLesson);
+        if (!unit.poolId || (poolBuckets.get(unit.poolId) ?? []).length < 2) {
+          displayStats.push(row);
+          continue;
+        }
+        if (emittedPools.has(unit.poolId)) continue;
+        emittedPools.add(unit.poolId);
+        const members = (poolBuckets.get(unit.poolId) ?? []).sort((a, b) =>
+          a.subject.localeCompare(b.subject, "he")
+        );
+        displayStats.push(...members);
+        const summaryRows = members.flatMap((member) => member.rows);
+        const summary = summarizeAttendance(summaryRows);
+        const maxAllowed = members.reduce(
+          (min, member) => Math.min(min, member.maxAllowed ?? defaultMaxAllowed),
+          members[0]?.maxAllowed ?? defaultMaxAllowed
+        );
+        const evaluated = displayAbsenceStatusLabel(summary.absencePercent, maxAllowed);
+        const makeup = evaluateMakeupRequirement(summary.absencePercent, maxAllowed);
+        const teacherNames = [
+          ...new Set(members.map((member) => member.teacherName).filter(Boolean)),
+        ];
+        displayStats.push({
+          unitKey: `pool:${unit.poolId}`,
+          lessonId: "",
+          isSummary: true,
+          subject: `סיכום · ${unit.poolName || "קיבוץ נוכחות"}`,
+          teacherName: teacherNames.join(" · "),
+          lessonNames: "",
+          rows: summaryRows,
+          ...summary,
+          maxAllowed,
+          ruleName: members[0]?.ruleName ?? defaultRuleName,
+          ruleLabel: evaluated.label,
+          ruleLevel: evaluated.level,
+          makeupLabel: makeup.label,
+          makeupAction: makeup.actionLabel,
+          makeupTier: makeup.tier,
+        });
+      }
+      subjectStats = displayStats.map(({ rows: _rows, lessonId: _lessonId, ...row }) => row);
 
       const attendanceIds = (attendanceRecords ?? []).map((a) => a.id);
       if (attendanceIds.length > 0) {
@@ -864,17 +956,15 @@ export default async function StudentDetailPage({ params }: Props) {
                 ]}
               >
                 {subjectStats.map((row) => (
-                  <TableRow key={row.unitKey}>
+                  <TableRow
+                    key={row.unitKey}
+                    className={row.isSummary ? "bg-surface-container-low" : undefined}
+                  >
                     <TableCell compact className="font-semibold text-primary">
                       <div>{row.subject}</div>
                       {row.teacherName ? (
                         <div className="report-teacher-name mt-0.5 text-[12px] font-semibold text-on-surface print:text-[10px]">
                           מורה: {row.teacherName}
-                        </div>
-                      ) : null}
-                      {row.lessonNames ? (
-                        <div className="mt-0.5 font-caption text-caption font-normal text-on-surface-variant">
-                          {row.lessonNames}
                         </div>
                       ) : null}
                     </TableCell>
