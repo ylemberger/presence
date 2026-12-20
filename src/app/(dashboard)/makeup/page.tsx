@@ -12,6 +12,8 @@ import { MakeupCreatePanel, type MakeupCreateLesson } from "./MakeupCreatePanel"
 import { MakeupDeleteButton } from "./MakeupDeleteButton";
 import { MakeupExportButton, type MakeupExportRow } from "./MakeupExportButton";
 import { MakeupFilters, type MakeupFilterStatus } from "./MakeupFilters";
+import { MakeupListFilters } from "./MakeupListFilters";
+import { formatSubjectLessonLabel } from "@/lib/lessons/subject-label";
 import { Icon } from "@/components/ui/Icon";
 import { compareByFamilyName } from "@/lib/students/sort";
 import { formatGregorianDate, formatHebrewDate } from "@/lib/dates/hebrew";
@@ -30,6 +32,7 @@ interface Props {
     teacherId?: string;
     subject?: string;
     studentId?: string;
+    lessonId?: string;
     status?: MakeupFilterStatus | string;
     chetz?: string;
   };
@@ -295,6 +298,27 @@ export default async function MakeupPage({ searchParams }: Props) {
   const subjects = [...new Set(lessons.map((l) => parentName(l)))].sort((a, b) =>
     a.localeCompare(b, "he")
   );
+  const lessonOptions = [...lessons]
+    .map((l) => {
+      const teacher = embeddedTeacher(l.teacher_teaching_assignments)?.fullName ?? "";
+      const name = formatSubjectLessonLabel(parentName(l), l.subject);
+      return { id: l.id, label: teacher ? `${name} · ${teacher}` : name };
+    })
+    .sort((a, b) => a.label.localeCompare(b.label, "he"));
+
+  function examCompleted(row: Record<string, unknown>) {
+    const required = Number(row.required_exams ?? 0);
+    const completed = Number(row.completed_exams ?? 0);
+    return row.status === "done" || (required > 0 && completed >= required);
+  }
+
+  function matchesLessonFilter(lessonId: string) {
+    if (!params.lessonId) return true;
+    if (lessonId === params.lessonId) return true;
+    const selected = calcUnitForLesson(params.lessonId, poolCatalog.byLesson);
+    const current = calcUnitForLesson(lessonId, poolCatalog.byLesson);
+    return selected.key === current.key;
+  }
 
   function matchStat(s: MakeupLessonStat) {
     if (!matchesChetz(s.studentId)) return false;
@@ -320,6 +344,7 @@ export default async function MakeupPage({ searchParams }: Props) {
     }
     if (params.teacherId && s.teacherId !== params.teacherId) return false;
     if (params.subject && s.subject !== params.subject) return false;
+    if (!matchesLessonFilter(s.lessonId)) return false;
     return true;
   }
 
@@ -345,8 +370,8 @@ export default async function MakeupPage({ searchParams }: Props) {
     .sort((a, b) => compareByFamilyName({ full_name: a.studentName }, { full_name: b.studentName }));
 
   const filteredExisting = existing.filter((row) => {
-    if (status === "open" && row.status !== "open") return false;
-    if (status === "done" && row.status !== "done") return false;
+    if (status === "open" && (examCompleted(row) || row.status === "blocked")) return false;
+    if (status === "done" && !examCompleted(row)) return false;
     if (status === "blocked" && row.status !== "blocked") return false;
 
     const lesson = row.lessons as
@@ -364,6 +389,7 @@ export default async function MakeupPage({ searchParams }: Props) {
     if (!matchesChetz(studentId)) return false;
     if (params.studentId && studentId !== params.studentId) return false;
     const lessonId = String(row.lesson_id ?? "");
+    if (!matchesLessonFilter(lessonId)) return false;
     const existingAudience = lessonId
       ? lessonAudienceIds({
           id: lessonId,
@@ -473,6 +499,7 @@ export default async function MakeupPage({ searchParams }: Props) {
             .sort(compareByFamilyName)
             .map((s) => ({ id: s.id, full_name: s.full_name }))}
           subjects={subjects}
+          lessons={lessonOptions}
           defaults={{
             classId: params.classId,
             trackId: params.trackId,
@@ -480,6 +507,7 @@ export default async function MakeupPage({ searchParams }: Props) {
             teacherId: params.teacherId,
             subject: params.subject,
             studentId: params.studentId,
+            lessonId: params.lessonId,
             status,
             chetz: params.chetz === "yes" || params.chetz === "no" ? params.chetz : undefined,
           }}
@@ -489,6 +517,24 @@ export default async function MakeupPage({ searchParams }: Props) {
       <div className="grid grid-cols-1 gap-gutter xl:grid-cols-3">
         <div className="flex flex-col gap-gutter xl:col-span-2">
           <Section icon="event_available" title="רשימת מבחני השלמה">
+            <MakeupListFilters
+              students={[...students]
+                .filter((s) => matchesChetz(s.id))
+                .sort(compareByFamilyName)
+                .map((s) => ({ id: s.id, full_name: s.full_name }))}
+              lessons={lessonOptions}
+              defaults={{
+                classId: params.classId,
+                trackId: params.trackId,
+                specializationId: params.specializationId,
+                teacherId: params.teacherId,
+                subject: params.subject,
+                studentId: params.studentId,
+                lessonId: params.lessonId,
+                status,
+                chetz: params.chetz === "yes" || params.chetz === "no" ? params.chetz : undefined,
+              }}
+            />
             <MakeupExportButton rows={completedExportRows} yearName={activeYear.name} />
             {filteredExisting.length === 0 ? (
               <div className="rounded-lg border border-dashed border-outline-variant/50 bg-surface-container-low/60 px-4 py-8 text-center">

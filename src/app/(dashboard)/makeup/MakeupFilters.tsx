@@ -14,6 +14,7 @@ interface MakeupFiltersProps {
   teachers: { id: string; name: string }[];
   students: { id: string; full_name: string }[];
   subjects: string[];
+  lessons: { id: string; label: string }[];
   defaults: {
     classId?: string;
     trackId?: string;
@@ -21,6 +22,7 @@ interface MakeupFiltersProps {
     teacherId?: string;
     subject?: string;
     studentId?: string;
+    lessonId?: string;
     status?: MakeupFilterStatus;
     chetz?: string;
   };
@@ -33,6 +35,7 @@ export function MakeupFilters({
   teachers,
   students,
   subjects,
+  lessons,
   defaults,
 }: MakeupFiltersProps) {
   const { push } = usePendingRouter();
@@ -47,6 +50,7 @@ export function MakeupFilters({
       "teacherId",
       "subject",
       "studentId",
+      "lessonId",
       "status",
       "chetz",
     ] as const) {
@@ -96,6 +100,14 @@ export function MakeupFilters({
           options={subjects.map((s) => ({ value: s, label: s }))}
           emptyLabel="כל המקצועות"
         />
+        <Combobox
+          label="שיעור"
+          value={defaults.lessonId ?? ""}
+          onChange={(v) => apply({ lessonId: v || undefined })}
+          options={lessons.map((l) => ({ value: l.id, label: l.label }))}
+          emptyLabel="כל השיעורים"
+          maxSuggestions={Math.max(80, lessons.length)}
+        />
         <Select
           label="תוכנית חץ"
           value={defaults.chetz ?? "all"}
@@ -116,13 +128,13 @@ export function MakeupFilters({
           emptyLabel="כל התלמידות"
         />
         <Select
-          label="סטטוס"
+          label="השלמה"
           value={defaults.status ?? "all"}
           onChange={(e) => apply({ status: e.target.value as MakeupFilterStatus })}
           options={[
             { value: "all", label: "הכל" },
-            { value: "open", label: "פתוח" },
-            { value: "done", label: "הושלם" },
+            { value: "open", label: "לא השלימה" },
+            { value: "done", label: "השלימה" },
             { value: "blocked", label: "חסום" },
           ]}
         />

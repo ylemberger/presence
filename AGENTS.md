@@ -37,6 +37,7 @@
 - מבחני השלמה לפי אחוז מוחלט: מעל 20%→מבחן 1, מעל 40%→שניים, מעל 60%→חסומה / פנייה להנהלה.
 - **תאריך ומחיר במבחני השלמה:** בהגדרות ממלאים רשימת תאריכים ורשימת מחירים; במסך המבחנים בוחרים מהרשימות. פירוט: [`.cursor/rules/makeup-exam-date-price.mdc`](.cursor/rules/makeup-exam-date-price.mdc).
 - **מסך מבחני השלמה:** רשימת כל הבנות עם מעל 60%, יצירה לפי שיעורי התלמידה, מחיקת מבחן, ייצוא אקסל לתשלומים. פירוט: [`.cursor/rules/makeup-screen.mdc`](.cursor/rules/makeup-screen.mdc).
+- **סינון רשימת מבחני השלמה:** לפי השלמה, תלמידה ושיעור. פירוט: [`.cursor/rules/makeup-list-filters.mdc`](.cursor/rules/makeup-list-filters.mdc).
 - **הדפסת דוחות:** שולי צד צרים. שם שיעור בלי יום/שעה, עם שם מורה. בכרטיס תלמידה אפשר לבחור אם להדפיס הערה אישית. פירוט: [`.cursor/rules/reports-print.mdc`](.cursor/rules/reports-print.mdc).
 - כל שינוי נרשם ב-`attendance_change_log` (טריגר DB).
 
