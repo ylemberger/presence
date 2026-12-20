@@ -4022,6 +4022,21 @@ export async function upsertMakeupExamAction(formData: FormData) {
   return { success: true };
 }
 
+export async function deleteMakeupExamAction(id: string) {
+  const examId = requireUuid(id, "מבחן השלמה");
+  if (isError(examId)) return examId;
+  const actionAuth = await createActionClient();
+  if ("error" in actionAuth) return { error: actionAuth.error };
+  const { error, count } = await actionAuth.supabase
+    .from("makeup_exams")
+    .delete({ count: "exact" })
+    .eq("id", examId);
+  if (error) return { error: hebrewDbError(error, "לא ניתן למחוק את מבחן ההשלמה. לא נמחק.") };
+  if ((count ?? 0) < 1) return { error: "מבחן ההשלמה לא נמצא. לא נמחק." };
+  revalidatePath("/makeup");
+  return { success: true };
+}
+
 export async function updateMakeupExamAction(id: string, formData: FormData) {
   const completed = parseInt(String(formData.get("completed_exams") ?? "0"), 10);
   const required = parseInt(String(formData.get("required_exams") ?? "1"), 10);

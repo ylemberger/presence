@@ -1,22 +1,16 @@
 import { PageHeader, StatusPill } from "@/components/ui/PageHeader";
 import { Section } from "@/components/ui/Section";
 import { Table, TableRow, TableCell } from "@/components/ui/Table";
-import { cn } from "@/lib/cn";
 import { getActiveAcademicYear } from "@/lib/utils";
 import { createClient } from "@/lib/supabase/server";
-import {
-  summarizeAttendance,
-  evaluateMakeupRequirement,
-  type MakeupTier,
-} from "@/lib/attendance/calculator";
-import { isDateInRange } from "@/lib/dates/hebrew";
-import type { AttendanceStatus } from "@/types/database";
-import { formatSubjectLessonLabel } from "@/lib/lessons/subject-label";
 import { fetchAttendancePools, calcUnitForLesson } from "@/lib/attendance/pools";
 import { embeddedTeacher } from "@/lib/supabase/embed";
 import { fetchAllPages } from "@/lib/supabase/paged";
 import { audienceForLesson, audienceMapFromRows } from "@/lib/lessons/autoAssign";
 import { MakeupForms } from "./MakeupForms";
+import { MakeupCreatePanel, type MakeupCreateLesson } from "./MakeupCreatePanel";
+import { MakeupDeleteButton } from "./MakeupDeleteButton";
+import { MakeupExportButton, type MakeupExportRow } from "./MakeupExportButton";
 import { MakeupFilters, type MakeupFilterStatus } from "./MakeupFilters";
 import { Icon } from "@/components/ui/Icon";
 import { compareByFamilyName } from "@/lib/students/sort";
@@ -26,6 +20,7 @@ import {
   formatMakeupPrice,
   isMissingMakeupCatalog,
 } from "@/lib/makeup/catalog";
+import { computeStudentLessonStats, type MakeupLessonStat } from "@/lib/makeup/student-lessons";
 
 interface Props {
   searchParams: {
@@ -63,56 +58,84 @@ export default async function MakeupPage({ searchParams }: Props) {
       : "all";
 
   const [
-    { data: existing },
-    { data: students },
-    { data: classes },
-    { data: tracks },
-    { data: specializations },
-    { data: teachers },
-    { data: lessons },
-    { data: audienceRows },
-    { data: placements },
-    { data: lessonLinks },
-    { data: occurrences },
-    { data: attendance },
+    existing,
+    students,
+    classes,
+    tracks,
+    specializations,
+    teachers,
+    lessons,
+    audienceRows,
+    placements,
+    lessonLinks,
+    occurrences,
+    attendance,
     makeupDatesRes,
     makeupPricesRes,
+    classPlacements,
   ] = await Promise.all([
-    supabase
-      .from("makeup_exams")
-      .select(
-        "*, students(full_name), lessons(subject, subject_id, class_id, track_id, specialization_id, subjects(name), teacher_teaching_assignments(teacher_id, teachers(full_name)), attendance_rules(name, max_allowed_absence_percent))"
-      )
-      .eq("academic_year_id", activeYear.id)
-      .order("created_at", { ascending: false }),
-    supabase
-      .from("students")
-      .select("id, full_name, chetz_program")
-      .eq("is_active", true)
-      .order("full_name"),
+    fetchAllPages<Record<string, unknown>>((from, to) =>
+      supabase
+        .from("makeup_exams")
+        .select(
+          "*, students(full_name), lessons(subject, subject_id, class_id, track_id, specialization_id, subjects(name), teacher_teaching_assignments(teacher_id, teachers(full_name)), attendance_rules(name, max_allowed_absence_percent))"
+        )
+        .eq("academic_year_id", activeYear.id)
+        .order("created_at", { ascending: false })
+        .range(from, to)
+    ),
+    fetchAllPages<{ id: string; full_name: string; chetz_program: boolean | null }>((from, to) =>
+      supabase
+        .from("students")
+        .select("id, full_name, chetz_program")
+        .eq("is_active", true)
+        .order("full_name")
+        .range(from, to)
+    ),
     supabase
       .from("classes")
       .select("id, name")
       .eq("academic_year_id", activeYear.id)
-      .order("name"),
+      .order("name")
+      .then((r) => r.data ?? []),
     supabase
       .from("tracks")
       .select("id, name")
       .eq("academic_year_id", activeYear.id)
-      .order("name"),
+      .order("name")
+      .then((r) => r.data ?? []),
     supabase
       .from("specializations")
       .select("id, name")
       .eq("academic_year_id", activeYear.id)
-      .order("name"),
-    supabase.from("teachers").select("id, full_name").order("full_name"),
+      .order("name")
+      .then((r) => r.data ?? []),
     supabase
-      .from("lessons")
-      .select(
-        "id, subject, subject_id, attendance_rule_id, attendance_rules(max_allowed_absence_percent), class_id, track_id, specialization_id, subjects(name), teacher_teaching_assignments(teacher_id, teachers(full_name))"
-      )
-      .eq("academic_year_id", activeYear.id)
-      .order("subject"),
+      .from("teachers")
+      .select("id, full_name")
+      .order("full_name")
+      .then((r) => r.data ?? []),
+    fetchAllPages<{
+      id: string;
+      subject: string;
+      subject_id: string | null;
+      attendance_rule_id: string | null;
+      attendance_rules: unknown;
+      class_id: string | null;
+      track_id: string | null;
+      specialization_id: string | null;
+      subjects: unknown;
+      teacher_teaching_assignments: unknown;
+    }>((from, to) =>
+      supabase
+        .from("lessons")
+        .select(
+          "id, subject, subject_id, attendance_rule_id, attendance_rules(max_allowed_absence_percent), class_id, track_id, specialization_id, subjects(name), teacher_teaching_assignments(teacher_id, teachers(full_name))"
+        )
+        .eq("academic_year_id", activeYear.id)
+        .order("subject")
+        .range(from, to)
+    ),
     fetchAllPages<{
       lesson_id: string;
       grade_id: string | null;
@@ -124,11 +147,18 @@ export default async function MakeupPage({ searchParams }: Props) {
         .from("lesson_audience")
         .select("lesson_id, grade_id, class_id, track_id, specialization_id")
         .range(from, to)
-    ).then((data) => ({ data })),
-    supabase
-      .from("student_assignments")
-      .select("student_id, start_date, end_date")
-      .eq("academic_year_id", activeYear.id),
+    ),
+    fetchAllPages<{
+      student_id: string;
+      start_date: string;
+      end_date: string | null;
+    }>((from, to) =>
+      supabase
+        .from("student_assignments")
+        .select("student_id, start_date, end_date")
+        .eq("academic_year_id", activeYear.id)
+        .range(from, to)
+    ),
     fetchAllPages<{
       student_id: string;
       lesson_id: string;
@@ -141,13 +171,27 @@ export default async function MakeupPage({ searchParams }: Props) {
         .eq("lessons.academic_year_id", activeYear.id)
         .is("end_date", null)
         .range(from, to)
-    ).then((data) => ({ data })),
-    supabase
-      .from("lesson_occurrences")
-      .select("id, occurrence_date, status, lesson_id, lessons!inner(academic_year_id)")
-      .eq("lessons.academic_year_id", activeYear.id)
-      .neq("status", "cancelled"),
-    supabase.from("attendance").select("student_id, lesson_occurrence_id, status"),
+    ),
+    fetchAllPages<{
+      id: string;
+      occurrence_date: string;
+      status: string;
+      lesson_id: string;
+    }>((from, to) =>
+      supabase
+        .from("lesson_occurrences")
+        .select("id, occurrence_date, status, lesson_id, lessons!inner(academic_year_id)")
+        .eq("lessons.academic_year_id", activeYear.id)
+        .neq("status", "cancelled")
+        .range(from, to)
+    ),
+    fetchAllPages<{
+      student_id: string;
+      lesson_occurrence_id: string;
+      status: string;
+    }>((from, to) =>
+      supabase.from("attendance").select("student_id, lesson_occurrence_id, status").range(from, to)
+    ),
     supabase
       .from("makeup_exam_dates")
       .select("id, exam_date")
@@ -158,6 +202,17 @@ export default async function MakeupPage({ searchParams }: Props) {
       .select("id, amount")
       .eq("academic_year_id", activeYear.id)
       .order("amount"),
+    fetchAllPages<{
+      student_id: string;
+      class_id: string | null;
+      end_date: string | null;
+    }>((from, to) =>
+      supabase
+        .from("student_assignments")
+        .select("student_id, class_id, end_date")
+        .eq("academic_year_id", activeYear.id)
+        .range(from, to)
+    ),
   ]);
 
   const makeupCatalogMissing =
@@ -176,6 +231,13 @@ export default async function MakeupPage({ searchParams }: Props) {
   }));
   const dateLabelById = new Map(examDateOptions.map((d) => [d.id, d.label]));
   const priceLabelById = new Map(examPriceOptions.map((p) => [p.id, p.label]));
+  const classNameById = new Map(classes.map((c) => [c.id, c.name]));
+  const currentClassByStudent = new Map<string, string>();
+  for (const row of classPlacements) {
+    if (row.end_date == null && row.class_id) {
+      currentClassByStudent.set(row.student_id, classNameById.get(row.class_id) ?? "");
+    }
+  }
 
   const poolCatalog = await fetchAttendancePools(supabase, activeYear.id);
   const audienceMap = audienceMapFromRows(audienceRows ?? []);
@@ -198,160 +260,43 @@ export default async function MakeupPage({ searchParams }: Props) {
     return audienceForLesson(lesson, audienceMap);
   }
 
-  const suggestions: Array<{
-    studentId: string;
-    studentName: string;
-    lessonId: string;
-    subject: string;
-    classId: string | null;
-    trackId: string | null;
-    specializationId: string | null;
-    specializationIds: string[];
-    classIds: string[];
-    trackIds: string[];
-    teacherId: string | null;
-    absencePercent: number;
-    maxAllowed: number;
-    requiredExams: number;
-    tier: MakeupTier;
-    label: string;
-  }> = [];
-
   const existingKeys = new Set(
-    (existing ?? []).map((e) => {
-      const unit = calcUnitForLesson(e.lesson_id, poolCatalog.byLesson);
+    existing.map((e) => {
+      const unit = calcUnitForLesson(String(e.lesson_id ?? ""), poolCatalog.byLesson);
       return `${e.student_id}::${unit.key}`;
     })
   );
-  const studentName = new Map((students ?? []).map((s) => [s.id, s.full_name]));
-  const chetzByStudent = new Map(
-    (students ?? []).map((s) => [s.id, Boolean(s.chetz_program)])
+  const existingSubjectKeys = new Set(
+    existing.map((e) => `${e.student_id}::${e.subject_id}`)
   );
+  const studentName = new Map(students.map((s) => [s.id, s.full_name]));
+  const chetzByStudent = new Map(students.map((s) => [s.id, Boolean(s.chetz_program)]));
   const chetzOnly = params.chetz === "yes" ? true : params.chetz === "no" ? false : null;
   function matchesChetz(studentId: string) {
     if (chetzOnly === null) return true;
     return chetzByStudent.get(studentId) === chetzOnly;
   }
-  const attendanceByStudent = new Map<string, typeof attendance>();
-  for (const a of attendance ?? []) {
-    const list = attendanceByStudent.get(a.student_id) ?? [];
-    list.push(a);
-    attendanceByStudent.set(a.student_id, list);
-  }
 
-  const groups = new Map<
-    string,
-    {
-      studentId: string;
-      unitKey: string;
-      links: NonNullable<typeof lessonLinks>;
-      lessonsInGroup: NonNullable<typeof lessons>;
-    }
-  >();
-  for (const link of lessonLinks ?? []) {
-    const lesson = (lessons ?? []).find((l) => l.id === link.lesson_id);
-    if (!lesson) continue;
-    const unit = calcUnitForLesson(lesson.id, poolCatalog.byLesson);
-    const key = `${link.student_id}::${unit.key}`;
-    const g = groups.get(key) ?? {
-      studentId: link.student_id,
-      unitKey: unit.key,
-      links: [] as NonNullable<typeof lessonLinks>,
-      lessonsInGroup: [] as NonNullable<typeof lessons>,
-    };
-    g.links.push(link);
-    if (!g.lessonsInGroup.some((l) => l.id === lesson.id)) g.lessonsInGroup.push(lesson);
-    groups.set(key, g);
-  }
-
-  for (const g of groups.values()) {
-    const percents = g.lessonsInGroup.map(
-      (lesson) =>
-        Number(
-          (lesson.attendance_rules as unknown as { max_allowed_absence_percent: number } | null)
-            ?.max_allowed_absence_percent
-        ) || 20
-    );
-    const max = Math.min(...percents);
-    const studentAtt = attendanceByStudent.get(g.studentId) ?? [];
-    const studentPlacements = (placements ?? []).filter((p) => p.student_id === g.studentId);
-    const lessonIds = new Set(g.lessonsInGroup.map((l) => l.id));
-    const linkByLesson = new Map(g.links.map((link) => [link.lesson_id, link]));
-
-    const eligible = (occurrences ?? [])
-      .filter((o) => lessonIds.has(o.lesson_id))
-      .filter((o) => {
-        const date = o.occurrence_date;
-        const inPlacement = studentPlacements.some((p) =>
-          isDateInRange(date, p.start_date, p.end_date)
-        );
-        const link = linkByLesson.get(o.lesson_id);
-        if (!link) return false;
-        const inLesson = isDateInRange(date, link.start_date, link.end_date);
-        return inPlacement && inLesson;
-      })
-      .map((o) => ({
-        occurrenceId: o.id,
-        occurrenceDate: o.occurrence_date,
-        status: o.status,
-        attendanceStatus: studentAtt.find((a) => a.lesson_occurrence_id === o.id)?.status as
-          | AttendanceStatus
-          | undefined,
-      }));
-
-    const summary = summarizeAttendance(eligible);
-    if (summary.totalRequired === 0) continue;
-
-    const makeup = evaluateMakeupRequirement(summary.absencePercent, max);
-    if (makeup.tier === "none") continue;
-    if (makeup.requiredExams === 0 && makeup.tier !== "blocked") continue;
-
-    const key = `${g.studentId}::${g.unitKey}`;
-    if (existingKeys.has(key)) continue;
-
-    const lesson = g.lessonsInGroup[0];
-    const unit = calcUnitForLesson(lesson.id, poolCatalog.byLesson);
-    const names = g.lessonsInGroup.map((l) => parentName(l));
-    const audience = lessonAudienceIds({
-      id: lesson.id,
-      class_id: (lesson as unknown as { class_id: string | null }).class_id ?? null,
-      track_id: (lesson as unknown as { track_id: string | null }).track_id ?? null,
-      specialization_id:
-        (lesson as unknown as { specialization_id: string | null }).specialization_id ?? null,
-    });
-    suggestions.push({
-      studentId: g.studentId,
-      studentName: studentName.get(g.studentId) ?? "תלמידה",
-      lessonId: lesson.id,
-      subject: unit.poolName || [...new Set(names)].join(" · "),
-      classId: audience.class_ids[0] ?? null,
-      trackId: audience.track_ids[0] ?? null,
-      specializationId: audience.specialization_ids[0] ?? null,
-      specializationIds: audience.specialization_ids,
-      classIds: audience.class_ids,
-      trackIds: audience.track_ids,
-      teacherId: embeddedTeacher(
-        (lesson as unknown as { teacher_teaching_assignments?: unknown }).teacher_teaching_assignments
+  const lessonStats = computeStudentLessonStats({
+    lessonLinks,
+    lessons,
+    placements,
+    occurrences,
+    attendance,
+    poolCatalog,
+    parentName,
+    audienceOf: lessonAudienceIds,
+    teacherIdOf: (lesson) =>
+      embeddedTeacher(
+        (lesson as { teacher_teaching_assignments?: unknown }).teacher_teaching_assignments
       )?.id ?? null,
-      absencePercent: summary.absencePercent,
-      maxAllowed: max,
-      requiredExams: makeup.requiredExams,
-      tier: makeup.tier,
-      label: makeup.label,
-    });
-  }
+  });
 
-  suggestions.sort((a, b) => b.absencePercent - a.absencePercent);
-  const blockedSuggestions = suggestions.filter((s) => s.tier === "blocked");
-  const tier2Suggestions = suggestions.filter((s) => s.tier === "tier2");
-  const tier1Suggestions = suggestions.filter((s) => s.tier === "tier1");
-  const normalSuggestions = suggestions.filter((s) => s.tier === "tier1" || s.tier === "tier2");
-
-  const subjects = [...new Set((lessons ?? []).map((l) => parentName(l)))].sort((a, b) =>
+  const subjects = [...new Set(lessons.map((l) => parentName(l)))].sort((a, b) =>
     a.localeCompare(b, "he")
   );
 
-  function matchSuggestion(s: (typeof suggestions)[number]) {
+  function matchStat(s: MakeupLessonStat) {
     if (!matchesChetz(s.studentId)) return false;
     if (params.studentId && s.studentId !== params.studentId) return false;
     if (params.classId) {
@@ -378,27 +323,28 @@ export default async function MakeupPage({ searchParams }: Props) {
     return true;
   }
 
-  let filteredBlockedSuggestions = blockedSuggestions.filter(matchSuggestion);
-  let filteredTier2Suggestions = tier2Suggestions.filter(matchSuggestion);
-  let filteredTier1Suggestions = tier1Suggestions.filter(matchSuggestion);
-  let filteredNormalSuggestions = normalSuggestions.filter(matchSuggestion);
-
-  // status filter applies to suggestions as: open = tier1/2, blocked = tier blocked, done = none
-  if (status === "blocked") {
-    filteredNormalSuggestions = [];
-    filteredTier1Suggestions = [];
-    filteredTier2Suggestions = [];
-  } else if (status === "open") {
-    filteredBlockedSuggestions = [];
-  } else if (status === "done") {
-    filteredBlockedSuggestions = [];
-    filteredNormalSuggestions = [];
-    filteredTier1Suggestions = [];
-    filteredTier2Suggestions = [];
+  let blockedStats = lessonStats.filter(
+    (s) => s.tier === "blocked" && !existingKeys.has(`${s.studentId}::${s.unitKey}`) && matchStat(s)
+  );
+  if (status === "open" || status === "done") {
+    blockedStats = [];
   }
 
-  const filteredExisting = (existing ?? []).filter((row: any) => {
-    // status filter
+  const blockedByStudent = new Map<string, MakeupLessonStat[]>();
+  for (const row of blockedStats) {
+    const list = blockedByStudent.get(row.studentId) ?? [];
+    list.push(row);
+    blockedByStudent.set(row.studentId, list);
+  }
+  const blockedStudents = [...blockedByStudent.entries()]
+    .map(([studentId, rows]) => ({
+      studentId,
+      studentName: studentName.get(studentId) ?? "תלמידה",
+      rows: rows.sort((a, b) => b.absencePercent - a.absencePercent),
+    }))
+    .sort((a, b) => compareByFamilyName({ full_name: a.studentName }, { full_name: b.studentName }));
+
+  const filteredExisting = existing.filter((row) => {
     if (status === "open" && row.status !== "open") return false;
     if (status === "done" && row.status !== "done") return false;
     if (status === "blocked" && row.status !== "blocked") return false;
@@ -414,8 +360,9 @@ export default async function MakeupPage({ searchParams }: Props) {
         }
       | undefined;
 
-    if (!matchesChetz(row.student_id)) return false;
-    if (params.studentId && row.student_id !== params.studentId) return false;
+    const studentId = String(row.student_id ?? "");
+    if (!matchesChetz(studentId)) return false;
+    if (params.studentId && studentId !== params.studentId) return false;
     const lessonId = String(row.lesson_id ?? "");
     const existingAudience = lessonId
       ? lessonAudienceIds({
@@ -459,16 +406,51 @@ export default async function MakeupPage({ searchParams }: Props) {
     return true;
   });
 
-  const totalFilteredSuggestions =
-    filteredBlockedSuggestions.length +
-    filteredTier2Suggestions.length +
-    filteredTier1Suggestions.length;
+  const completedExportRows: MakeupExportRow[] = filteredExisting
+    .filter((row) => {
+      const required = Number(row.required_exams ?? 0);
+      const completed = Number(row.completed_exams ?? 0);
+      return row.status === "done" || (required > 0 && completed >= required);
+    })
+    .map((row) => {
+      const lesson = row.lessons as { subject?: string; subjects?: unknown } | undefined;
+      const studentId = String(row.student_id ?? "");
+      return {
+        studentName:
+          (row.students as { full_name?: string } | null)?.full_name ??
+          studentName.get(studentId) ??
+          "—",
+        exam: lesson ? parentName({ subject: lesson.subject ?? "", subjects: lesson.subjects }) : "—",
+        price: row.exam_price_id ? priceLabelById.get(String(row.exam_price_id)) ?? "" : "",
+        date: row.exam_date_id ? dateLabelById.get(String(row.exam_date_id)) ?? "" : "",
+        className: currentClassByStudent.get(studentId) ?? "",
+        required: Number(row.required_exams ?? 0),
+        completed: Number(row.completed_exams ?? 0),
+      };
+    });
+
+  const createLessons: MakeupCreateLesson[] = lessonStats
+    .filter((s) => matchesChetz(s.studentId))
+    .map((s) => ({
+      studentId: s.studentId,
+      lessonId: s.lessonId,
+      subject: s.subject,
+      absencePercent: s.absencePercent,
+      totalRequired: s.totalRequired,
+      requiredExams: s.requiredExams,
+      tier: s.tier,
+      label: s.label,
+      actionLabel: s.actionLabel,
+      alreadyOpen:
+        existingKeys.has(`${s.studentId}::${s.unitKey}`) ||
+        (Boolean(s.subjectId) && existingSubjectKeys.has(`${s.studentId}::${s.subjectId}`)),
+    }));
 
   return (
     <div className="flex flex-col gap-stack_lg">
       <PageHeader
         title="ניהול מבחני השלמה"
-        description="אחוז מתוך מפגשים שסומנו בלבד: 21%–40% → מבחן 1, 41%–60% → 2 מבחנים, מעל 60% → לא יכולה להשלים (פנייה להנהלה)."
+        description="ברשימה: כל התלמידות עם היעדרות מעל 60% בכל שיעור חורג. יצירת מבחן לפי שיעורי התלמידה. אחוז מתוך מפגשים שסומנו בלבד."
         size="headline"
       />
 
@@ -480,13 +462,13 @@ export default async function MakeupPage({ searchParams }: Props) {
 
       <div className="print:hidden">
         <MakeupFilters
-          classes={(classes ?? []).map((c: any) => ({ id: c.id, name: c.name }))}
-          tracks={(tracks ?? []).map((t: any) => ({ id: t.id, name: t.name }))}
-          specializations={(specializations ?? []).map((s: any) => ({ id: s.id, name: s.name }))}
-          teachers={[...(teachers ?? [])]
+          classes={classes.map((c) => ({ id: c.id, name: c.name }))}
+          tracks={tracks.map((t) => ({ id: t.id, name: t.name }))}
+          specializations={specializations.map((s) => ({ id: s.id, name: s.name }))}
+          teachers={[...teachers]
             .sort(compareByFamilyName)
-            .map((t: { id: string; full_name: string }) => ({ id: t.id, name: t.full_name }))}
-          students={[...(students ?? [])]
+            .map((t) => ({ id: t.id, name: t.full_name }))}
+          students={[...students]
             .filter((s) => matchesChetz(s.id))
             .sort(compareByFamilyName)
             .map((s) => ({ id: s.id, full_name: s.full_name }))}
@@ -505,9 +487,9 @@ export default async function MakeupPage({ searchParams }: Props) {
       </div>
 
       <div className="grid grid-cols-1 gap-gutter xl:grid-cols-3">
-        {/* Left column — larger tables (existing exams + normal suggestions) */}
         <div className="flex flex-col gap-gutter xl:col-span-2">
           <Section icon="event_available" title="רשימת מבחני השלמה">
+            <MakeupExportButton rows={completedExportRows} yearName={activeYear.name} />
             {filteredExisting.length === 0 ? (
               <div className="rounded-lg border border-dashed border-outline-variant/50 bg-surface-container-low/60 px-4 py-8 text-center">
                 <Icon name="fact_check" className="mb-2 block text-[36px] text-secondary" />
@@ -517,266 +499,132 @@ export default async function MakeupPage({ searchParams }: Props) {
               </div>
             ) : (
               <Table
-                headers={["תלמידה", "שיעור", "נדרש", "הושלם", "סטטוס", "תאריך", "מחיר", "עדכון"]}
+                headers={["תלמידה", "שיעור", "נדרש", "הושלם", "תאריך", "מחיר", "עדכון"]}
               >
-                {filteredExisting.map((row: any) => (
-                  <TableRow key={row.id}>
-                    <TableCell className="font-semibold text-primary">
-                      {(row.students as unknown as { full_name: string } | null)
-                        ?.full_name ?? "—"}
-                    </TableCell>
-                    <TableCell className="text-on-surface-variant">
-                      {row.lessons
-                        ? parentName(row.lessons as { subject: string; subjects?: unknown })
-                        : "—"}
-                    </TableCell>
-                    <TableCell className="text-on-surface-variant">
-                      {row.required_exams}
-                    </TableCell>
-                    <TableCell className="font-semibold text-attendance-present">
-                      {row.completed_exams}
-                    </TableCell>
-                    <TableCell>
-                      <StatusPill
-                        tone={
-                          row.status === "done"
-                            ? "ok"
-                            : row.status === "blocked"
-                              ? "danger"
-                              : "warn"
-                        }
-                      >
-                        {row.status === "open"
-                          ? "פתוח"
-                          : row.status === "done"
-                            ? "הושלם"
-                            : "חסום"}
-                      </StatusPill>
-                    </TableCell>
-                    <TableCell className="text-on-surface-variant">
-                      {row.exam_date_id
-                        ? dateLabelById.get(row.exam_date_id) ?? "—"
-                        : "—"}
-                    </TableCell>
-                    <TableCell className="text-on-surface-variant">
-                      {row.exam_price_id
-                        ? priceLabelById.get(row.exam_price_id) ?? "—"
-                        : "—"}
-                    </TableCell>
-                    <TableCell>
-                      <MakeupForms
-                        yearId={activeYear.id}
-                        students={[]}
-                        lessons={[]}
-                        examDates={examDateOptions}
-                        examPrices={examPriceOptions}
-                        editId={row.id}
-                        editDefaults={{
-                          required_exams: row.required_exams,
-                          completed_exams: row.completed_exams,
-                          status: row.status,
-                          notes: row.notes ?? "",
-                          exam_date_id: row.exam_date_id ?? null,
-                          exam_price_id: row.exam_price_id ?? null,
-                        }}
-                        compact
-                      />
-                    </TableCell>
-                  </TableRow>
-                ))}
+                {filteredExisting.map((row) => {
+                  const name =
+                    (row.students as { full_name?: string } | null)?.full_name ?? "—";
+                  const required = Number(row.required_exams ?? 0);
+                  const completed = Number(row.completed_exams ?? 0);
+                  const isCompleted = row.status === "done" || (required > 0 && completed >= required);
+                  return (
+                    <TableRow key={String(row.id)}>
+                      <TableCell className="font-semibold text-primary">{name}</TableCell>
+                      <TableCell className="text-on-surface-variant">
+                        {row.lessons
+                          ? parentName(row.lessons as { subject: string; subjects?: unknown })
+                          : "—"}
+                      </TableCell>
+                      <TableCell className="text-on-surface-variant">{required}</TableCell>
+                      <TableCell className="font-semibold text-attendance-present">
+                        {completed}
+                      </TableCell>
+                      <TableCell className="text-on-surface-variant">
+                        {row.exam_date_id
+                          ? dateLabelById.get(String(row.exam_date_id)) ?? "—"
+                          : "—"}
+                      </TableCell>
+                      <TableCell className="text-on-surface-variant">
+                        {row.exam_price_id
+                          ? priceLabelById.get(String(row.exam_price_id)) ?? "—"
+                          : "—"}
+                      </TableCell>
+                      <TableCell>
+                        <div className="flex flex-wrap items-start gap-2">
+                          <MakeupForms
+                            yearId={activeYear.id}
+                            students={[]}
+                            lessons={[]}
+                            examDates={examDateOptions}
+                            examPrices={examPriceOptions}
+                            editId={String(row.id)}
+                            editDefaults={{
+                              required_exams: required,
+                              completed_exams: completed,
+                              status: String(row.status ?? "open"),
+                              notes: String(row.notes ?? ""),
+                              exam_date_id: (row.exam_date_id as string | null) ?? null,
+                              exam_price_id: (row.exam_price_id as string | null) ?? null,
+                            }}
+                            compact
+                          />
+                          <MakeupDeleteButton
+                            examId={String(row.id)}
+                            studentName={name}
+                            completed={isCompleted}
+                          />
+                        </div>
+                      </TableCell>
+                    </TableRow>
+                  );
+                })}
               </Table>
             )}
           </Section>
 
-          {filteredBlockedSuggestions.length > 0 && (
+          {blockedStudents.length > 0 && (
             <Section icon="report" title="מעל 60% — לא יכולה להשלים" accent="danger">
               <p className="mb-3 font-body-sm text-body-sm text-on-error-container">
-                יש לפנות להנהלה. אין אפשרות להשלים במבחנים.
+                כל התלמידות עם היעדרות מעל 60%. לכל אחת מוצגים כל השיעורים החורגים. יש לפנות להנהלה.
               </p>
-              <Table headers={["תלמידה", "שיעור", "היעדרות", "סף כלל", "מה נדרש"]}>
-                {filteredBlockedSuggestions.slice(0, 40).map((s) => (
-                  <TableRow key={`blocked-${s.studentId}-${s.lessonId}`}>
-                    <TableCell className="font-semibold text-primary">
-                      {s.studentName}
-                    </TableCell>
-                    <TableCell className="text-on-surface-variant">
-                      {s.subject}
-                    </TableCell>
-                    <TableCell className="font-bold text-attendance-absent">
-                      {s.absencePercent}%
-                    </TableCell>
-                    <TableCell className="text-on-surface-variant">
-                      {s.maxAllowed}%
-                    </TableCell>
-                    <TableCell>
-                      <StatusPill tone="danger">{s.label}</StatusPill>
-                    </TableCell>
-                  </TableRow>
+              <div className="flex flex-col gap-4">
+                {blockedStudents.map((student) => (
+                  <div
+                    key={student.studentId}
+                    className="rounded-lg border border-attendance-absent/20 bg-attendance-absent/5 p-3"
+                  >
+                    <p className="mb-2 font-label-md text-label-md text-primary">
+                      {student.studentName}
+                    </p>
+                    <Table compact headers={["שיעור", "היעדרות", "סף כלל", "מה נדרש"]}>
+                      {student.rows.map((s) => (
+                        <TableRow key={`blocked-${s.studentId}-${s.lessonId}`}>
+                          <TableCell compact className="text-on-surface-variant">
+                            {s.subject}
+                          </TableCell>
+                          <TableCell compact className="font-bold text-attendance-absent">
+                            {s.absencePercent}%
+                          </TableCell>
+                          <TableCell compact className="text-on-surface-variant">
+                            {s.maxAllowed}%
+                          </TableCell>
+                          <TableCell compact>
+                            <StatusPill tone="danger">{s.label}</StatusPill>
+                          </TableCell>
+                        </TableRow>
+                      ))}
+                    </Table>
+                  </div>
                 ))}
-              </Table>
-            </Section>
-          )}
-
-          {filteredTier2Suggestions.length > 0 && (
-            <Section icon="warning" title="41%–60% — שני מבחנים" accent="danger">
-              <p className="mb-3 font-body-sm text-body-sm text-on-surface-variant">
-                צריכה להשלים 2 מבחנים.
-              </p>
-              <Table headers={["תלמידה", "שיעור", "היעדרות", "סף כלל", "מה נדרש", "פתיחה"]}>
-                {filteredTier2Suggestions.slice(0, 40).map((s) => (
-                  <TableRow key={`tier2-${s.studentId}-${s.lessonId}`}>
-                    <TableCell className="font-semibold text-primary">
-                      {s.studentName}
-                    </TableCell>
-                    <TableCell className="text-on-surface-variant">
-                      {s.subject}
-                    </TableCell>
-                    <TableCell className="font-bold text-attendance-absent">
-                      {s.absencePercent}%
-                    </TableCell>
-                    <TableCell className="text-on-surface-variant">
-                      {s.maxAllowed}%
-                    </TableCell>
-                    <TableCell>
-                      <StatusPill tone="danger">מעל 40% — צריכה להשלים 2 מבחנים</StatusPill>
-                    </TableCell>
-                    <TableCell>
-                      <MakeupForms
-                        yearId={activeYear.id}
-                        students={[{ id: s.studentId, full_name: s.studentName }]}
-                        lessons={[{ id: s.lessonId, subject: s.subject }]}
-                        preset={{
-                          studentId: s.studentId,
-                          lessonId: s.lessonId,
-                          requiredExams: s.requiredExams,
-                        }}
-                        compact
-                      />
-                    </TableCell>
-                  </TableRow>
-                ))}
-              </Table>
-            </Section>
-          )}
-
-          {filteredTier1Suggestions.length > 0 && (
-            <Section icon="edit_note" title="21%–40% — מבחן 1" accent="featured">
-              <p className="mb-3 font-body-sm text-body-sm text-on-surface-variant">
-                צריכה להשלים מבחן 1.
-              </p>
-              <Table headers={["תלמידה", "שיעור", "היעדרות", "סף כלל", "מה נדרש", "פתיחה"]}>
-                {filteredTier1Suggestions.slice(0, 40).map((s) => (
-                  <TableRow key={`tier1-${s.studentId}-${s.lessonId}`}>
-                    <TableCell className="font-semibold text-primary">
-                      {s.studentName}
-                    </TableCell>
-                    <TableCell className="text-on-surface-variant">
-                      {s.subject}
-                    </TableCell>
-                    <TableCell className="font-bold text-attendance-late">
-                      {s.absencePercent}%
-                    </TableCell>
-                    <TableCell className="text-on-surface-variant">
-                      {s.maxAllowed}%
-                    </TableCell>
-                    <TableCell>
-                      <StatusPill tone="warn">מעל 20% — צריכה להשלים מבחן 1</StatusPill>
-                    </TableCell>
-                    <TableCell>
-                      <MakeupForms
-                        yearId={activeYear.id}
-                        students={[{ id: s.studentId, full_name: s.studentName }]}
-                        lessons={[{ id: s.lessonId, subject: s.subject }]}
-                        preset={{
-                          studentId: s.studentId,
-                          lessonId: s.lessonId,
-                          requiredExams: s.requiredExams,
-                        }}
-                        compact
-                      />
-                    </TableCell>
-                  </TableRow>
-                ))}
-              </Table>
+              </div>
             </Section>
           )}
         </div>
 
-        {/* Right column — forms & suggestions */}
         <div className="flex flex-col gap-gutter">
           <Section icon="post_add" title="פתיחת מבחן השלמה" accent="featured">
-            <MakeupForms
+            <MakeupCreatePanel
               yearId={activeYear.id}
-              students={students ?? []}
-              lessons={(lessons ?? []).map((l) => ({
-                id: l.id,
-                subject: formatSubjectLessonLabel(parentName(l), l.subject),
-              }))}
+              students={[...students]
+                .filter((s) => matchesChetz(s.id))
+                .sort(compareByFamilyName)
+                .map((s) => ({ id: s.id, full_name: s.full_name }))}
+              lessons={createLessons}
               examDates={examDateOptions}
               examPrices={examPriceOptions}
+              defaultStudentId={params.studentId}
             />
-          </Section>
-
-          <Section icon="warning" title="חריגות סף (הצעות)">
-            {filteredNormalSuggestions.length === 0 ? (
-              <p className="font-body-md text-body-md text-on-surface-variant">
-                אין הצעות חדשות כרגע.
-              </p>
-            ) : (
-              <ul className="flex flex-col gap-3">
-                {filteredNormalSuggestions.slice(0, 8).map((s) => {
-                  const highRisk = s.absencePercent >= 40;
-                  return (
-                    <li
-                      key={`${s.studentId}-${s.lessonId}`}
-                      className={cn(
-                        "flex items-center justify-between gap-3 rounded-lg border p-3",
-                        highRisk
-                          ? "border-attendance-absent/20 bg-attendance-absent/5"
-                          : "border-attendance-late/20 bg-attendance-late/5"
-                      )}
-                    >
-                      <div className="min-w-0">
-                        <p className="font-label-md text-label-md text-on-surface">
-                          {s.studentName}
-                        </p>
-                        <p className="font-caption text-caption text-on-surface-variant">
-                          {s.absencePercent}% חיסורים ב{s.subject} · {s.requiredExams}{" "}
-                          מבחן/ים
-                        </p>
-                      </div>
-                      <MakeupForms
-                        yearId={activeYear.id}
-                        students={[{ id: s.studentId, full_name: s.studentName }]}
-                        lessons={[{ id: s.lessonId, subject: s.subject }]}
-                        preset={{
-                          studentId: s.studentId,
-                          lessonId: s.lessonId,
-                          requiredExams: s.requiredExams,
-                        }}
-                        compact
-                      />
-                    </li>
-                  );
-                })}
-                {filteredNormalSuggestions.length > 8 && (
-                  <li className="text-center font-caption text-caption text-on-surface-variant">
-                    ועוד {filteredNormalSuggestions.length - 8} הצעות…
-                  </li>
-                )}
-              </ul>
-            )}
           </Section>
         </div>
       </div>
 
-      {totalFilteredSuggestions === 0 && filteredExisting.length === 0 && (
+      {blockedStudents.length === 0 && filteredExisting.length === 0 && (
         <Section>
           <div className="flex flex-col items-center gap-2 rounded-lg border border-dashed border-outline-variant/50 bg-surface-container-low/60 px-6 py-10 text-center">
             <Icon name="check_circle" className="text-[36px] text-attendance-present" />
             <p className="font-title-lg text-title-lg text-primary">אין מבחני השלמה פעילים</p>
             <p className="font-body-md text-body-md text-on-surface-variant">
-              כל הכבוד! אין הצעות חדשות ולא רשומים מבחני השלמה.
+              אין חריגות מעל 60% ואין רשומות מבחני השלמה לפי הסינון.
             </p>
           </div>
         </Section>

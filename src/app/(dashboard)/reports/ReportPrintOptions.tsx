@@ -18,7 +18,7 @@ const STUDENT_COLS = [
   { id: "absent", label: "נעדרה", defaultOn: true },
   { id: "unmarked", label: "לא סומן", defaultOn: false },
   { id: "percent", label: "אחוז היעדרות", defaultOn: true },
-  { id: "status", label: "סטטוס", defaultOn: true },
+  { id: "status", label: "סטטוס", defaultOn: false },
 ] as const;
 
 const LESSON_COLS = [
@@ -32,7 +32,7 @@ const LESSON_COLS = [
   { id: "absent", label: "נעדרה", defaultOn: true },
   { id: "unmarked", label: "לא סומן", defaultOn: false },
   { id: "percent", label: "אחוז היעדרות", defaultOn: true },
-  { id: "status", label: "סטטוס", defaultOn: true },
+  { id: "status", label: "סטטוס", defaultOn: false },
   { id: "makeup", label: "מה נדרש", defaultOn: true },
 ] as const;
 

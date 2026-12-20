@@ -959,7 +959,10 @@ export default async function ReportsPage({ searchParams }: Props) {
                 { label: "נעדרה", printAttr: { "data-print-scol": "absent" } },
                 { label: "לא סומן", printAttr: { "data-print-scol": "unmarked" } },
                 { label: "% חיסורים", printAttr: { "data-print-scol": "percent" } },
-                { label: "סטטוס", printAttr: { "data-print-scol": "status" } },
+                {
+                  label: "סטטוס",
+                  printAttr: { "data-print-scol": "status", className: "hidden print:table-cell" },
+                },
               ]}
             >
               {reportRows.map((row) => (
@@ -1006,7 +1009,7 @@ export default async function ReportsPage({ searchParams }: Props) {
                   >
                     {row.absencePercent}%
                   </TableCell>
-                  <TableCell compact data-print-scol="status">
+                  <TableCell compact className="hidden print:table-cell" data-print-scol="status">
                     <StatusPill
                       tone={
                         row.ruleLevel === "blocked"
@@ -1069,7 +1072,10 @@ export default async function ReportsPage({ searchParams }: Props) {
                   { label: "נעדרה", printAttr: { "data-print-lcol": "absent" } },
                   { label: "לא סומן", printAttr: { "data-print-lcol": "unmarked" } },
                   { label: "% חיסורים", printAttr: { "data-print-lcol": "percent" } },
-                  { label: "סטטוס", printAttr: { "data-print-lcol": "status" } },
+                  {
+                    label: "סטטוס",
+                    printAttr: { "data-print-lcol": "status", className: "hidden print:table-cell" },
+                  },
                   { label: "מה נדרש", printAttr: { "data-print-lcol": "makeup" } },
                 ]}
               >
@@ -1130,7 +1136,7 @@ export default async function ReportsPage({ searchParams }: Props) {
                     >
                       {row.absencePercent}%
                     </TableCell>
-                    <TableCell compact data-print-lcol="status">
+                    <TableCell compact className="hidden print:table-cell" data-print-lcol="status">
                       <StatusPill
                         tone={
                           row.ruleLevel === "blocked"
