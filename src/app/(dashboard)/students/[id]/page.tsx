@@ -229,6 +229,9 @@ export default async function StudentDetailPage({ params, searchParams }: Props)
     makeupLabel: string;
     makeupAction: string;
     makeupTier: "none" | "tier1" | "tier2" | "blocked";
+    poolMember: boolean;
+    printPoolName: string;
+    poolMembers: Array<{ lessonId: string; subject: string; teacherName: string }>;
   }> = [];
   let changeLog: Array<{
     id: string;
@@ -646,6 +649,9 @@ export default async function StudentDetailPage({ params, searchParams }: Props)
           makeupLabel: makeup.label,
           makeupAction: makeup.actionLabel,
           makeupTier: makeup.tier,
+          poolMember: false,
+          printPoolName: "",
+          poolMembers: [] as Array<{ lessonId: string; subject: string; teacherName: string }>,
         };
       }).sort((a, b) => a.subject.localeCompare(b.subject, "he"));
 
@@ -670,7 +676,7 @@ export default async function StudentDetailPage({ params, searchParams }: Props)
         const members = (poolBuckets.get(unit.poolId) ?? []).sort((a, b) =>
           a.subject.localeCompare(b.subject, "he")
         );
-        displayStats.push(...members);
+        displayStats.push(...members.map((member) => ({ ...member, poolMember: true })));
         const summaryRows = members.flatMap((member) => member.rows);
         const summary = summarizeAttendance(summaryRows);
         const maxAllowed = members.reduce(
@@ -698,6 +704,13 @@ export default async function StudentDetailPage({ params, searchParams }: Props)
           makeupLabel: makeup.label,
           makeupAction: makeup.actionLabel,
           makeupTier: makeup.tier,
+          poolMember: false,
+          printPoolName: unit.poolName || "קיבוץ נוכחות",
+          poolMembers: members.map((member) => ({
+            lessonId: member.lessonId,
+            subject: member.subject,
+            teacherName: member.teacherName,
+          })),
         });
       }
       subjectStats = displayStats.map(({ rows: _rows, ...row }) => row);
@@ -992,11 +1005,38 @@ export default async function StudentDetailPage({ params, searchParams }: Props)
                 {subjectStats.map((row) => (
                   <TableRow
                     key={row.unitKey}
-                    className={row.isSummary ? "bg-surface-container-low" : undefined}
+                    className={
+                      row.poolMember
+                        ? "print:hidden"
+                        : row.isSummary
+                          ? "bg-surface-container-low"
+                          : undefined
+                    }
                     data-print-lesson={row.lessonId || row.unitKey}
                   >
                     <TableCell compact className="font-semibold text-primary">
-                      <div>{row.subject}</div>
+                      {row.isSummary ? (
+                        <>
+                          <div className="print:hidden">{row.subject}</div>
+                          <div className="hidden print:block">{row.printPoolName || row.subject}</div>
+                          {row.poolMembers.length > 0 ? (
+                            <ul className="mt-1 hidden list-none print:block">
+                              {row.poolMembers.map((member) => (
+                                <li
+                                  key={member.lessonId}
+                                  data-print-lesson={member.lessonId}
+                                  className="font-caption text-caption font-normal text-on-surface"
+                                >
+                                  {member.subject}
+                                  {member.teacherName ? ` · ${member.teacherName}` : ""}
+                                </li>
+                              ))}
+                            </ul>
+                          ) : null}
+                        </>
+                      ) : (
+                        <div>{row.subject}</div>
+                      )}
                       {row.teacherName ? (
                         <div className="report-teacher-name mt-0.5 text-[12px] font-semibold text-on-surface print:text-[10px]">
                           מורה: {row.teacherName}

@@ -357,6 +357,9 @@ export default async function ReportsPage({ searchParams }: Props) {
     ruleLevel: "ok" | "warning" | "blocked";
     makeupAction: string;
     makeupTier: "none" | "tier1" | "tier2" | "blocked";
+    poolMember?: boolean;
+    printPoolName?: string;
+    poolMembers?: Array<{ lessonId: string; subject: string; teacherName: string }>;
   }> = [];
 
   let occurrenceRows: Array<{
@@ -767,8 +770,7 @@ export default async function ReportsPage({ searchParams }: Props) {
             });
           }
           const seenDetailPools = new Set<string>();
-          for (let i = detailLessonsForStudent.length - 1; i >= 0; i--) {
-            const lesson = detailLessonsForStudent[i];
+          for (const lesson of detailLessonsForStudent) {
             const unit = calcUnitForLesson(lesson.lessonId, poolCatalog.byLesson);
             if (!unit.poolId || seenDetailPools.has(unit.poolId)) continue;
             const memberIds = lessonIdsInCalcUnit(lesson.lessonId, poolCatalog);
@@ -856,7 +858,7 @@ export default async function ReportsPage({ searchParams }: Props) {
       if (emittedPoolIds.has(unit.poolId)) continue;
       emittedPoolIds.add(unit.poolId);
       const ordered = [...members].sort((a, b) => a.subject.localeCompare(b.subject, "he"));
-      groupedLessonRows.push(...ordered);
+      groupedLessonRows.push(...ordered.map((member) => ({ ...member, poolMember: true })));
       const combinedItems = ordered.flatMap((member) => lessonItems.get(member.lessonId) ?? []);
       const summary = summarizeAttendance(combinedItems);
       const evaluated = displayAbsenceStatusLabel(summary.absencePercent, threshold);
@@ -877,6 +879,12 @@ export default async function ReportsPage({ searchParams }: Props) {
         ruleLevel: evaluated.level,
         makeupAction: makeup.actionLabel,
         makeupTier: makeup.tier,
+        printPoolName: unit.poolName || "קיבוץ נוכחות",
+        poolMembers: ordered.map((member) => ({
+          lessonId: member.lessonId,
+          subject: member.subject,
+          teacherName: member.teacherName,
+        })),
       });
     }
     lessonRows = groupedLessonRows;
@@ -1325,16 +1333,35 @@ export default async function ReportsPage({ searchParams }: Props) {
                     key={row.lessonId}
                     data-print-lesson={row.lessonId}
                     className={
-                      row.lessonId.startsWith("pool:")
-                        ? "bg-surface-container-low"
-                        : params.lessonId === row.lessonId
-                          ? "bg-primary/5"
-                          : undefined
+                      row.poolMember
+                        ? "print:hidden"
+                        : row.lessonId.startsWith("pool:")
+                          ? "bg-surface-container-low"
+                          : params.lessonId === row.lessonId
+                            ? "bg-primary/5"
+                            : undefined
                     }
                   >
                     <TableCell compact className="font-medium text-primary" data-print-lcol="subject">
                       {row.lessonId.startsWith("pool:") ? (
-                        <span>{row.subject}</span>
+                        <>
+                          <span className="print:hidden">{row.subject}</span>
+                          <span className="hidden print:inline">{row.printPoolName || row.subject}</span>
+                          {row.poolMembers?.length ? (
+                            <ul className="mt-1 hidden list-none print:block">
+                              {row.poolMembers.map((member) => (
+                                <li
+                                  key={member.lessonId}
+                                  data-print-lesson={member.lessonId}
+                                  className="font-caption text-caption font-normal text-on-surface"
+                                >
+                                  {member.subject}
+                                  {member.teacherName ? ` · ${member.teacherName}` : ""}
+                                </li>
+                              ))}
+                            </ul>
+                          ) : null}
+                        </>
                       ) : (
                       <Link
                         href={buildReportHref(params, { lessonId: row.lessonId })}

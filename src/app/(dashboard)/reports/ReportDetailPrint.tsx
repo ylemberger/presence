@@ -162,8 +162,15 @@ export function ReportDetailPrint({ students }: { students: ReportDetailStudent[
                 </tr>
               </thead>
               <tbody>
-                {student.lessons.flatMap((lesson) => {
-                  const rows = lesson.dates.map((item) => (
+                {student.lessons
+                  .flatMap((lesson) =>
+                    lesson.dates.map((item) => ({
+                      lesson,
+                      item,
+                    }))
+                  )
+                  .sort((a, b) => a.item.isoDate.localeCompare(b.item.isoDate) || a.lesson.subject.localeCompare(b.lesson.subject, "he"))
+                  .map(({ lesson, item }) => (
                     <tr
                       key={item.key}
                       data-print-detail-date={item.key}
@@ -175,21 +182,19 @@ export function ReportDetailPrint({ students }: { students: ReportDetailStudent[
                       <td className="detail-print-date">{item.dateLabel}</td>
                       <td className="detail-print-status">{item.statusLabel}</td>
                     </tr>
-                  ));
-                  if (lesson.poolSummary) {
-                    rows.push(
-                      <tr
-                        key={`${student.studentId}-${lesson.lessonId}-pool`}
-                        className="detail-print-summary"
-                        data-print-detail-lesson={lesson.lessonId}
-                        data-print-lesson={lesson.lessonId}
-                      >
-                        <td colSpan={4}>{lesson.poolSummary}</td>
-                      </tr>
-                    );
-                  }
-                  return rows;
-                })}
+                  ))}
+                {student.lessons
+                  .filter((lesson) => lesson.poolSummary)
+                  .map((lesson) => (
+                    <tr
+                      key={`${student.studentId}-${lesson.lessonId}-pool`}
+                      className="detail-print-summary"
+                      data-print-detail-lesson={lesson.lessonId}
+                      data-print-lesson={lesson.lessonId}
+                    >
+                      <td colSpan={4}>{lesson.poolSummary}</td>
+                    </tr>
+                  ))}
               </tbody>
             </table>
           </section>
