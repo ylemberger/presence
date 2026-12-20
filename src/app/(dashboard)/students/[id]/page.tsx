@@ -30,6 +30,7 @@ import {
   CARD_DETAIL_FIELDS,
   CARD_DETAIL_SECTIONS,
   parseHiddenList,
+  parseSafeIdList,
 } from "@/lib/print/card-details";
 import type { AttendanceStatus, ReportPrintNote } from "@/types/database";
 import { cn } from "@/lib/cn";
@@ -48,6 +49,7 @@ interface Props {
     cardPrint?: string;
     hideFields?: string;
     hideSections?: string;
+    hideLessons?: string;
   };
 }
 
@@ -208,6 +210,7 @@ export default async function StudentDetailPage({ params, searchParams }: Props)
   }> = [];
   let subjectStats: Array<{
     unitKey: string;
+    lessonId: string;
     isSummary: boolean;
     subject: string;
     teacherName: string;
@@ -697,7 +700,7 @@ export default async function StudentDetailPage({ params, searchParams }: Props)
           makeupTier: makeup.tier,
         });
       }
-      subjectStats = displayStats.map(({ rows: _rows, lessonId: _lessonId, ...row }) => row);
+      subjectStats = displayStats.map(({ rows: _rows, ...row }) => row);
 
       const attendanceIds = (attendanceRecords ?? []).map((a) => a.id);
       if (attendanceIds.length > 0) {
@@ -821,6 +824,11 @@ export default async function StudentDetailPage({ params, searchParams }: Props)
         hiddenSectionIds={
           searchParams?.cardPrint === "1"
             ? parseHiddenList(searchParams.hideSections ?? "", CARD_DETAIL_SECTIONS)
+            : undefined
+        }
+        hiddenLessonIds={
+          searchParams?.cardPrint === "1"
+            ? parseSafeIdList(searchParams.hideLessons)
             : undefined
         }
       >
@@ -985,6 +993,7 @@ export default async function StudentDetailPage({ params, searchParams }: Props)
                   <TableRow
                     key={row.unitKey}
                     className={row.isSummary ? "bg-surface-container-low" : undefined}
+                    data-print-lesson={row.lessonId || row.unitKey}
                   >
                     <TableCell compact className="font-semibold text-primary">
                       <div>{row.subject}</div>

@@ -26,6 +26,9 @@ export function ReportStudentPrintButtons({
   const cardPrint = useReportCardPrint();
   const printQuery = cardPrint?.query ?? "personalNote=0";
   const cardHref = `/students/${studentId}?${printQuery}&autoprint=1`;
+  const notePrintQuery = cardPrint?.query
+    ? cardPrint.query.replace(/(?:^|&)noteId=[^&]*/g, "").replace(/^&/, "")
+    : "personalNote=0";
 
   return (
     <div className="flex flex-col items-start gap-0.5 print:hidden">
@@ -61,7 +64,7 @@ export function ReportStudentPrintButtons({
             const noteId = event.target.value;
             if (!noteId) return;
             window.location.assign(
-              `/students/${studentId}?${printQuery}&autoprint=1&noteId=${encodeURIComponent(noteId)}`
+              `/students/${studentId}?${notePrintQuery}&autoprint=1&noteId=${encodeURIComponent(noteId)}`
             );
           }}
         >

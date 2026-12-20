@@ -38,6 +38,7 @@ export function StudentCardPrintControls({
   initialNoteId = "",
   hiddenFieldIds,
   hiddenSectionIds,
+  hiddenLessonIds,
   children,
 }: {
   studentName: string;
@@ -48,6 +49,7 @@ export function StudentCardPrintControls({
   initialNoteId?: string;
   hiddenFieldIds?: string[];
   hiddenSectionIds?: string[];
+  hiddenLessonIds?: string[];
   children: ReactNode;
 }) {
   const [panelOpen, setPanelOpen] = useState(false);
@@ -80,10 +82,13 @@ export function StudentCardPrintControls({
   const hideMakeupCol = !sections.makeup
     ? `[data-print-col="makeup"]{display:none!important}`
     : "";
+  const hiddenLessonCss = (hiddenLessonIds ?? [])
+    .map((id) => `[data-print-lesson="${id.replace(/\\/g, "\\\\").replace(/"/g, '\\"')}"]{display:none!important}`)
+    .join("");
 
   return (
     <>
-      <style media="print">{`${hiddenFieldCss}${hiddenSectionCss}${hideMakeupCol}`}</style>
+      <style media="print">{`${hiddenFieldCss}${hiddenSectionCss}${hideMakeupCol}${hiddenLessonCss}`}</style>
       <SeminarPrintHeader title={studentName} subtitle={subtitle} note={selectedNote} />
 
       <div className="print:hidden mb-3 rounded-xl border border-outline-variant/40 bg-secondary-container/20 shadow-tactile-sm">

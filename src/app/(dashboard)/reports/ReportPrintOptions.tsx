@@ -100,12 +100,16 @@ export function ReportPrintOptions({
       boolean
     >
   );
-  const [noteId, setNoteId] = useState("");
+  const [localNoteId, setLocalNoteId] = useState("");
   const [showFilters, setShowFilters] = useState(true);
   const [detailsOpen, setDetailsOpen] = useState(false);
-  const [hiddenLessonIds, setHiddenLessonIds] = useState<string[]>([]);
+  const [localHiddenLessonIds, setLocalHiddenLessonIds] = useState<string[]>([]);
   const [lessonQuery, setLessonQuery] = useState("");
   const cardPrint = useReportCardPrint();
+  const noteId = cardPrint?.noteId ?? localNoteId;
+  const setNoteId = cardPrint?.setNoteId ?? setLocalNoteId;
+  const hiddenLessonIds = cardPrint?.hiddenLessonIds ?? localHiddenLessonIds;
+  const setHiddenLessonIds = cardPrint?.setHiddenLessonIds ?? setLocalHiddenLessonIds;
   const [localPrintMode, setLocalPrintMode] = useState<"regular" | "detail">(initialPrintMode);
   const printMode = cardPrint?.printMode ?? localPrintMode;
   const setPrintMode = cardPrint?.setPrintMode ?? setLocalPrintMode;
@@ -118,7 +122,7 @@ export function ReportPrintOptions({
       const next = prev.filter((id) => allowed.has(id));
       return next.length === prev.length ? prev : next;
     });
-  }, [lessonIdsKey]);
+  }, [lessonIdsKey, setHiddenLessonIds]);
 
   const hiddenLessonSet = useMemo(() => new Set(hiddenLessonIds), [hiddenLessonIds]);
   const hideScopedStudents = selectedLessonIds.some((id) => hiddenLessonSet.has(id));
@@ -216,7 +220,7 @@ export function ReportPrintOptions({
           <div className="border-t border-outline-variant/30 px-3 py-3">
             <p className="mb-1 font-label-md text-label-md text-primary">הסתרת פרטים</p>
             <p className="mb-2 font-caption text-caption text-on-surface-variant">
-              מה שמסומן כאן חל על כל התלמידות בסינון הזה, ב«דוח רגיל» וב«הערה הדפסה».
+              מה שמסומן כאן חל על כל התלמידות בסינון הזה, גם כשמדפיסים אחר כך כל אחת ב«דוח רגיל» וב«הערה הדפסה». השיעורים שהוסתרו בהדפסת הדוח, וההערה שנבחרה כאן, חלים גם על ההדפסה של כל תלמידה.
             </p>
             <div className="flex flex-wrap gap-3">
               {CARD_DETAIL_SECTIONS.map((section) => (

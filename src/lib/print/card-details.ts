@@ -44,12 +44,85 @@ export function hiddenIds(flags: Record<string, boolean>): string {
     .join(",");
 }
 
-export function cardPrintQuery(fields: Record<string, boolean>, sections: Record<string, boolean>): string {
+export function cardPrintQuery(
+  fields: Record<string, boolean>,
+  sections: Record<string, boolean>,
+  hiddenLessonIds: string[] = [],
+  noteId = ""
+): string {
   const params = new URLSearchParams();
   params.set("cardPrint", "1");
   params.set("hideFields", hiddenIds(fields));
   params.set("hideSections", hiddenIds(sections));
+  params.set("hideLessons", hiddenLessonIds.filter((id) => isSafePrintId(id)).join(","));
+  if (noteId && isSafePrintId(noteId)) params.set("noteId", noteId);
   return params.toString();
+}
+
+export function isSafePrintId(value: string): boolean {
+  return /^[a-zA-Z0-9:_-]+$/.test(value);
+}
+
+export function parseSafeIdList(value: string | undefined): string[] {
+  return (value ?? "")
+    .split(",")
+    .map((id) => id.trim())
+    .filter((id) => isSafePrintId(id));
+}
+
+export const REPORT_PRINT_CHOICE_KEY = "presence-report-print-choice";
+
+export type ReportPrintChoice = {
+  fields: Record<CardDetailFieldId, boolean>;
+  sections: Record<CardDetailSectionId, boolean>;
+  hiddenLessonIds: string[];
+  noteId: string;
+};
+
+export function defaultReportPrintChoice(): ReportPrintChoice {
+  return {
+    fields: defaultCardFields(),
+    sections: defaultCardSections(),
+    hiddenLessonIds: [],
+    noteId: "",
+  };
+}
+
+export function readReportPrintChoice(): ReportPrintChoice | null {
+  try {
+    const raw = sessionStorage.getItem(REPORT_PRINT_CHOICE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Partial<ReportPrintChoice>;
+    const defaults = defaultReportPrintChoice();
+    const fields = { ...defaults.fields };
+    const sections = { ...defaults.sections };
+    for (const field of CARD_DETAIL_FIELDS) {
+      if (typeof parsed.fields?.[field.id] === "boolean") fields[field.id] = parsed.fields[field.id];
+    }
+    for (const section of CARD_DETAIL_SECTIONS) {
+      if (typeof parsed.sections?.[section.id] === "boolean") {
+        sections[section.id] = parsed.sections[section.id];
+      }
+    }
+    return {
+      fields,
+      sections,
+      hiddenLessonIds: Array.isArray(parsed.hiddenLessonIds)
+        ? parsed.hiddenLessonIds.filter((id) => typeof id === "string" && isSafePrintId(id))
+        : [],
+      noteId: typeof parsed.noteId === "string" && isSafePrintId(parsed.noteId) ? parsed.noteId : "",
+    };
+  } catch {
+    return null;
+  }
+}
+
+export function saveReportPrintChoice(choice: ReportPrintChoice): void {
+  try {
+    sessionStorage.setItem(REPORT_PRINT_CHOICE_KEY, JSON.stringify(choice));
+  } catch {
+    /* session storage may be unavailable */
+  }
 }
 
 export function flagsFromHidden<T extends string>(
