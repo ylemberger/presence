@@ -36,6 +36,7 @@ import {
 
 interface Props {
   params: { id: string };
+  searchParams?: { personalNote?: string; autoprint?: string };
 }
 
 const PAGE_SIZE = 1000;
@@ -86,7 +87,7 @@ function teacherFullName(ta: unknown): string {
   return String((teacher as { full_name?: string }).full_name ?? "");
 }
 
-export default async function StudentDetailPage({ params }: Props) {
+export default async function StudentDetailPage({ params, searchParams }: Props) {
   const { accessRole } = await requireAuthenticatedUser();
   if (accessRole === "viewer") redirect("/students");
 
@@ -797,6 +798,8 @@ export default async function StudentDetailPage({ params }: Props) {
         studentName={displayName}
         subtitle={printSubtitle}
         notes={printNotes}
+        hidePersonalNote={searchParams?.personalNote === "0"}
+        autoPrint={searchParams?.autoprint === "1"}
       >
       <Link
         href="/students"

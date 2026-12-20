@@ -19,6 +19,8 @@ import { ReportsFilter } from "./ReportsFilter";
 import { ExportCsvButton } from "./ExportCsvButton";
 import { ReportPrintFooter, ReportPrintHeader } from "./ReportPrintChrome";
 import { ReportPrintOptions } from "./ReportPrintOptions";
+import { ReportStudentPrintButtons } from "./ReportStudentPrintButtons";
+import { ReportDetailPrint, type ReportDetailStudent } from "./ReportDetailPrint";
 import { StudentTrendChart } from "./StudentTrendChart";
 import { todayIso } from "@/lib/dates/hebrew";
 import type { AttendanceStatus, ReportPrintNote } from "@/types/database";
@@ -46,6 +48,7 @@ interface Props {
     ruleId?: string;
     chetz?: string;
     run?: string;
+    autoprint?: string;
   };
 }
 
@@ -354,6 +357,7 @@ export default async function ReportsPage({ searchParams }: Props) {
   }> = [];
 
   let singleStudentName: string | null = null;
+  const detailStudents: ReportDetailStudent[] = [];
 
   type YearLesson = NonNullable<typeof yearLessons>[number];
   const lessonCatalog = new Map(
@@ -633,7 +637,20 @@ export default async function ReportsPage({ searchParams }: Props) {
           });
         }
 
+        const detailByLesson = new Map<
+          string,
+          { dates: { key: string; label: string }[] }
+        >();
         for (const e of eligibleWithAttendance) {
+          if (e.attendanceStatus === "absent" || e.attendanceStatus === "late") {
+            const bucket = detailByLesson.get(e.lessonId) ?? { dates: [] };
+            const statusText = e.attendanceStatus === "absent" ? "נעדרה" : "איחור";
+            bucket.dates.push({
+              key: `${studentId}|${e.lessonId}|${e.occurrenceId}`,
+              label: `${formatHebrewDate(e.occurrenceDate)} · ${statusText}`,
+            });
+            detailByLesson.set(e.lessonId, bucket);
+          }
           const lessonList = lessonItems.get(e.lessonId) ?? ([] as EligibleOccurrence[]);
           lessonList.push(e);
           lessonItems.set(e.lessonId, lessonList);
@@ -683,9 +700,57 @@ export default async function ReportsPage({ searchParams }: Props) {
               absent: v.absent,
             }));
         }
+
+        if (
+          detailByLesson.size > 0 &&
+          !(filterFrom > 0 && summary.absencePercent < filterFrom)
+        ) {
+          const detailLessonsForStudent: ReportDetailStudent["lessons"] = [];
+          const lessonIdsForDetail = [...detailByLesson.keys()].sort((a, b) => {
+            const aName = lessonCatalog.get(a)?.lessonName ?? a;
+            const bName = lessonCatalog.get(b)?.lessonName ?? b;
+            return aName.localeCompare(bName, "he");
+          });
+          for (const lessonId of lessonIdsForDetail) {
+            const meta = lessonCatalog.get(lessonId);
+            const dates = (detailByLesson.get(lessonId)?.dates ?? []).sort((a, b) =>
+              a.label.localeCompare(b.label, "he")
+            );
+            detailLessonsForStudent.push({
+              lessonId,
+              subject: meta
+                ? formatSubjectLessonLabel(meta.subject, meta.lessonName)
+                : lessonId,
+              teacherName: meta?.teacherName ?? "",
+              dates,
+            });
+          }
+          const seenDetailPools = new Set<string>();
+          for (let i = detailLessonsForStudent.length - 1; i >= 0; i--) {
+            const lesson = detailLessonsForStudent[i];
+            const unit = calcUnitForLesson(lesson.lessonId, poolCatalog.byLesson);
+            if (!unit.poolId || seenDetailPools.has(unit.poolId)) continue;
+            const memberIds = lessonIdsInCalcUnit(lesson.lessonId, poolCatalog);
+            if (memberIds.length < 2) continue;
+            seenDetailPools.add(unit.poolId);
+            const memberRows = eligibleWithAttendance.filter((row) =>
+              memberIds.includes(row.lessonId)
+            );
+            const pooled = summarizeAttendance(memberRows);
+            lesson.poolSummary = `סיכום · ${unit.poolName || "קיבוץ נוכחות"} · ${pooled.absencePercent}% חיסורים`;
+          }
+          detailStudents.push({
+            studentId,
+            studentName,
+            lessons: detailLessonsForStudent,
+          });
+        }
       }
 
       reportRows.sort((a, b) => b.absencePercent - a.absencePercent);
+      detailStudents.sort((a, b) =>
+        compareByFamilyName({ full_name: a.studentName }, { full_name: b.studentName })
+      );
       occurrenceStudentRows.sort((a, b) =>
         compareByFamilyName({ full_name: a.studentName }, { full_name: b.studentName })
       );
@@ -905,6 +970,45 @@ export default async function ReportsPage({ searchParams }: Props) {
           id: row.lessonId,
           label: [row.subject, row.teacherName].filter(Boolean).join(" · "),
         }))}
+        selectedLessonIds={
+          params.lessonId
+            ? [
+                ...lessonIdsInCalcUnit(params.lessonId, poolCatalog),
+                ...lessonRows
+                  .filter((row) => row.lessonId.startsWith("pool:"))
+                  .map((row) => row.lessonId),
+              ]
+            : params.subject
+              ? lessonRows.map((row) => row.lessonId)
+              : []
+        }
+        selectedHideLabel={
+          params.lessonId
+            ? selectedLessonMeta
+              ? lessonPrintLabel(
+                  selectedLessonMeta.subject,
+                  selectedLessonMeta.lessonName,
+                  selectedLessonMeta.teacherName
+                )
+              : "שיעור"
+            : params.subject
+              ? params.subject
+              : undefined
+        }
+        detailLessons={[
+          ...new Map(
+            detailStudents.flatMap((student) =>
+              student.lessons.map((lesson) => [
+                lesson.lessonId,
+                {
+                  id: lesson.lessonId,
+                  label: [lesson.subject, lesson.teacherName].filter(Boolean).join(" · "),
+                },
+              ])
+            )
+          ).values(),
+        ]}
+        autoPrint={params.autoprint === "1"}
       />
 
       <div className="print:hidden">
@@ -1014,6 +1118,10 @@ export default async function ReportsPage({ searchParams }: Props) {
           )}
 
           {reportRows.length > 0 && (
+          <div
+            data-print-regular=""
+            data-print-scope={params.lessonId || params.subject ? "selected-lesson" : undefined}
+          >
           <Section
             icon="table_view"
             title={printTitle}
@@ -1034,6 +1142,7 @@ export default async function ReportsPage({ searchParams }: Props) {
                 { label: "נוכחת", printAttr: { "data-print-scol": "present" } },
                 { label: "איחור", printAttr: { "data-print-scol": "late" } },
                 { label: "נעדרה", printAttr: { "data-print-scol": "absent" } },
+                { label: "הדפסה", printAttr: { className: "print:hidden" } },
                 { label: "לא סומן", printAttr: { "data-print-scol": "unmarked" } },
                 { label: "% חיסורים", printAttr: { "data-print-scol": "percent" } },
                 {
@@ -1071,6 +1180,12 @@ export default async function ReportsPage({ searchParams }: Props) {
                   <TableCell compact className="text-attendance-absent" data-print-scol="absent">
                     {row.absentCount}
                   </TableCell>
+                  <TableCell compact className="print:hidden">
+                    <ReportStudentPrintButtons
+                      studentId={row.studentId}
+                      studentName={row.studentName}
+                    />
+                  </TableCell>
                   <TableCell compact className="text-on-surface-variant" data-print-scol="unmarked">
                     {row.unmarkedCount}
                   </TableCell>
@@ -1103,6 +1218,7 @@ export default async function ReportsPage({ searchParams }: Props) {
               ))}
             </Table>
           </Section>
+          </div>
           )}
 
           {(params.teacherId ||
@@ -1110,6 +1226,7 @@ export default async function ReportsPage({ searchParams }: Props) {
             params.lessonId ||
             params.studentId) &&
             lessonRows.length > 0 && (
+            <div data-print-regular="">
             <Section
               icon="menu_book"
               title={
@@ -1256,10 +1373,11 @@ export default async function ReportsPage({ searchParams }: Props) {
                 ))}
               </Table>
             </Section>
+            </div>
           )}
 
           {params.lessonId && (
-            <div data-print-lesson={params.lessonId}>
+            <div data-print-regular="" data-print-lesson={params.lessonId}>
             <Section
               icon="event_repeat"
               title={
@@ -1336,7 +1454,7 @@ export default async function ReportsPage({ searchParams }: Props) {
           )}
 
           {params.occurrenceId && (
-            <div data-print-lesson={params.lessonId ?? undefined}>
+            <div data-print-regular="" data-print-lesson={params.lessonId ?? undefined}>
             <Section
               icon="how_to_reg"
               title="נוכחות במופע"
@@ -1379,6 +1497,7 @@ export default async function ReportsPage({ searchParams }: Props) {
             </Section>
             </div>
           )}
+          <ReportDetailPrint students={detailStudents} />
           <ReportPrintFooter studentCount={reportRows.length} />
         </>
       )}

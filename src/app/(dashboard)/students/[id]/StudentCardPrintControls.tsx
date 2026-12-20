@@ -3,6 +3,7 @@
 import { useMemo, useState, type ReactNode } from "react";
 import Link from "next/link";
 import { PrintButton } from "@/components/ui/PrintButton";
+import { AutoPrint } from "@/components/print/AutoPrint";
 import { SeminarPrintHeader } from "@/components/print/SeminarPrintHeader";
 import { Icon } from "@/components/ui/Icon";
 import type { ReportPrintNote } from "@/types/database";
@@ -43,11 +44,15 @@ export function StudentCardPrintControls({
   studentName,
   subtitle,
   notes,
+  hidePersonalNote = false,
+  autoPrint = false,
   children,
 }: {
   studentName: string;
   subtitle?: string;
   notes: Pick<ReportPrintNote, "id" | "label" | "body" | "kind">[];
+  hidePersonalNote?: boolean;
+  autoPrint?: boolean;
   children: ReactNode;
 }) {
   const [panelOpen, setPanelOpen] = useState(false);
@@ -56,7 +61,7 @@ export function StudentCardPrintControls({
   );
   const [sections, setSections] = useState<Record<SectionId, boolean>>({
     profile: true,
-    personalNote: true,
+    personalNote: !hidePersonalNote,
     attendance: true,
     makeup: true,
   });
@@ -110,6 +115,7 @@ export function StudentCardPrintControls({
             className="inline-flex items-center gap-1.5 rounded-lg bg-secondary px-3 py-1.5 font-label-md text-label-md text-on-secondary shadow-tactile-sm transition-all hover:bg-secondary-fixed-dim disabled:cursor-not-allowed disabled:opacity-50 print:hidden"
           />
         </div>
+        {autoPrint ? <AutoPrint enabled documentTitle={`כרטיס-${studentName}`} /> : null}
 
         {panelOpen ? (
           <div className="flex flex-col gap-3 border-t border-outline-variant/30 px-3 py-3">

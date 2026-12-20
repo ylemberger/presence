@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { PrintButton } from "@/components/ui/PrintButton";
+import { AutoPrint } from "@/components/print/AutoPrint";
 import { Icon } from "@/components/ui/Icon";
 import type { ReportPrintNote } from "@/types/database";
 
@@ -63,6 +64,10 @@ export function ReportPrintOptions({
   hasStudentRows,
   hasLessonRows,
   lessons = [],
+  selectedLessonIds = [],
+  selectedHideLabel,
+  detailLessons = [],
+  autoPrint = false,
 }: {
   printTitle: string;
   canPrint: boolean;
@@ -70,6 +75,10 @@ export function ReportPrintOptions({
   hasStudentRows: boolean;
   hasLessonRows: boolean;
   lessons?: PrintLessonOption[];
+  selectedLessonIds?: string[];
+  selectedHideLabel?: string;
+  detailLessons?: PrintLessonOption[];
+  autoPrint?: boolean;
 }) {
   const [panelOpen, setPanelOpen] = useState(false);
   const [studentCols, setStudentCols] = useState<Record<StudentColId, boolean>>(() =>
@@ -89,6 +98,8 @@ export function ReportPrintOptions({
   const [detailsOpen, setDetailsOpen] = useState(false);
   const [hiddenLessonIds, setHiddenLessonIds] = useState<string[]>([]);
   const [lessonQuery, setLessonQuery] = useState("");
+  const [printMode, setPrintMode] = useState<"regular" | "detail">("regular");
+  const [hiddenDetailLessonIds, setHiddenDetailLessonIds] = useState<string[]>([]);
 
   const lessonIdsKey = lessons.map((lesson) => lesson.id).join("|");
   useEffect(() => {
@@ -100,6 +111,7 @@ export function ReportPrintOptions({
   }, [lessonIdsKey]);
 
   const hiddenLessonSet = useMemo(() => new Set(hiddenLessonIds), [hiddenLessonIds]);
+  const hideScopedStudents = selectedLessonIds.some((id) => hiddenLessonSet.has(id));
   const visiblePrintLessons = useMemo(() => {
     const q = lessonQuery.trim().toLowerCase();
     if (!q) return lessons;
@@ -126,6 +138,13 @@ export function ReportPrintOptions({
     ...hiddenLessonIds.map(
       (id) => `[data-print-lesson="${cssAttrValue(id)}"]{display:none!important}`
     ),
+    hideScopedStudents ? `[data-print-scope="selected-lesson"]{display:none!important}` : "",
+    printMode === "detail"
+      ? `[data-print-regular]{display:none!important}[data-print-detailed]{display:block!important}`
+      : `[data-print-detailed]{display:none!important}`,
+    ...hiddenDetailLessonIds.map(
+      (id) => `[data-print-detail-lesson="${cssAttrValue(id)}"]{display:none!important}`
+    ),
   ].join("");
 
   return (
@@ -151,18 +170,34 @@ export function ReportPrintOptions({
               className="ms-auto shrink-0 text-[20px] text-on-surface-variant"
             />
           </button>
-          <PrintButton
-            label="הדפיסי"
-            documentTitle={printTitle}
-            disabled={!canPrint}
-            disabledReason="יש להפיק דוח עם נתונים לפני הדפסה"
-            className="inline-flex items-center gap-1.5 rounded-lg bg-secondary px-3 py-1.5 font-label-md text-label-md text-on-secondary shadow-tactile-sm transition-all hover:bg-secondary-fixed-dim disabled:cursor-not-allowed disabled:opacity-50 print:hidden"
-            onBeforePrint={() => {
-              const el = document.querySelector("[data-report-print-note]");
-              if (el) el.textContent = selectedNote;
-            }}
-          />
+          <div className="flex flex-wrap items-center gap-2">
+            {selectedLessonIds.length > 0 ? (
+              <button
+                type="button"
+                className="rounded-lg border border-outline-variant/50 px-3 py-1.5 font-caption text-caption text-primary"
+                onClick={() => {
+                  setHiddenLessonIds((prev) => [
+                    ...new Set([...prev, ...selectedLessonIds]),
+                  ]);
+                }}
+              >
+                הסתר בהדפסה
+              </button>
+            ) : null}
+            <PrintButton
+              label="הדפיסי"
+              documentTitle={printTitle}
+              disabled={!canPrint}
+              disabledReason="יש להפיק דוח עם נתונים לפני הדפסה"
+              className="inline-flex items-center gap-1.5 rounded-lg bg-secondary px-3 py-1.5 font-label-md text-label-md text-on-secondary shadow-tactile-sm transition-all hover:bg-secondary-fixed-dim disabled:cursor-not-allowed disabled:opacity-50 print:hidden"
+              onBeforePrint={() => {
+                const el = document.querySelector("[data-report-print-note]");
+                if (el) el.textContent = selectedNote;
+              }}
+            />
+          </div>
         </div>
+        {autoPrint && canPrint ? <AutoPrint enabled documentTitle={printTitle} /> : null}
 
         {panelOpen ? (
           <div className="flex flex-col gap-3 border-t border-outline-variant/30 px-3 py-3">
@@ -200,6 +235,82 @@ export function ReportPrintOptions({
                 </p>
               ) : null}
             </div>
+
+            <div className="flex flex-wrap gap-2">
+              <button
+                type="button"
+                className={`rounded-lg px-3 py-1.5 font-caption text-caption ${
+                  printMode === "regular"
+                    ? "bg-secondary text-on-secondary"
+                    : "border border-outline-variant/50 text-primary"
+                }`}
+                onClick={() => setPrintMode("regular")}
+              >
+                דוח רגיל
+              </button>
+              <button
+                type="button"
+                className={`rounded-lg px-3 py-1.5 font-caption text-caption ${
+                  printMode === "detail"
+                    ? "bg-secondary text-on-secondary"
+                    : "border border-outline-variant/50 text-primary"
+                }`}
+                onClick={() => setPrintMode("detail")}
+              >
+                דוח מפורט
+              </button>
+              {selectedLessonIds.length > 0 ? (
+                <button
+                  type="button"
+                  className="rounded-lg border border-outline-variant/50 px-3 py-1.5 font-caption text-caption text-primary"
+                  onClick={() => {
+                    setHiddenLessonIds((prev) => [
+                      ...new Set([...prev, ...selectedLessonIds]),
+                    ]);
+                  }}
+                >
+                  הסתר בהדפסה{selectedHideLabel ? ` · ${selectedHideLabel}` : ""}
+                </button>
+              ) : null}
+            </div>
+
+            {printMode === "detail" && detailLessons.length > 0 ? (
+              <div className="rounded-lg border border-primary/15 bg-surface-container-lowest p-3">
+                <p className="mb-2 font-label-md text-label-md text-primary">
+                  שיעורים בדוח המפורט
+                </p>
+                <p className="mb-2 font-caption text-caption text-on-surface-variant">
+                  רק שיעורים עם חיסור או איחור. הסירי סימון כדי לא להדפיס שיעור.
+                </p>
+                <div className="flex max-h-40 flex-col gap-1.5 overflow-y-auto">
+                  {detailLessons.map((lesson) => {
+                    const checked = !hiddenDetailLessonIds.includes(lesson.id);
+                    return (
+                      <label
+                        key={lesson.id}
+                        className="inline-flex items-start gap-1.5 text-caption"
+                      >
+                        <input
+                          type="checkbox"
+                          className="mt-0.5"
+                          checked={checked}
+                          onChange={(e) => {
+                            setHiddenDetailLessonIds((prev) =>
+                              e.target.checked
+                                ? prev.filter((id) => id !== lesson.id)
+                                : prev.includes(lesson.id)
+                                  ? prev
+                                  : [...prev, lesson.id]
+                            );
+                          }}
+                        />
+                        <span>{lesson.label}</span>
+                      </label>
+                    );
+                  })}
+                </div>
+              </div>
+            ) : null}
 
             {hasLessonRows && lessons.length > 0 ? (
               <div className="rounded-lg border border-primary/15 bg-surface-container-lowest p-3">
