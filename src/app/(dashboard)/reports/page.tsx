@@ -1294,7 +1294,7 @@ export default async function ReportsPage({ searchParams }: Props) {
               subtitle={
                 params.lessonId
                   ? "בחרי שיעור אחר כדי לחזור לרשימה, או לחצי על מופע למטה"
-                  : "שורה לכל שיעור. לחצי על שיעור כדי לראות מופעים. עמודת «מה נדרש» לפי מעל 20%/40%/60%."
+                  : "שורה לכל שיעור. שיעורים שקובצו נספרים יחד, והאחוז נקבע בשורת הסיכום. לחצי על שיעור כדי לראות מופעים. עמודת «מה נדרש» לפי מעל 20%/40%/60%."
               }
               bodyBleed
               className="print:border-0"
@@ -1403,19 +1403,25 @@ export default async function ReportsPage({ searchParams }: Props) {
                       data-print-lcol="percent"
                       className={cn(
                         "font-semibold",
-                        (row.ruleLevel === "blocked" || row.makeupTier !== "none") &&
+                        !row.poolMember &&
+                          (row.ruleLevel === "blocked" || row.makeupTier !== "none") &&
                           "text-attendance-absent",
-                        row.ruleLevel === "warning" &&
+                        !row.poolMember &&
+                          row.ruleLevel === "warning" &&
                           row.makeupTier === "none" &&
                           "text-attendance-late",
-                        row.ruleLevel === "ok" &&
+                        !row.poolMember &&
+                          row.ruleLevel === "ok" &&
                           row.makeupTier === "none" &&
                           "text-attendance-present"
                       )}
                     >
-                      {row.absencePercent}%
+                      {row.poolMember ? "—" : `${row.absencePercent}%`}
                     </TableCell>
                     <TableCell compact className="hidden print:table-cell" data-print-lcol="status">
+                      {row.poolMember ? (
+                        <span className="text-on-surface-variant">לפי הקיבוץ</span>
+                      ) : (
                       <StatusPill
                         tone={
                           row.ruleLevel === "blocked"
@@ -1427,9 +1433,12 @@ export default async function ReportsPage({ searchParams }: Props) {
                       >
                         {row.ruleLabel}
                       </StatusPill>
+                      )}
                     </TableCell>
                     <TableCell compact data-print-lcol="makeup">
-                      {row.makeupAction ? (
+                      {row.poolMember ? (
+                        <span className="text-on-surface-variant">—</span>
+                      ) : row.makeupAction ? (
                         <StatusPill
                           tone={
                             row.makeupTier === "blocked" || row.makeupTier === "tier2"

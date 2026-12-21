@@ -988,6 +988,7 @@ export default async function StudentDetailPage({ params, searchParams }: Props)
               <p className="mb-2 print:hidden font-caption text-caption text-on-surface-variant">
                 אחוז היעדרות מתוך 100% של המפגשים שסומנו בלבד (מפגש בלי סימון לא נכנס לחישוב).
                 כל שני איחורים = חיסור אחד. סטטוס לפי סף הכלל של השיעור; «מה נדרש» לפי 21–40% / 41–60% / מעל 60%.
+                שיעורים שקובצו נספרים יחד. האחוז, הסטטוס ו«מה נדרש» נקבעים בשורת הסיכום של הקיבוץ, לא בכל שיעור לחוד.
               </p>
               <Table
                 compact
@@ -1058,19 +1059,25 @@ export default async function StudentDetailPage({ params, searchParams }: Props)
                     <TableCell compact
                       className={cn(
                         "font-bold",
-                        (row.ruleLevel === "blocked" || row.makeupTier !== "none") &&
+                        !row.poolMember &&
+                          (row.ruleLevel === "blocked" || row.makeupTier !== "none") &&
                           "text-attendance-absent",
-                        row.ruleLevel === "warning" &&
+                        !row.poolMember &&
+                          row.ruleLevel === "warning" &&
                           row.makeupTier === "none" &&
                           "text-attendance-late",
-                        row.ruleLevel === "ok" &&
+                        !row.poolMember &&
+                          row.ruleLevel === "ok" &&
                           row.makeupTier === "none" &&
                           "text-attendance-present"
                       )}
                     >
-                      {row.absencePercent}%
+                      {row.poolMember ? "—" : `${row.absencePercent}%`}
                     </TableCell>
                     <TableCell compact>
+                      {row.poolMember ? (
+                        <span className="text-on-surface-variant">לפי הקיבוץ</span>
+                      ) : (
                       <StatusPill
                         tone={
                           row.ruleLevel === "blocked"
@@ -1083,9 +1090,12 @@ export default async function StudentDetailPage({ params, searchParams }: Props)
                         {row.ruleLabel}
                         {row.ruleName ? ` · ${row.ruleName}` : ""}
                       </StatusPill>
+                      )}
                     </TableCell>
                     <TableCell compact data-print-col="makeup">
-                      {row.makeupAction ? (
+                      {row.poolMember ? (
+                        <span className="text-on-surface-variant">—</span>
+                      ) : row.makeupAction ? (
                         <StatusPill
                           tone={
                             row.makeupTier === "blocked"
