@@ -2,7 +2,7 @@ import { createClient } from "@/lib/supabase/server";
 import { parseIsoDate, toIsoDate } from "@/lib/dates/hebrew";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { fetchAllPages } from "@/lib/supabase/paged";
-import { occupiedLessonNumbers } from "@/lib/lessons/hours";
+import { hoursForRequestedCount, occupiedLessonNumbers } from "@/lib/lessons/hours";
 import { fetchHolidayDateSet, holidayDateSet, isMissingHolidayTable } from "./holidays";
 import {
   primarySlot,
@@ -556,7 +556,8 @@ export async function generateLessonOccurrences(
 export async function addOccurrenceMeetingsForDate(
   supabase: SupabaseClient,
   lessonId: string,
-  date: string
+  date: string,
+  periodCount?: number
 ): Promise<{ occurrenceId: string; saved: number }> {
   const { data: lesson, error: lessonError } = await supabase
     .from("lessons")
@@ -569,7 +570,10 @@ export async function addOccurrenceMeetingsForDate(
   const slots = slotsFromLessonAndRows(lesson, slotsByLesson.get(lessonId));
   const weekday = parseIsoDate(date).getDay();
   const slot = slots.find((item) => item.dayOfWeek === weekday) ?? primarySlot(slots);
-  const hours = occupiedLessonNumbers(slot.lessonNumber, slot.periodCount);
+  const requested = periodCount == null ? slot.periodCount : periodCount;
+  const planned = hoursForRequestedCount(slot.lessonNumber, requested);
+  if ("error" in planned) throw new Error(planned.error);
+  const hours = planned.hours;
   if (hours.length === 0) {
     throw new Error("לא ניתן לקבוע שעות למפגש. לא נשמר.");
   }
@@ -609,6 +613,7 @@ export async function addOccurrenceMeetingsForDate(
 
   let firstId = "";
   let saved = 0;
+  const createdMeetings: NewMeeting[] = [];
   for (const hour of hours) {
     const found = byHour.get(hour);
     if (found) {
@@ -663,8 +668,16 @@ export async function addOccurrenceMeetingsForDate(
       throw new Error("המפגש לא נשמר במסד (אין הרשאה או כשל כתיבה). לא נשמר.");
     }
     if (!firstId) firstId = created.id;
+    createdMeetings.push({
+      id: created.id,
+      lesson_id: lessonId,
+      occurrence_date: date,
+      lesson_number: hour,
+    });
     saved += 1;
   }
+
+  await copyMarksOntoNewHours(supabase, createdMeetings);
 
   if (!firstId || saved !== hours.length) {
     throw new Error(

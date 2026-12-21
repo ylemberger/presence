@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { Button } from "@/components/ui/Button";
 import { HebrewDateInput } from "@/components/ui/HebrewDateInput";
+import { Input } from "@/components/ui/Input";
 import { Modal } from "@/components/ui/Modal";
 import { useAccess } from "@/components/auth/AccessProvider";
 import { parseFlexibleDate, todayIso } from "@/lib/dates/hebrew";
@@ -12,10 +13,18 @@ function showSaveError(message: string) {
   window.alert(message);
 }
 
-export function AddOccurrenceDate({ lessonId }: { lessonId: string }) {
+export function AddOccurrenceDate({
+  lessonId,
+  defaultPeriodCount = 1,
+}: {
+  lessonId: string;
+  /** Usual number of meetings on a day of this lesson. The day can use another count. */
+  defaultPeriodCount?: number;
+}) {
   const { canWrite } = useAccess();
   const [open, setOpen] = useState(false);
   const [dateIso, setDateIso] = useState(todayIso());
+  const [periodCount, setPeriodCount] = useState(String(defaultPeriodCount));
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
 
@@ -48,11 +57,18 @@ export function AddOccurrenceDate({ lessonId }: { lessonId: string }) {
       showSaveError(msg);
       return;
     }
+    const count = Math.floor(Number(periodCount));
+    if (!Number.isInteger(count) || count < 1 || count > 13) {
+      const msg = "כמה שיעורים ביום חייב להיות מספר בין 1 ל־13. לא נשמר.";
+      setError(msg);
+      showSaveError(msg);
+      return;
+    }
     if (fromTyped) setDateIso(fromTyped);
     setLoading(true);
     try {
       const result = await Promise.race([
-        createOccurrenceForLessonAction(lessonId, iso),
+        createOccurrenceForLessonAction(lessonId, iso, count),
         new Promise<{ error: string }>((resolve) =>
           window.setTimeout(
             () =>
@@ -100,6 +116,7 @@ export function AddOccurrenceDate({ lessonId }: { lessonId: string }) {
         variant="outline"
         onClick={() => {
           setDateIso(todayIso());
+          setPeriodCount(String(Math.min(13, Math.max(1, defaultPeriodCount || 1))));
           setError(null);
           setLoading(false);
           setOpen(true);
@@ -110,7 +127,7 @@ export function AddOccurrenceDate({ lessonId }: { lessonId: string }) {
       <Modal
         open={open}
         title="הוספת תאריך ידני"
-        description="יוצרים מפגש נוכחות לתאריך שבחרת, גם אם הוא לא ביום הקבוע של השיעור — כולל יום חופשה או ביטול לימודים. הסימונים הקיימים לא נמחקים."
+        description="יוצרים מפגשי נוכחות לתאריך שבחרת, גם אם הוא לא ביום הקבוע של השיעור — כולל יום חופשה או ביטול לימודים. אפשר לבחור כמה שיעורים יהיו ביום הזה, בלי לשנות את השיעור בשאר הימים. הסימונים הקיימים לא נמחקים."
         onClose={close}
         dismissible={!loading}
         className="max-w-lg"
@@ -124,6 +141,16 @@ export function AddOccurrenceDate({ lessonId }: { lessonId: string }) {
             onChange={(next) => {
               if (next) setDateIso(next);
             }}
+          />
+          <Input
+            label="כמה שיעורים ביום הזה"
+            name="period_count"
+            type="number"
+            min={1}
+            max={13}
+            required
+            value={periodCount}
+            onChange={(event) => setPeriodCount(event.target.value)}
           />
           {error ? (
             <p className="rounded-md bg-error-container/50 px-3 py-2 font-caption text-caption text-on-error-container" role="alert">

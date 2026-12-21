@@ -275,7 +275,7 @@ export function LessonsCalendar({
                   </div>
                 )}
                 <div className="mt-2">
-                  <AddOccurrenceDate lessonId={l.id} />
+                  <AddOccurrenceDate lessonId={l.id} defaultPeriodCount={l.period_count ?? 1} />
                 </div>
               </li>
             );

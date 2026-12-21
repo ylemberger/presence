@@ -316,6 +316,11 @@ export function AttendanceBoard({
   lessonPrintRoster = null,
 }: Props) {
   const { canWrite } = useAccess();
+  function templatePeriodCount(id: string | undefined) {
+    if (!id) return 1;
+    const count = lessons.find((row) => row.id === id)?.period_count ?? 1;
+    return count >= 1 ? count : 1;
+  }
   const { isPending, push, router } = usePendingRouter();
   const [printTarget, setPrintTarget] = useState<"blank" | "roster">("blank");
   const [draft, setDraft] = useState<Record<DraftKey, AttendanceStatus | null>>({});
@@ -2141,7 +2146,10 @@ export function AttendanceBoard({
                     עריכת השיעור
                   </Button>
                   {!studentLessonSheet ? (
-                    <AddOccurrenceDate lessonId={(lessonId || activeLesson?.lessonId)!} />
+                    <AddOccurrenceDate
+                      lessonId={(lessonId || activeLesson?.lessonId)!}
+                      defaultPeriodCount={templatePeriodCount(lessonId || activeLesson?.lessonId)}
+                    />
                   ) : null}
                 </div>
               ) : null}
@@ -2738,7 +2746,10 @@ export function AttendanceBoard({
                     onApplied={() => router.refresh()}
                   />
                 ) : null}
-                <AddOccurrenceDate lessonId={activeLesson.lessonId} />
+                <AddOccurrenceDate
+                  lessonId={activeLesson.lessonId}
+                  defaultPeriodCount={templatePeriodCount(activeLesson.lessonId)}
+                />
               </div>
 
               <div className="flex flex-wrap items-center gap-1.5">

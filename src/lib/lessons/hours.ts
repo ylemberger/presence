@@ -31,6 +31,38 @@ export function formatAfternoonHourLabel(lessonNumber: number): string {
   return `${AFTERNOON_LESSON_LABEL} ${index}`;
 }
 
+/** Hours for one manual date. Does not cap silently — a span past the allowed range is an error. */
+export function hoursForRequestedCount(
+  start: number,
+  count: number
+): { hours: number[] } | { error: string } {
+  const raw = Math.floor(Number(count));
+  if (!Number.isFinite(raw) || raw < 1) {
+    return { error: "מספר השיעורים ביום חייב להיות לפחות 1. לא נשמר." };
+  }
+  if (isAfternoonStart(start) || isAfternoonLesson(start)) {
+    if (raw > MAX_AFTERNOON_PERIODS) {
+      return {
+        error: `אחרי צהריים יכולה לכלול עד ${MAX_AFTERNOON_PERIODS} שיעורים באותו יום. לא נשמר.`,
+      };
+    }
+    const from = isAfternoonStart(start) ? AFTERNOON_LESSON_NUMBER : start;
+    if (from + raw - 1 > MAX_LESSON_NUMBER) {
+      return { error: "אין מספיק שעות אחרי צהריים לרצף הזה. לא נשמר." };
+    }
+    return { hours: Array.from({ length: raw }, (_, i) => from + i) };
+  }
+  if (start < 1 || start > MAX_NUMBERED_LESSON) {
+    return { error: "שעת ההתחלה של השיעור לא תקינה. לא נשמר." };
+  }
+  if (start + raw - 1 > MAX_NUMBERED_LESSON) {
+    return {
+      error: `אי אפשר להוסיף ${raw} שיעורים משעה ${start}, כי הרצף חורג משעה ${MAX_NUMBERED_LESSON}. לא נשמר.`,
+    };
+  }
+  return { hours: Array.from({ length: raw }, (_, i) => start + i) };
+}
+
 export function occupiedLessonNumbers(start: number, count = 1): number[] {
   // Cap so a bad period_count in the DB cannot hang «הוספת תאריך ידני».
   const raw = Number(count);

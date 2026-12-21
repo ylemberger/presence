@@ -3705,7 +3705,11 @@ export async function createOccurrenceAction(formData: FormData) {
 }
 
 /** Plain-args variant — avoids FormData stalls from modal footer submit. */
-export async function createOccurrenceForLessonAction(lessonIdRaw: string, dateRaw: string) {
+export async function createOccurrenceForLessonAction(
+  lessonIdRaw: string,
+  dateRaw: string,
+  periodCountRaw?: number
+) {
   const actionAuth = await createActionClient();
   if ("error" in actionAuth) return { error: actionAuth.error };
   const supabase = actionAuth.supabase;
@@ -3713,6 +3717,14 @@ export async function createOccurrenceForLessonAction(lessonIdRaw: string, dateR
   if (isError(lessonId)) return lessonId;
   const date = requireIsoDate(dateRaw, "תאריך");
   if (isError(date)) return date;
+  let periodCount: number | undefined;
+  if (periodCountRaw != null) {
+    const count = Math.floor(Number(periodCountRaw));
+    if (!Number.isInteger(count) || count < 1 || count > 13) {
+      return { error: "מספר השיעורים ביום חייב להיות בין 1 ל־13. לא נשמר." };
+    }
+    periodCount = count;
+  }
 
   const { data: lesson, error: lessonError } = await supabase
     .from("lessons")
@@ -3722,7 +3734,7 @@ export async function createOccurrenceForLessonAction(lessonIdRaw: string, dateR
   if (lessonError || !lesson) return { error: "השיעור לא נמצא" };
 
   try {
-    const created = await addOccurrenceMeetingsForDate(supabase, lessonId, date);
+    const created = await addOccurrenceMeetingsForDate(supabase, lessonId, date, periodCount);
     if (!created.occurrenceId || created.saved < 1) {
       return { error: "המפגש לא נשמר במסד. לא נשמר." };
     }
