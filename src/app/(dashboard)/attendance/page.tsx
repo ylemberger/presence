@@ -17,6 +17,7 @@ import { mergeAttendanceBlocks } from "@/lib/attendance/blocks";
 import { holidayDatesByKind } from "@/lib/lessons/holidays";
 import {
   audienceForLesson,
+  coverOpenLessonLinksFromEarliestOccurrence,
   isNamedOnlyLesson,
   lessonMatchesAudienceFilter,
   lessonRosterKeepsLink,
@@ -309,6 +310,9 @@ export default async function AttendancePage({ searchParams }: Props) {
 
   if (browseLessonId) {
     await mergeManualMeetings([browseLessonId]);
+    // Lessons screen counts open links. Attendance counts only links that cover the meeting date.
+    const covered = await coverOpenLessonLinksFromEarliestOccurrence(supabase, browseLessonId);
+    if (covered.error) console.error("lesson links were not covered from the earliest meeting");
   } else if (yearSheetLessonIds.length > 0 && yearSheetMode) {
     await mergeManualMeetings(yearSheetLessonIds);
   }

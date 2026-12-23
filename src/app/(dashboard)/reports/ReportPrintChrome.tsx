@@ -25,7 +25,7 @@ export function ReportPrintHeader({
 }: ReportPrintHeaderProps) {
   const noteText = (note ?? "").trim();
   return (
-    <header className="mb-3 hidden print:block">
+    <header className="mb-3 hidden print:mb-2 print:block">
       <div className="flex items-start justify-between gap-3 border-b-[3px] border-primary pb-2">
         <div className="flex min-w-0 items-start gap-3">
           {/* eslint-disable-next-line @next/next/no-img-element */}
@@ -66,7 +66,7 @@ export function ReportPrintHeader({
         {filters.length > 0 && (
           <dl
             data-print-section="filters"
-            className="mt-2 grid grid-cols-2 gap-x-8 gap-y-1 text-caption sm:grid-cols-3"
+            className="mt-2 grid grid-cols-2 gap-x-8 gap-y-1 text-caption sm:grid-cols-3 print:mt-1 print:gap-x-4 print:gap-y-0.5 print:text-[10px]"
           >
             {filters.map((item) => (
               <div

@@ -4,8 +4,11 @@ import { getActiveAcademicYear, getYearCatalog } from "@/lib/utils";
 import { createClient } from "@/lib/supabase/server";
 import { todayIso, formatHebrewDate, addDays, isDateInRange } from "@/lib/dates/hebrew";
 import { embedOne } from "@/lib/supabase/embed";
-import { fetchAssignmentsByLessons } from "@/lib/supabase/paged";
-import { fetchAttendanceForOccurrences } from "@/lib/attendance/load-occurrences";
+import { fetchAllPages, fetchAssignmentsByLessons } from "@/lib/supabase/paged";
+import {
+  fetchAttendanceCountsByOccurrence,
+  fetchAttendanceForOccurrences,
+} from "@/lib/attendance/load-occurrences";
 import {
   evaluateAbsenceAgainstRule,
   summarizeAttendance,
@@ -63,13 +66,16 @@ export default async function DashboardPage() {
         .from("lessons")
         .select("*", { count: "exact", head: true })
         .eq("academic_year_id", activeYear.id),
-      supabase
-        .from("lesson_occurrences")
-        .select("id, lessons!inner(academic_year_id)")
-        .eq("lessons.academic_year_id", activeYear.id)
-        .gte("occurrence_date", start)
-        .lte("occurrence_date", end)
-        .neq("status", "cancelled"),
+      fetchAllPages<{ id: string }>((from, to) =>
+        supabase
+          .from("lesson_occurrences")
+          .select("id, lessons!inner(academic_year_id)")
+          .eq("lessons.academic_year_id", activeYear.id)
+          .gte("occurrence_date", start)
+          .lte("occurrence_date", end)
+          .neq("status", "cancelled")
+          .range(from, to)
+      ),
       supabase
         .from("lesson_occurrences")
         .select(
@@ -86,18 +92,13 @@ export default async function DashboardPage() {
         .neq("status", "cancelled"),
     ]);
 
-    const weekOccIds = (weekOccs.data ?? []).map((o) => o.id);
+    const weekOccIds = weekOccs.map((o) => o.id);
     let unmarked = weekOccIds.length;
     let markedThisWeek = 0;
     if (weekOccIds.length > 0) {
-      const marked = await fetchAttendanceForOccurrences<{ lesson_occurrence_id: string }>(
-        supabase,
-        weekOccIds,
-        "lesson_occurrence_id"
-      );
-      const withAny = new Set(marked.map((m) => m.lesson_occurrence_id));
-      unmarked = weekOccIds.filter((id) => !withAny.has(id)).length;
-      markedThisWeek = withAny.size;
+      const counts = await fetchAttendanceCountsByOccurrence(supabase, weekOccIds);
+      markedThisWeek = weekOccIds.filter((id) => (counts.get(id) ?? 0) > 0).length;
+      unmarked = weekOccIds.length - markedThisWeek;
     }
 
     const todayRows = todayOccsRaw.data ?? [];
@@ -209,20 +210,28 @@ export default async function DashboardPage() {
 
     if (studentIds.length > 0) {
       const ids = studentIds.map((s) => s.id);
-      const [{ data: lessonLinks }, { data: occs }, poolCatalog] = await Promise.all([
+      const [{ data: lessonLinks }, occs, poolCatalog] = await Promise.all([
         supabase
           .from("student_lesson_assignments")
           .select("student_id, lesson_id, start_date, end_date, lessons!inner(academic_year_id)")
           .eq("lessons.academic_year_id", activeYear.id)
           .in("student_id", ids)
           .is("end_date", null),
-        supabase
-          .from("lesson_occurrences")
-          .select("id, lesson_id, occurrence_date, status, lessons!inner(academic_year_id)")
-          .eq("lessons.academic_year_id", activeYear.id)
-          .gte("occurrence_date", monthStart)
-          .lte("occurrence_date", today)
-          .neq("status", "cancelled"),
+        fetchAllPages<{
+          id: string;
+          lesson_id: string;
+          occurrence_date: string;
+          status: string;
+        }>((from, to) =>
+          supabase
+            .from("lesson_occurrences")
+            .select("id, lesson_id, occurrence_date, status, lessons!inner(academic_year_id)")
+            .eq("lessons.academic_year_id", activeYear.id)
+            .gte("occurrence_date", monthStart)
+            .lte("occurrence_date", today)
+            .neq("status", "cancelled")
+            .range(from, to)
+        ),
         fetchAttendancePools(supabase, activeYear.id),
       ]);
       const attRows = await fetchAttendanceForOccurrences<{
@@ -231,7 +240,7 @@ export default async function DashboardPage() {
         status: string;
       }>(
         supabase,
-        (occs ?? []).map((o) => o.id),
+        occs.map((o) => o.id),
         "student_id, lesson_occurrence_id, status",
         ids
       );
@@ -244,7 +253,7 @@ export default async function DashboardPage() {
         const myLessons = new Set(
           (lessonLinks ?? []).filter((l) => l.student_id === st.id).map((l) => l.lesson_id)
         );
-        const eligible = (occs ?? [])
+        const eligible = occs
           .filter((o) => myLessons.has(o.lesson_id))
           .map((o) => ({
             occurrenceId: o.id,

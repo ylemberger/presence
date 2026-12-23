@@ -2,7 +2,6 @@ import { PageHeader } from "@/components/ui/PageHeader";
 import {
   audienceForLesson,
   audienceMapFromRows,
-  repairOpenLessonRosters,
   studentMatchesLesson,
 } from "@/lib/lessons/autoAssign";
 import { formatLessonOptionLabel } from "@/lib/lessons/hours";
@@ -85,8 +84,6 @@ export default async function StudentsPage() {
   const placedStudentIds = new Set<string>();
 
   if (activeYear) {
-    const rosterRepair = await repairOpenLessonRosters(supabase, activeYear.id);
-    if (rosterRepair.error) console.error("open lesson rosters were not repaired");
     const [
       yearAssignments,
       { data: grades },

@@ -85,7 +85,7 @@ export default async function DashboardLayout({
           <WorkspaceTabBar />
         </header>
         {/* Canvas */}
-        <div className="mx-auto flex w-full max-w-canvas flex-1 flex-col gap-stack_lg p-container_padding print:max-w-none print:gap-4 print:p-0">
+        <div className="mx-auto flex w-full max-w-canvas flex-1 flex-col gap-stack_lg p-container_padding print:max-w-none print:gap-2 print:p-0">
           <AccessProvider canWrite={canWrite} listOnly={listOnly}>
             {children}
           </AccessProvider>

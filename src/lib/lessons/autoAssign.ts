@@ -1335,8 +1335,19 @@ export async function autoAssignStudentsToLesson(
   const range = (Array.isArray(rawRange) ? rawRange[0] : rawRange) as {
     start_date: string;
   } | null;
+  const { data: firstOcc } = await supabase
+    .from("lesson_occurrences")
+    .select("occurrence_date")
+    .eq("lesson_id", lessonId)
+    .neq("status", "cancelled")
+    .order("occurrence_date", { ascending: true })
+    .limit(1)
+    .maybeSingle();
+  const rangeFrom = toIsoDay(startDate || range?.start_date);
+  const occFrom = toIsoDay(firstOcc?.occurrence_date);
+  // Manual meetings can sit before the activity range. Assignment must cover them.
   const effectiveFrom =
-    toIsoDay(startDate || range?.start_date) || todayIso();
+    [rangeFrom, occFrom].filter(Boolean).sort()[0] || todayIso();
 
   const gradeG = await yearGGradeIds(supabase, academicYearId);
   const already = new Set(existingLinks.map((r) => r.student_id));
@@ -1361,17 +1372,76 @@ export async function autoAssignStudentsToLesson(
     (r) => r.assignment_type === "automatic" && toIsoDay(r.start_date) > effectiveFrom
   );
   if (toBackfill.length > 0) {
-    const { error } = await supabase
+    const { data: updated, error } = await supabase
       .from("student_lesson_assignments")
       .update({ start_date: effectiveFrom })
       .in(
         "id",
         toBackfill.map((r) => r.id)
-      );
+      )
+      .select("id");
     if (error) throw new Error(error.message);
+    if ((updated?.length ?? 0) !== toBackfill.length) {
+      throw new Error("לא כל השיוכים עודכנו לתחילת המפגשים");
+    }
   }
 
   return { assigned: rows.length, backfilled: toBackfill.length };
+}
+
+/**
+ * Open lesson links must cover every existing meeting, including a manual date
+ * before the activity range. Lessons screen counts open links; attendance counts
+ * only links that cover the meeting date.
+ */
+export async function coverOpenLessonLinksFromEarliestOccurrence(
+  supabase: Supabase,
+  lessonId: string
+): Promise<{ backfilled: number; error?: string }> {
+  const { data: first, error: occError } = await supabase
+    .from("lesson_occurrences")
+    .select("occurrence_date")
+    .eq("lesson_id", lessonId)
+    .neq("status", "cancelled")
+    .order("occurrence_date", { ascending: true })
+    .limit(1)
+    .maybeSingle();
+  if (occError) {
+    return { backfilled: 0, error: hebrewDbError(occError, "לא ניתן לקרוא את מפגשי השיעור") };
+  }
+  const earliest = toIsoDay(first?.occurrence_date);
+  if (!earliest) return { backfilled: 0 };
+
+  const links = await fetchAllPages<{ id: string; start_date: string }>((from, to) =>
+    supabase
+      .from("student_lesson_assignments")
+      .select("id, start_date")
+      .eq("lesson_id", lessonId)
+      .is("end_date", null)
+      .range(from, to)
+  );
+  const toBackfill = links.filter((row) => toIsoDay(row.start_date) > earliest);
+  if (toBackfill.length === 0) return { backfilled: 0 };
+
+  let written = 0;
+  for (const chunk of chunkIds(toBackfill.map((row) => row.id))) {
+    const { data, error } = await supabase
+      .from("student_lesson_assignments")
+      .update({ start_date: earliest })
+      .in("id", chunk)
+      .select("id");
+    if (error) {
+      return {
+        backfilled: written,
+        error: hebrewDbError(error, "עדכון תחילת השיוך לשיעור נכשל"),
+      };
+    }
+    written += data?.length ?? 0;
+  }
+  if (written !== toBackfill.length) {
+    return { backfilled: written, error: "לא כל השיוכים עודכנו לתאריך המפגש. נסי שוב." };
+  }
+  return { backfilled: written };
 }
 
 /** Close automatic links that no longer match the lesson audience, then add missing ones. */

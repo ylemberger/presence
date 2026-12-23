@@ -47,6 +47,7 @@ import {
 } from "./AttendanceStatusPicker";
 import type { LessonPrintStudent } from "./AttendanceLessonRosterPrint";
 import { AddOccurrenceDate } from "./AddOccurrenceDate";
+import { MoveOccurrenceDate } from "./MoveOccurrenceDate";
 import type { GapItem } from "./AttendanceGapModal";
 import { HebrewDateInput } from "@/components/ui/HebrewDateInput";
 import { useAccess } from "@/components/auth/AccessProvider";
@@ -2750,6 +2751,12 @@ export function AttendanceBoard({
                   lessonId={activeLesson.lessonId}
                   defaultPeriodCount={templatePeriodCount(activeLesson.lessonId)}
                 />
+                {activeLesson.status !== "cancelled" ? (
+                  <MoveOccurrenceDate
+                    lessonId={activeLesson.lessonId}
+                    fromDate={activeLesson.date}
+                  />
+                ) : null}
               </div>
 
               <div className="flex flex-wrap items-center gap-1.5">

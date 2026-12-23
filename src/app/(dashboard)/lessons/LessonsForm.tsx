@@ -389,6 +389,18 @@ export function LessonsForm({
             return;
           }
         }
+        const dayChanged = savedWeeklySlots.some(
+          (slot, index) => weeklySlots[index] && weeklySlots[index].dayOfWeek !== slot.dayOfWeek
+        );
+        if (dayChanged) {
+          const ok = window.confirm(
+            "שינוי היום יעביר את המפגשים של השיעור, כולל סימוני הנוכחות, לאותו שבוע ביום החדש. לא מוחקים סימונים. להמשיך?"
+          );
+          if (!ok) {
+            setLoading(false);
+            return;
+          }
+        }
       }
       if (editing) fd.set("lesson_id", initial!.id);
       const result = editing ? await updateLessonAction(fd) : await createLessonAction(fd);
@@ -783,7 +795,7 @@ export function LessonsForm({
           </p>
           {attendanceRecorded ? (
             <p className="rounded-lg bg-surface-container-low px-4 py-3 font-body-md text-body-md text-on-surface-variant">
-              אפשר לשנות יום, להוסיף יום או שעות, וגם להאריך את טווח הפעילות. שעת ההתחלה והתדירות נשארות. טווח חדש חייב לכלול כל מפגש שסומן. שעה חדשה ביום שכבר סומן מקבלת את אותו סימון.
+              אפשר לשנות יום, להוסיף יום או שעות, וגם להאריך את טווח הפעילות. שינוי יום מעביר את המפגשים עם הסימונים לאותו שבוע ביום החדש. שעת ההתחלה והתדירות נשארות. טווח חדש חייב לכלול כל מפגש שסומן. שעה חדשה ביום שכבר סומן מקבלת את אותו סימון.
             </p>
           ) : null}
           <fieldset className="min-w-0 space-y-3 border-0 p-0">
@@ -885,7 +897,7 @@ export function LessonsForm({
               />
               <p className="mt-1 font-caption text-caption text-on-surface-variant">
                 {slotLocked
-                  ? "אפשר לשנות את היום ולהוסיף שעות. שעת ההתחלה נשארת. שעה חדשה ביום שכבר סומן מקבלת את אותו סימון."
+                  ? "אפשר לשנות את היום ולהוסיף שעות. שינוי היום מעביר את המפגשים עם הסימונים. שעת ההתחלה נשארת. שעה חדשה ביום שכבר סומן מקבלת את אותו סימון."
                   : isAfternoonLesson(slot.lessonNumber)
                     ? "גם באחר הצהריים: כל שעה היא מפגש נוכחות נפרד באותו יום."
                     : "כל שעה היא מפגש נוכחות נפרד. שלוש שעות = שלושה מפגשים באותו יום."}

@@ -28,12 +28,19 @@ import { createActionClient, createClient } from "@/lib/supabase/server";
 import { setActiveAcademicYear, getActiveAcademicYear } from "@/lib/utils";
 import { syncTeacherSourceRecords } from "@/lib/sync/teachers";
 import { generateLessonOccurrences, applyHolidaysToAllOccurrences, syncLessonOccurrences, addOccurrenceMeetingsForDate } from "@/lib/lessons/occurrences";
+import {
+  moveLessonMeetingsToDate,
+  moveMarkedMeetingsForDayChange,
+  plannedDayMoves,
+  preflightMarkedDayMoves,
+} from "@/lib/lessons/move-occurrence-date";
 import { toggleHolidayDate, isMissingHolidayKind, holidayDateSet } from "@/lib/lessons/holidays";
 import {
   audienceForLesson,
   audienceMapFromRows,
   autoAssignStudentsToLesson,
   closeOpenAutomaticAssignmentsForLesson,
+  coverOpenLessonLinksFromEarliestOccurrence,
   lessonMismatchMessage,
   refreshAutomaticLessonAssignmentsForStudent,
   narrowWholeGradeLessonToClass,
@@ -2860,13 +2867,22 @@ async function copyMarksOntoAddedHours(
   const used = new Set<number>();
   const growth: { oldHours: number[]; newHours: number[] }[] = [];
   for (const old of stored) {
-    const idx = next.findIndex(
+    const sameDay = next.findIndex(
       (slot, index) =>
         !used.has(index) &&
         slot.dayOfWeek === old.dayOfWeek &&
         slot.lessonNumber === old.lessonNumber &&
         slot.periodCount >= old.periodCount
     );
+    const idx =
+      sameDay >= 0
+        ? sameDay
+        : next.findIndex(
+            (slot, index) =>
+              !used.has(index) &&
+              slot.lessonNumber === old.lessonNumber &&
+              slot.periodCount >= old.periodCount
+          );
     if (idx < 0) continue;
     used.add(idx);
     const oldHours = occupiedLessonNumbers(old.lessonNumber, old.periodCount);
@@ -3185,6 +3201,11 @@ export async function updateLessonAction(formData: FormData) {
       error: `אי אפשר לשנות לטווח הזה כי יש נוכחות במפגשים מחוץ לו: ${shown}. הטווח החדש חייב לכלול כל מפגש שכבר סומן.`,
     };
   }
+  const dayMoves = hasMarks ? plannedDayMoves(storedSlots, formSlots) : [];
+  if (dayMoves.length > 0) {
+    const ready = await preflightMarkedDayMoves(supabase, lessonId, dayMoves);
+    if (ready.error) return { error: ready.error };
+  }
 
   const payload = await buildLessonPayload(formData);
   if ("error" in payload) return payload;
@@ -3315,6 +3336,11 @@ export async function updateLessonAction(formData: FormData) {
     }
   }
 
+  if (dayMoves.length > 0) {
+    const moved = await moveMarkedMeetingsForDayChange(supabase, lessonId, dayMoves);
+    if (moved.error) return { error: moved.error };
+  }
+
   try {
     await syncLessonOccurrences(lessonId, supabase, { keepMarked: hasMarks });
   } catch (e) {
@@ -3340,6 +3366,8 @@ export async function updateLessonAction(formData: FormData) {
     } else if (!hasMarks || rangeStartChanged || audienceChanged) {
       await refreshAutomaticAssignmentsForLesson(lessonId, payload.academic_year_id, supabase);
     }
+    const covered = await coverOpenLessonLinksFromEarliestOccurrence(supabase, lessonId);
+    if (covered.error) return { error: covered.error };
   } catch (e) {
     return {
       error: hebrewDbError(
@@ -3696,6 +3724,50 @@ export async function restoreCancelledOccurrenceAction(occurrenceId: string) {
   return { success: true };
 }
 
+/** Move this lesson's meetings on one date to another date, including attendance marks. */
+export async function moveOccurrenceDateAction(
+  lessonIdRaw: string,
+  fromDateRaw: string,
+  toDateRaw: string
+) {
+  const actionAuth = await createActionClient();
+  if ("error" in actionAuth) return { error: actionAuth.error };
+  const lessonId = requireId(lessonIdRaw, "שיעור");
+  if (isError(lessonId)) return lessonId;
+  const fromDate = requireIsoDate(fromDateRaw, "תאריך המפגש");
+  if (isError(fromDate)) return fromDate;
+  const toDate = requireIsoDate(toDateRaw, "תאריך היעד");
+  if (isError(toDate)) return toDate;
+
+  const moved = await moveLessonMeetingsToDate(
+    actionAuth.supabase,
+    lessonId,
+    fromDate,
+    toDate
+  );
+  if ("error" in moved) return { error: moved.error };
+
+  const covered = await coverOpenLessonLinksFromEarliestOccurrence(
+    actionAuth.supabase,
+    lessonId
+  );
+  if (covered.error) return { error: covered.error };
+
+  bustAttendanceShellCache();
+  revalidatePath("/attendance");
+  revalidatePath("/lessons");
+  revalidatePath("/reports");
+  revalidatePath("/timetable");
+  revalidatePath("/");
+  return {
+    success: true as const,
+    lessonId,
+    date: toDate,
+    occurrenceId: moved.occurrenceId,
+    moved: moved.moved,
+  };
+}
+
 export async function createOccurrenceAction(formData: FormData) {
   const lessonId = requireId(formData.get("lesson_id"), "שיעור");
   if (isError(lessonId)) return lessonId;
@@ -3738,6 +3810,8 @@ export async function createOccurrenceForLessonAction(
     if (!created.occurrenceId || created.saved < 1) {
       return { error: "המפגש לא נשמר במסד. לא נשמר." };
     }
+    const covered = await coverOpenLessonLinksFromEarliestOccurrence(supabase, lessonId);
+    if (covered.error) return { error: covered.error };
     bustAttendanceShellCache();
     revalidatePath("/attendance");
     revalidatePath("/lessons");

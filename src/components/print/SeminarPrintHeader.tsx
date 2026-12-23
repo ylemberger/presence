@@ -13,7 +13,7 @@ export function SeminarPrintHeader({
 }) {
   const noteText = (note ?? "").trim();
   return (
-    <header className="seminar-print-header hidden print:flex">
+    <header className="seminar-print-header mb-2 hidden print:flex">
       <div className="flex min-w-0 flex-1 items-start gap-3">
         {/* Native img + data URI: no HTTP fetch during print. */}
         {/* eslint-disable-next-line @next/next/no-img-element */}

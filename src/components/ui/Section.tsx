@@ -82,7 +82,7 @@ export function Section({
   return (
     <section
       className={cn(
-        "overflow-hidden rounded-xl border border-outline-variant/30 bg-surface-container-lowest shadow-tactile-md print:overflow-visible print:rounded-none print:shadow-none",
+        "overflow-hidden rounded-xl border border-outline-variant/30 bg-surface-container-lowest shadow-tactile-md print:overflow-visible print:rounded-none print:border-0 print:shadow-none",
         accentClass[accent],
         className
       )}
@@ -90,7 +90,7 @@ export function Section({
       {hasHeader && (
         <div
           className={cn(
-            "flex flex-wrap items-center justify-between gap-3 border-b border-outline-variant/30 bg-surface-container-low/60 px-6 py-4",
+            "flex flex-wrap items-center justify-between gap-3 border-b border-outline-variant/30 bg-surface-container-low/60 px-6 py-4 print:border-0 print:bg-transparent print:px-0 print:py-1",
             collapsible && "cursor-pointer select-none hover:bg-surface-container-low",
             headerClassName
           )}
@@ -139,7 +139,7 @@ export function Section({
         </div>
       )}
       {showBody ? (
-        <div className={cn(bodyBleed ? "" : "p-6")}>{children}</div>
+        <div className={cn(bodyBleed ? "" : "p-6 print:p-0")}>{children}</div>
       ) : null}
     </section>
   );

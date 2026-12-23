@@ -22,6 +22,7 @@ import { ReportPrintOptions } from "./ReportPrintOptions";
 import { ReportCardPrintProvider } from "./ReportCardPrintScope";
 import { ReportStudentPrintButtons } from "./ReportStudentPrintButtons";
 import { ReportDetailPrint, type ReportDetailStudent } from "./ReportDetailPrint";
+import { PrintPoolMembers } from "@/components/print/PrintPoolMembers";
 import { StudentTrendChart } from "./StudentTrendChart";
 import { todayIso } from "@/lib/dates/hebrew";
 import type { AttendanceStatus, ReportPrintNote } from "@/types/database";
@@ -1224,14 +1225,14 @@ export default async function ReportsPage({ searchParams }: Props) {
                   <TableCell compact className="text-on-surface-variant" data-print-scol="spec">
                     {row.specName}
                   </TableCell>
-                  <TableCell compact data-print-scol="total">{row.totalRequired}</TableCell>
-                  <TableCell compact className="text-attendance-present" data-print-scol="present">
+                  <TableCell compact className="print-num" data-print-scol="total">{row.totalRequired}</TableCell>
+                  <TableCell compact className="print-num text-attendance-present" data-print-scol="present">
                     {row.presentOnlyCount}
                   </TableCell>
-                  <TableCell compact className="text-attendance-late" data-print-scol="late">
+                  <TableCell compact className="print-num text-attendance-late" data-print-scol="late">
                     {row.lateCount}
                   </TableCell>
-                  <TableCell compact className="text-attendance-absent" data-print-scol="absent">
+                  <TableCell compact className="print-num text-attendance-absent" data-print-scol="absent">
                     {row.absentCount}
                   </TableCell>
                   <TableCell compact className="print:hidden">
@@ -1241,14 +1242,14 @@ export default async function ReportsPage({ searchParams }: Props) {
                       notes={printNotes}
                     />
                   </TableCell>
-                  <TableCell compact className="text-on-surface-variant" data-print-scol="unmarked">
+                  <TableCell compact className="print-num text-on-surface-variant" data-print-scol="unmarked">
                     {row.unmarkedCount}
                   </TableCell>
                   <TableCell
                     compact
                     data-print-scol="percent"
                     className={cn(
-                      "font-semibold",
+                      "print-num font-semibold",
                       row.ruleLevel === "blocked" && "text-attendance-absent",
                       row.ruleLevel === "warning" && "text-attendance-late",
                       row.ruleLevel === "ok" && "text-attendance-present"
@@ -1256,7 +1257,7 @@ export default async function ReportsPage({ searchParams }: Props) {
                   >
                     {row.absencePercent}%
                   </TableCell>
-                  <TableCell compact className="hidden print:table-cell" data-print-scol="status">
+                  <TableCell compact className="print-status hidden print:table-cell" data-print-scol="status">
                     <StatusPill
                       tone={
                         row.ruleLevel === "blocked"
@@ -1336,7 +1337,7 @@ export default async function ReportsPage({ searchParams }: Props) {
                       row.poolMember
                         ? "print:hidden"
                         : row.lessonId.startsWith("pool:")
-                          ? "bg-surface-container-low"
+                          ? "bg-surface-container-low print-pool-row"
                           : params.lessonId === row.lessonId
                             ? "bg-primary/5"
                             : undefined
@@ -1347,20 +1348,7 @@ export default async function ReportsPage({ searchParams }: Props) {
                         <>
                           <span className="print:hidden">{row.subject}</span>
                           <span className="hidden print:inline">{row.printPoolName || row.subject}</span>
-                          {row.poolMembers?.length ? (
-                            <ul className="mt-1 hidden list-none print:block">
-                              {row.poolMembers.map((member) => (
-                                <li
-                                  key={member.lessonId}
-                                  data-print-lesson={member.lessonId}
-                                  className="font-caption text-caption font-normal text-on-surface"
-                                >
-                                  {member.subject}
-                                  {member.teacherName ? ` · ${member.teacherName}` : ""}
-                                </li>
-                              ))}
-                            </ul>
-                          ) : null}
+                          <PrintPoolMembers members={row.poolMembers ?? []} />
                         </>
                       ) : (
                       <Link
@@ -1380,29 +1368,46 @@ export default async function ReportsPage({ searchParams }: Props) {
                       )}
                     </TableCell>
                     <TableCell compact className="report-teacher-name font-semibold text-on-surface" data-print-lcol="teacher">
-                      {row.teacherName || "—"}
+                      {row.lessonId.startsWith("pool:") && (row.poolMembers?.length ?? 0) > 0 ? (
+                        <>
+                          <span className="print:hidden">{row.teacherName || "—"}</span>
+                          <span className="hidden print:flex print:flex-col print:gap-0.5">
+                            {[
+                              ...new Set(
+                                (row.poolMembers ?? [])
+                                  .map((member) => member.teacherName)
+                                  .filter(Boolean)
+                              ),
+                            ].map((name) => (
+                              <span key={name}>{name}</span>
+                            ))}
+                          </span>
+                        </>
+                      ) : (
+                        row.teacherName || "—"
+                      )}
                     </TableCell>
                     <TableCell compact className="text-on-surface-variant" data-print-lcol="day">
                       {row.dayLabel}
                     </TableCell>
-                    <TableCell compact data-print-lcol="total">{row.totalRequired}</TableCell>
-                    <TableCell compact className="text-attendance-present" data-print-lcol="present">
+                    <TableCell compact className="print-num" data-print-lcol="total">{row.totalRequired}</TableCell>
+                    <TableCell compact className="print-num text-attendance-present" data-print-lcol="present">
                       {row.presentOnlyCount}
                     </TableCell>
-                    <TableCell compact className="text-attendance-late" data-print-lcol="late">
+                    <TableCell compact className="print-num text-attendance-late" data-print-lcol="late">
                       {row.lateCount}
                     </TableCell>
-                    <TableCell compact className="text-attendance-absent" data-print-lcol="absent">
+                    <TableCell compact className="print-num text-attendance-absent" data-print-lcol="absent">
                       {row.absentCount}
                     </TableCell>
-                    <TableCell compact className="text-on-surface-variant" data-print-lcol="unmarked">
+                    <TableCell compact className="print-num text-on-surface-variant" data-print-lcol="unmarked">
                       {row.unmarkedCount}
                     </TableCell>
                     <TableCell
                       compact
                       data-print-lcol="percent"
                       className={cn(
-                        "font-semibold",
+                        "print-num font-semibold",
                         !row.poolMember &&
                           (row.ruleLevel === "blocked" || row.makeupTier !== "none") &&
                           "text-attendance-absent",
@@ -1418,7 +1423,7 @@ export default async function ReportsPage({ searchParams }: Props) {
                     >
                       {row.poolMember ? "—" : `${row.absencePercent}%`}
                     </TableCell>
-                    <TableCell compact className="hidden print:table-cell" data-print-lcol="status">
+                    <TableCell compact className="print-status hidden print:table-cell" data-print-lcol="status">
                       {row.poolMember ? (
                         <span className="text-on-surface-variant">לפי הקיבוץ</span>
                       ) : (
@@ -1435,7 +1440,7 @@ export default async function ReportsPage({ searchParams }: Props) {
                       </StatusPill>
                       )}
                     </TableCell>
-                    <TableCell compact data-print-lcol="makeup">
+                    <TableCell compact className="print-makeup" data-print-lcol="makeup">
                       {row.poolMember ? (
                         <span className="text-on-surface-variant">—</span>
                       ) : row.makeupAction ? (

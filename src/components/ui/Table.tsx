@@ -34,7 +34,7 @@ export function Table({ headers, children, className, compact = false }: TablePr
       )}
     >
       <div className="overflow-x-auto print:overflow-visible">
-        <table className={cn("w-full", compact ? "text-caption" : "text-body-md")}>
+        <table className={cn("w-full print:w-full", compact ? "text-caption" : "text-body-md")}>
           <thead>
             <tr className="border-b border-outline-variant/40 bg-surface-container-low">
               {headers.map((header, index) => (
