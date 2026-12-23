@@ -23,7 +23,7 @@
 - סטטוסים: `present` / `absent` / `late` (עברית: נוכחת / נעדרה / איחור).
 - **הערת היעדרות/איחור:** אותו שדה בחיסור ובאיחור — מחלה / רשות / משפחתי / לא מוצדק או טקסט חופשי (עד 200 תווים) ב-`attendance.reason`. פירוט: [`.cursor/rules/absence-note-free-text.mdc`](.cursor/rules/absence-note-free-text.mdc).
 - **איחור:** כל שני איחורים = חיסור אחד. איחור בודד שנשאר בסוף נספר כנוכחות.
-- **יחידת חישוב:** כל שיעור לבד, אלא אם קיבוץ ידני ב-`attendance_pools` (רק אותה קבוצה — לא לפי שם מקצוע).
+- **יחידת חישוב:** כל שיעור לבד, אלא אם קיבוץ ידני ב-`attendance_pools` (לא לפי שם מקצוע). אפשר לקבץ גם שיעורים של קהלים שונים, למשל פעילות של כל הסמינר עם פעילות של כיתה אחת. פירוט: [`.cursor/rules/pool-different-audiences.mdc`](.cursor/rules/pool-different-audiences.mdc).
 - **קיבוץ בדוח ובכרטיס:** כל שיעור בקיבוץ בשורה נפרדת, ואחריהן שורת סיכום של הנוכחות המחוברת. פירוט: [`.cursor/rules/pool-report-rows.mdc`](.cursor/rules/pool-report-rows.mdc).
 - **קיבוץ בהדפסה:** בדוח רגיל שיעור אחד עם הצירופים בפנים; בדוח מפורט כל תאריך עם מורה ושיעור. פירוט: [`.cursor/rules/report-print-pooled-lessons.mdc`](.cursor/rules/report-print-pooled-lessons.mdc).
 - **אחוז קיבוץ:** בשיעור בודד מתוך קיבוץ אין אחוז ואין מבחן נפרדים. ההחלטה רק בשורת הסיכום. פירוט: [`.cursor/rules/pool-member-no-separate-percent.mdc`](.cursor/rules/pool-member-no-separate-percent.mdc).

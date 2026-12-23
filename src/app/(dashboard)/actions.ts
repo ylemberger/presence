@@ -60,7 +60,7 @@ import { addDays, todayIso, formatHebrewDate, schoolYearIsoBounds } from "@/lib/
 import { embedOne } from "@/lib/supabase/embed";
 import { resolveOrCreateSubject } from "@/lib/lessons/subjects";
 import { formatLessonHours, occupiedLessonNumbers } from "@/lib/lessons/hours";
-import { calcUnitForLesson, fingerprintForLesson } from "@/lib/attendance/pools";
+import { calcUnitForLesson } from "@/lib/attendance/pools";
 import { uniqueCoveredStudentIds } from "@/lib/attendance/roster";
 import { fetchMarkedOccurrencesForLessons } from "@/lib/attendance/load-occurrences";
 import {
@@ -5249,7 +5249,7 @@ export async function saveAttendancePoolAction(input: {
   if (isError(name)) return name;
   const lessonIds = [...new Set((input.lessonIds ?? []).filter(Boolean))];
   if (lessonIds.length < 2) {
-    return { error: "יש לבחור לפחות שני שיעורים לאותה קבוצה" };
+    return { error: "יש לבחור לפחות שני שיעורים לקיבוץ" };
   }
 
   const actionAuth = await createActionClient();
@@ -5266,19 +5266,6 @@ export async function saveAttendancePoolAction(input: {
   }
   if ((lessons ?? []).some((l) => l.academic_year_id !== yearId)) {
     return { error: "כל השיעורים חייבים להיות מאותה שנה אקדמית" };
-  }
-
-  const { data: audienceRows, error: audienceError } = await supabase
-    .from("lesson_audience")
-    .select("lesson_id, grade_id, class_id, track_id, specialization_id")
-    .in("lesson_id", lessonIds);
-  if (audienceError) return { error: "לא ניתן לטעון את קבוצת השיעורים" };
-  const audienceMap = audienceMapFromRows(audienceRows ?? []);
-  const fingerprints = (lessons ?? []).map((l) =>
-    fingerprintForLesson(audienceForLesson(l, audienceMap), Boolean(l.for_psychology))
-  );
-  if (new Set(fingerprints).size > 1) {
-    return { error: "אפשר לקבץ רק שיעורים של אותה קבוצה (אותן שכבות / כיתות / מסלולים / התמחויות)" };
   }
 
   const { data: taken, error: takenError } = await supabase

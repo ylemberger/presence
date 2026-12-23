@@ -17,7 +17,6 @@ import {
 export type PoolLessonOption = {
   id: string;
   label: string;
-  fingerprint: string;
   poolId: string | null;
   poolName: string | null;
 };
@@ -48,21 +47,15 @@ export function AttendancePoolsPanel({
 
   const lessonById = useMemo(() => new Map(lessons.map((l) => [l.id, l])), [lessons]);
 
-  const fingerprint = useMemo(() => {
-    const first = selected.map((id) => lessonById.get(id)?.fingerprint).find(Boolean);
-    return first ?? null;
-  }, [selected, lessonById]);
-
   const options = useMemo(() => {
     return lessons
       .filter((l) => {
         if (selected.includes(l.id)) return true;
         if (l.poolId && l.poolId !== editingId) return false;
-        if (fingerprint && l.fingerprint !== fingerprint) return false;
         return true;
       })
       .map((l) => ({ value: l.id, label: l.label }));
-  }, [lessons, fingerprint, editingId, selected]);
+  }, [lessons, editingId, selected]);
 
   function openCreate() {
     setEditingId(null);
@@ -112,7 +105,7 @@ export function AttendancePoolsPanel({
     <Section
       icon="done_all"
       title="קיבוץ נוכחות משותפת"
-      subtitle="כל שיעור נשאר עם סימון משלו. כאן אפשר לצרף ידנית כמה שיעורים של אותה קבוצה לחישוב אחוז אחד."
+      subtitle="כל שיעור נשאר עם סימון משלו. כאן אפשר לצרף ידנית כמה שיעורים לחישוב אחוז אחד, גם אם הקהל שונה — למשל פעילות של כל הסמינר עם פעילות של כיתה אחת."
     >
       {canWrite ? (
       <div className="mb-3 flex flex-wrap items-center gap-2">
@@ -160,7 +153,7 @@ export function AttendancePoolsPanel({
       <Modal
         open={open}
         title={editingId ? "עריכת קיבוץ נוכחות" : "קיבוץ שיעורים לאותה נוכחות"}
-        description="רק שיעורים של אותה קבוצה (אותן שכבות / כיתות / מסלולים / התמחויות). לא לפי שם מקצוע ולא לפי מורה."
+        description="אפשר לצרף שיעורים מאותה שנה, גם אם הקהל שונה. כל תלמידה נספרת רק על השיעורים שהיא משויכת אליהם. לא לפי שם מקצוע ולא לפי מורה."
         onClose={() => setOpen(false)}
         footer={
           <div className="flex justify-end gap-2">
@@ -186,8 +179,8 @@ export function AttendancePoolsPanel({
             values={selected}
             onChange={setSelected}
             options={options}
-            allowSelectAll={Boolean(fingerprint)}
-            hint="בחרי שיעור ראשון — יוצגו רק שיעורים של אותה קבוצה שעדיין לא בקיבוץ אחר."
+            allowSelectAll={false}
+            hint="אפשר לחפש ולצרף שיעורים של קהלים שונים. שיעור שכבר בקיבוץ אחר לא מופיע."
           />
           {error && (
             <p className="rounded-md bg-error-container/50 px-3 py-2 font-body-sm text-body-sm text-on-error-container">

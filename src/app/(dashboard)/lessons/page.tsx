@@ -24,7 +24,7 @@ import {
   formatWeeklySlotsLabel,
   slotsFromLessonAndRows,
 } from "@/lib/lessons/weekly-slots";
-import { fetchAttendancePools, fingerprintForLesson } from "@/lib/attendance/pools";
+import { fetchAttendancePools } from "@/lib/attendance/pools";
 import { fetchMarkedOccurrencesForLessons } from "@/lib/attendance/load-occurrences";
 import { formatLessonGroupLabel } from "@/lib/lessons/group-label";
 import { AttendancePoolsPanel } from "./AttendancePoolsPanel";
@@ -504,7 +504,6 @@ export default async function LessonsPage({ searchParams }: Props) {
       ]
         .filter(Boolean)
         .join(" · "),
-      fingerprint: fingerprintForLesson(audience, Boolean(l.for_psychology)),
       poolId: unit?.poolId ?? null,
       poolName: unit?.poolName ?? null,
     };
