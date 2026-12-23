@@ -64,6 +64,7 @@
 - טיפוסים ב-`src/types/database.ts` — עדכן יחד עם מיגרציה.
 - רכיבי UI משותפים ב-`src/components/ui/`.
 - **יציבות UI:** שינוי עיצוב/חלון לא ישבור זרימות קיימות (יצירה/עריכה/סגירה). פירוט: [`.cursor/rules/ui-stability.mdc`](.cursor/rules/ui-stability.mdc).
+- **כמה חלונות:** אפשר להשאיר כמה מסכים פתוחים יחד בלשוניות. פירוט: [`.cursor/rules/workspace-windows.mdc`](.cursor/rules/workspace-windows.mdc).
 - **לא להסיר קיים:** אופציה/כלל חדשים מתווספים ליד הישנים, לא במקומם. כפתור שעבד חייב להישאר אחרי תוספת. פירוט: [`.cursor/rules/dont-remove-existing-actions.mdc`](.cursor/rules/dont-remove-existing-actions.mdc).
 - **מהירות בלי לפספס שמירה:** מקצרים קריאה (רשימות, סינון). כתיבה למסד נשארת מלאה — `await`, בדיקת `error`, ספירת שורות. פירוט: [`.cursor/rules/speed-without-skipping-saves.mdc`](.cursor/rules/speed-without-skipping-saves.mdc) ו-[`.cursor/rules/complete-db-writes.mdc`](.cursor/rules/complete-db-writes.mdc).
 

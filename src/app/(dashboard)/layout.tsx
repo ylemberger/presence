@@ -9,6 +9,7 @@ import { authUserProfile } from "@/lib/auth/user-profile";
 import { getActiveAcademicYear, getAllAcademicYears } from "@/lib/utils";
 import { Icon } from "@/components/ui/Icon";
 import { ScrollKeeper } from "@/components/layout/ScrollKeeper";
+import { WorkspaceProvider, WorkspaceTabBar } from "@/components/layout/WorkspaceTabs";
 
 export default async function DashboardLayout({
   children,
@@ -33,6 +34,7 @@ export default async function DashboardLayout({
   };
 
   return (
+    <WorkspaceProvider>
     <div className="flex min-h-screen">
       <Suspense fallback={null}>
         <NavigationProgress />
@@ -42,7 +44,8 @@ export default async function DashboardLayout({
       {/* Main Content Area — offset right by the fixed sidebar width */}
       <main className="relative mr-[var(--sidebar-width)] flex min-h-screen w-[calc(100%-var(--sidebar-width))] min-w-0 flex-1 flex-col transition-[margin,width] duration-200 print:mr-0 print:w-full">
         {/* TopAppBar */}
-        <header className="print:hidden sticky top-0 z-40 flex items-center justify-between gap-4 bg-surface/95 px-container_padding py-2 shadow-tactile-sm backdrop-blur-md">
+        <header className="print:hidden sticky top-0 z-40 bg-surface/95 shadow-tactile-sm backdrop-blur-md">
+          <div className="flex items-center justify-between gap-4 px-container_padding py-2">
           <div className="font-headline-md text-headline-md font-bold text-primary">
             מערכת ניהול פנימית
           </div>
@@ -78,6 +81,8 @@ export default async function DashboardLayout({
             <div className="mx-2 hidden h-6 w-px bg-outline-variant md:block" />
             {canWrite ? <YearSelector years={years} activeYearId={activeYear?.id} /> : null}
           </div>
+          </div>
+          <WorkspaceTabBar />
         </header>
         {/* Canvas */}
         <div className="mx-auto flex w-full max-w-canvas flex-1 flex-col gap-stack_lg p-container_padding print:max-w-none print:gap-4 print:p-0">
@@ -87,5 +92,6 @@ export default async function DashboardLayout({
         </div>
       </main>
     </div>
+    </WorkspaceProvider>
   );
 }

@@ -8,6 +8,7 @@ import { cn } from "@/lib/cn";
 import { createClient } from "@/lib/supabase/client";
 import { Icon } from "@/components/ui/Icon";
 import { UserAvatar } from "@/components/layout/UserAvatar";
+import { useWorkspace } from "@/components/layout/WorkspaceTabs";
 
 interface SidebarProps {
   activeYearName?: string;
@@ -59,6 +60,7 @@ export function Sidebar({
 }: SidebarProps) {
   const pathname = usePathname();
   const router = useRouter();
+  const workspace = useWorkspace();
   const [pendingHref, setPendingHref] = useState<string | null>(null);
   const [collapsed, setCollapsed] = useState(false);
 
@@ -146,53 +148,79 @@ export function Sidebar({
           const isPending = pendingHref === item.href;
           const iconName = ICON_MAP[item.icon] ?? "circle";
           return (
-            <Link
-              key={item.href}
-              href={item.href}
-              prefetch
-              title={item.label}
-              onClick={() => {
-                if (!isActive) setPendingHref(item.href);
-              }}
-              className={cn(
-                "sidebar-link relative flex items-center gap-3 rounded-xl px-3 py-2.5 font-body-md text-body-md transition-colors",
-                isActive
-                  ? "bg-white font-semibold text-primary shadow-tactile-sm"
-                  : isPending
-                    ? "bg-white/15 text-white"
-                    : "text-white hover:bg-white/10"
-              )}
-              aria-busy={isPending || undefined}
-              aria-current={isActive ? "page" : undefined}
-              aria-label={item.label}
-            >
-              <span
+            <div key={item.href} className="group flex items-center gap-1">
+              <Link
+                href={item.href}
+                prefetch
+                title={item.label}
+                onClick={(event) => {
+                  if (
+                    event.metaKey ||
+                    event.ctrlKey ||
+                    event.shiftKey ||
+                    event.altKey ||
+                    event.button !== 0
+                  ) {
+                    return;
+                  }
+                  if (workspace?.openSection(item.href)) {
+                    event.preventDefault();
+                    setPendingHref(item.href);
+                    return;
+                  }
+                  if (!isActive) setPendingHref(item.href);
+                }}
                 className={cn(
-                  "relative flex h-9 w-9 shrink-0 items-center justify-center rounded-md",
-                  isActive ? "bg-secondary-container text-primary" : "bg-white/10 text-white"
+                  "sidebar-link relative flex min-w-0 flex-1 items-center gap-3 rounded-xl px-3 py-2.5 font-body-md text-body-md transition-colors",
+                  isActive
+                    ? "bg-white font-semibold text-primary shadow-tactile-sm"
+                    : isPending
+                      ? "bg-white/15 text-white"
+                      : "text-white hover:bg-white/10"
                 )}
-                aria-hidden
+                aria-busy={isPending || undefined}
+                aria-current={isActive ? "page" : undefined}
+                aria-label={item.label}
               >
-                <Icon name={iconName} className="text-[22px]" />
+                <span
+                  className={cn(
+                    "relative flex h-9 w-9 shrink-0 items-center justify-center rounded-md",
+                    isActive ? "bg-secondary-container text-primary" : "bg-white/10 text-white"
+                  )}
+                  aria-hidden
+                >
+                  <Icon name={iconName} className="text-[22px]" />
+                  {item.href === "/attendance" && attendancePendingCount > 0 && (
+                    <span
+                      className="sidebar-icon-badge absolute -top-1 inset-inline-start-[-0.2rem] min-w-[1rem] items-center justify-center rounded-full bg-secondary px-1 text-[10px] font-bold text-primary"
+                      title={`${attendancePendingCount} שיעורים ממתינים לרישום`}
+                    >
+                      {attendancePendingCount > 9 ? "9+" : attendancePendingCount}
+                    </span>
+                  )}
+                </span>
+                <span className="sidebar-expanded-only flex-1">{item.label}</span>
                 {item.href === "/attendance" && attendancePendingCount > 0 && (
                   <span
-                    className="sidebar-icon-badge absolute -top-1 inset-inline-start-[-0.2rem] min-w-[1rem] items-center justify-center rounded-full bg-secondary px-1 text-[10px] font-bold text-primary"
+                    className="sidebar-expanded-only min-w-[1.25rem] rounded-full bg-secondary px-1.5 py-0.5 text-center text-[10px] font-bold text-primary"
                     title={`${attendancePendingCount} שיעורים ממתינים לרישום`}
                   >
                     {attendancePendingCount > 9 ? "9+" : attendancePendingCount}
                   </span>
                 )}
-              </span>
-              <span className="sidebar-expanded-only flex-1">{item.label}</span>
-              {item.href === "/attendance" && attendancePendingCount > 0 && (
-                <span
-                  className="sidebar-expanded-only min-w-[1.25rem] rounded-full bg-secondary px-1.5 py-0.5 text-center text-[10px] font-bold text-primary"
-                  title={`${attendancePendingCount} שיעורים ממתינים לרישום`}
-                >
-                  {attendancePendingCount > 9 ? "9+" : attendancePendingCount}
-                </span>
-              )}
-            </Link>
+              </Link>
+              <button
+                type="button"
+                className="sidebar-expanded-only flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-white/70 opacity-0 transition-opacity hover:bg-white/10 hover:text-white group-hover:opacity-100 focus:opacity-100"
+                title={`פתחי את ${item.label} בחלון נוסף`}
+                aria-label={`פתחי את ${item.label} בחלון נוסף`}
+                onClick={() => {
+                  workspace?.openAdditional(item.href);
+                }}
+              >
+                <Icon name="open_in_new" className="text-[16px]" />
+              </button>
+            </div>
           );
         })}
       </div>
