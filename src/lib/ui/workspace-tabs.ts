@@ -74,3 +74,11 @@ export function writeWorkspaceState(state: WorkspaceState) {
     /* ignore quota / private mode */
   }
 }
+
+/** Ctrl+click: a real browser window, so two screens stay open side by side. */
+export function openWorkspaceWindow(href: string) {
+  if (!href.startsWith("/") || href.startsWith("//")) return;
+  const url = new URL(href, window.location.origin);
+  if (url.origin !== window.location.origin) return;
+  window.open(url.href, "_blank", "noopener,noreferrer");
+}

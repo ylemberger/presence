@@ -9,6 +9,7 @@ import { createClient } from "@/lib/supabase/client";
 import { Icon } from "@/components/ui/Icon";
 import { UserAvatar } from "@/components/layout/UserAvatar";
 import { useWorkspace } from "@/components/layout/WorkspaceTabs";
+import { openWorkspaceWindow } from "@/lib/ui/workspace-tabs";
 
 interface SidebarProps {
   activeYearName?: string;
@@ -152,15 +153,14 @@ export function Sidebar({
               <Link
                 href={item.href}
                 prefetch
-                title={item.label}
+                title={`${item.label}. Ctrl ולחיצה פותחת חלון נפרד`}
                 onClick={(event) => {
-                  if (
-                    event.metaKey ||
-                    event.ctrlKey ||
-                    event.shiftKey ||
-                    event.altKey ||
-                    event.button !== 0
-                  ) {
+                  if (event.ctrlKey || event.metaKey) {
+                    event.preventDefault();
+                    openWorkspaceWindow(item.href);
+                    return;
+                  }
+                  if (event.shiftKey || event.altKey || event.button !== 0) {
                     return;
                   }
                   if (workspace?.openSection(item.href)) {

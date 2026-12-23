@@ -19,6 +19,7 @@ import {
   readWorkspaceState,
   workspaceHref,
   workspaceSection,
+  openWorkspaceWindow,
   workspaceTitle,
   writeWorkspaceState,
   type WorkspaceTab,
@@ -222,9 +223,15 @@ export function WorkspaceTabBar() {
               type="button"
               role="tab"
               aria-selected={active}
-              onClick={() => workspace.activate(tab.id)}
+              onClick={(event) => {
+                if (event.ctrlKey || event.metaKey) {
+                  openWorkspaceWindow(tab.href);
+                  return;
+                }
+                workspace.activate(tab.id);
+              }}
               className="truncate px-3 py-1.5 text-label-md font-semibold"
-              title={tab.title}
+              title={`${tab.title}. Ctrl ולחיצה פותחת חלון נפרד`}
             >
               {tab.title}
             </button>
