@@ -8,6 +8,7 @@ import {
 import { formatLessonOptionLabel } from "@/lib/lessons/hours";
 import { embeddedTeacher } from "@/lib/supabase/embed";
 import { fetchAllPages, fetchAssignmentsByLessons } from "@/lib/supabase/paged";
+import { viewerMayReadStudentCard } from "@/lib/auth/allowed-emails";
 import { createClient, requireAuthenticatedUser } from "@/lib/supabase/server";
 import { getActiveAcademicYear, getAllAcademicYears } from "@/lib/utils";
 import { filterFixedGrades, isYearGGradeName } from "@/lib/years/grades";
@@ -313,9 +314,10 @@ export default async function StudentsPage() {
   const yearIdx = allYears.findIndex((y) => y.id === activeYear?.id);
   const previousYear = yearIdx >= 0 ? allYears[yearIdx + 1] : allYears[1];
 
-  const { accessRole } = await requireAuthenticatedUser();
+  const { accessRole, user } = await requireAuthenticatedUser();
   const listOnly = accessRole === "viewer";
   const canWrite = accessRole === "editor";
+  const canOpenCard = !listOnly || viewerMayReadStudentCard(user.email);
 
   return (
     <div>
@@ -323,8 +325,10 @@ export default async function StudentsPage() {
       <PageHeader
         title="תלמידות"
         description={
-          listOnly
+          listOnly && !canOpenCard
             ? "הרשאת קריאה חלקית. אפשר לחפש, לסנן ולייצא לאקסל. אין פתיחת כרטיס ואין עריכה."
+            : listOnly
+              ? "הרשאת קריאה. אפשר לחפש, לסנן ולייצא לאקסל, ולפתוח כרטיס. אין הוספה ואין עריכה."
             : canWrite
               ? "כרטסת של התלמידות שלומדות עכשיו. שיבוץ לפי השנה שנבחרה למעלה. מי שיצאה לא מופיעה ברשימה."
               : "הרשאת קריאה. אפשר לחפש, לסנן ולייצא לאקסל, ולפתוח כרטיס. אין הוספה ואין עריכה."
@@ -346,6 +350,7 @@ export default async function StudentsPage() {
         students={rows}
         yearOptions={yearOptions}
         viewOnly={listOnly}
+        openCard={canOpenCard}
         canWrite={canWrite}
         yearName={activeYear?.name ?? ""}
       />

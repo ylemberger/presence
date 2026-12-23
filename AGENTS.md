@@ -15,6 +15,7 @@
 - **סכימה מלאה:** [`supabase/setup_database.sql`](supabase/setup_database.sql) — קובץ יחיד לפרויקט חדש.
 - **שינוי סכימה:** עדכן את `setup_database.sql` + הוסף patch ב-`supabase/patches/` למסד קיים (ראי [`supabase/README.md`](supabase/README.md)).
 - **RLS:** כל הטבלאות — רק מי שב-`app_access_emails`. אין גישה לאנונימי. מייל מ-JWT בלבד.
+- **כרטיס תלמידה לצופה אחת:** `h.babad` נשארת צופה, ויכולה לפתוח כרטיס בקריאה בלבד. שאר הצופות נשארות ברשימה. פירוט: [`.cursor/rules/viewer-student-card.mdc`](.cursor/rules/viewer-student-card.mdc).
 - **טריגרים קיימים:** ביקורת נוכחות, מניעת חפיפת שיבוצים, שנה פעילה יחידה.
 - **מחיקה:** ב-UI — בדיקת הפניות לפני מחיקה. CASCADE רק לפעולות על-שנה.
 

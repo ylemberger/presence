@@ -54,7 +54,7 @@ export async function updateSession(request: NextRequest) {
   }
 
   if (user && accessRole === "viewer" && !isLoginPage && !isAuthCallback) {
-    if (!viewerMayOpenPath(request.nextUrl.pathname)) {
+    if (!viewerMayOpenPath(request.nextUrl.pathname, user.email)) {
       const url = request.nextUrl.clone();
       url.pathname = "/students";
       url.search = "";

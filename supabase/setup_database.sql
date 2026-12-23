@@ -454,6 +454,22 @@ revoke all on function public.is_attendance_viewer() from public;
 revoke all on function public.is_attendance_viewer() from anon;
 grant execute on function public.is_attendance_viewer() to authenticated;
 
+-- One list-only viewer may also read the tables a student card needs. No writes.
+create or replace function public.viewer_may_read_student_card()
+returns boolean
+language sql
+stable
+security invoker
+set search_path = public
+as $$
+  select public.access_role() is not distinct from 'viewer'
+    and lower(trim(coalesce(auth.jwt() ->> 'email', ''))) = 'h.babad@bybs.org.il';
+$$;
+
+revoke all on function public.viewer_may_read_student_card() from public;
+revoke all on function public.viewer_may_read_student_card() from anon;
+grant execute on function public.viewer_may_read_student_card() to authenticated;
+
 create or replace function public.is_attendance_read_only()
 returns boolean
 language sql
@@ -534,7 +550,7 @@ begin
     ) then
       select_using := 'public.has_app_access()';
     else
-      select_using := 'public.has_app_access() and not public.is_attendance_viewer()';
+      select_using := 'public.has_app_access() and (not public.is_attendance_viewer() or public.viewer_may_read_student_card())';
     end if;
     execute format('create policy "authenticated_select_%s" on %I for select to authenticated using (%s)', tbl, tbl, select_using);
     execute format('create policy "authenticated_insert_%s" on %I for insert to authenticated with check (not public.cannot_write_attendance())', tbl, tbl);
@@ -1137,7 +1153,7 @@ begin
     select 1 from pg_policies
     where tablename = 'makeup_exams' and policyname = 'authenticated_select_makeup_exams'
   ) then
-    create policy "authenticated_select_makeup_exams" on makeup_exams for select to authenticated using (public.has_app_access() and not public.is_attendance_viewer());
+    create policy "authenticated_select_makeup_exams" on makeup_exams for select to authenticated using (public.has_app_access() and (not public.is_attendance_viewer() or public.viewer_may_read_student_card()));
     create policy "authenticated_insert_makeup_exams" on makeup_exams for insert to authenticated with check (not public.cannot_write_attendance());
     create policy "authenticated_update_makeup_exams" on makeup_exams for update to authenticated using (not public.cannot_write_attendance()) with check (not public.cannot_write_attendance());
     create policy "authenticated_delete_makeup_exams" on makeup_exams for delete to authenticated using (not public.cannot_write_attendance());
@@ -1193,7 +1209,7 @@ begin
     select 1 from pg_policies
     where tablename = 'attendance_notes' and policyname = 'authenticated_select_attendance_notes'
   ) then
-    create policy "authenticated_select_attendance_notes" on attendance_notes for select to authenticated using (public.has_app_access() and not public.is_attendance_viewer());
+    create policy "authenticated_select_attendance_notes" on attendance_notes for select to authenticated using (public.has_app_access() and (not public.is_attendance_viewer() or public.viewer_may_read_student_card()));
     create policy "authenticated_insert_attendance_notes" on attendance_notes for insert to authenticated with check (not public.cannot_write_attendance());
     create policy "authenticated_update_attendance_notes" on attendance_notes for update to authenticated using (not public.cannot_write_attendance()) with check (not public.cannot_write_attendance());
     create policy "authenticated_delete_attendance_notes" on attendance_notes for delete to authenticated using (not public.cannot_write_attendance());
@@ -1265,7 +1281,7 @@ begin
     select 1 from pg_policies
     where tablename = 'makeup_exam_dates' and policyname = 'authenticated_select_makeup_exam_dates'
   ) then
-    create policy "authenticated_select_makeup_exam_dates" on makeup_exam_dates for select to authenticated using (public.has_app_access() and not public.is_attendance_viewer());
+    create policy "authenticated_select_makeup_exam_dates" on makeup_exam_dates for select to authenticated using (public.has_app_access() and (not public.is_attendance_viewer() or public.viewer_may_read_student_card()));
     create policy "authenticated_insert_makeup_exam_dates" on makeup_exam_dates for insert to authenticated with check (not public.cannot_write_attendance());
     create policy "authenticated_update_makeup_exam_dates" on makeup_exam_dates for update to authenticated using (not public.cannot_write_attendance()) with check (not public.cannot_write_attendance());
     create policy "authenticated_delete_makeup_exam_dates" on makeup_exam_dates for delete to authenticated using (not public.cannot_write_attendance());
@@ -1274,7 +1290,7 @@ begin
     select 1 from pg_policies
     where tablename = 'makeup_exam_prices' and policyname = 'authenticated_select_makeup_exam_prices'
   ) then
-    create policy "authenticated_select_makeup_exam_prices" on makeup_exam_prices for select to authenticated using (public.has_app_access() and not public.is_attendance_viewer());
+    create policy "authenticated_select_makeup_exam_prices" on makeup_exam_prices for select to authenticated using (public.has_app_access() and (not public.is_attendance_viewer() or public.viewer_may_read_student_card()));
     create policy "authenticated_insert_makeup_exam_prices" on makeup_exam_prices for insert to authenticated with check (not public.cannot_write_attendance());
     create policy "authenticated_update_makeup_exam_prices" on makeup_exam_prices for update to authenticated using (not public.cannot_write_attendance()) with check (not public.cannot_write_attendance());
     create policy "authenticated_delete_makeup_exam_prices" on makeup_exam_prices for delete to authenticated using (not public.cannot_write_attendance());
@@ -1345,7 +1361,7 @@ begin
     select 1 from pg_policies
     where tablename = 'attendance_pools' and policyname = 'authenticated_select_attendance_pools'
   ) then
-    create policy "authenticated_select_attendance_pools" on attendance_pools for select to authenticated using (public.has_app_access() and not public.is_attendance_viewer());
+    create policy "authenticated_select_attendance_pools" on attendance_pools for select to authenticated using (public.has_app_access() and (not public.is_attendance_viewer() or public.viewer_may_read_student_card()));
     create policy "authenticated_insert_attendance_pools" on attendance_pools for insert to authenticated with check (not public.cannot_write_attendance());
     create policy "authenticated_update_attendance_pools" on attendance_pools for update to authenticated using (not public.cannot_write_attendance()) with check (not public.cannot_write_attendance());
     create policy "authenticated_delete_attendance_pools" on attendance_pools for delete to authenticated using (not public.cannot_write_attendance());
@@ -1358,7 +1374,7 @@ begin
     select 1 from pg_policies
     where tablename = 'attendance_pool_members' and policyname = 'authenticated_select_attendance_pool_members'
   ) then
-    create policy "authenticated_select_attendance_pool_members" on attendance_pool_members for select to authenticated using (public.has_app_access() and not public.is_attendance_viewer());
+    create policy "authenticated_select_attendance_pool_members" on attendance_pool_members for select to authenticated using (public.has_app_access() and (not public.is_attendance_viewer() or public.viewer_may_read_student_card()));
     create policy "authenticated_insert_attendance_pool_members" on attendance_pool_members for insert to authenticated with check (not public.cannot_write_attendance());
     create policy "authenticated_update_attendance_pool_members" on attendance_pool_members for update to authenticated using (not public.cannot_write_attendance()) with check (not public.cannot_write_attendance());
     create policy "authenticated_delete_attendance_pool_members" on attendance_pool_members for delete to authenticated using (not public.cannot_write_attendance());
@@ -1385,7 +1401,7 @@ begin
       and policyname = 'authenticated_select_student_lesson_exclusions'
   ) then
     create policy "authenticated_select_student_lesson_exclusions"
-      on student_lesson_exclusions for select to authenticated using (public.has_app_access() and not public.is_attendance_viewer());
+      on student_lesson_exclusions for select to authenticated using (public.has_app_access() and (not public.is_attendance_viewer() or public.viewer_may_read_student_card()));
     create policy "authenticated_insert_student_lesson_exclusions"
       on student_lesson_exclusions for insert to authenticated with check (not public.cannot_write_attendance());
     create policy "authenticated_update_student_lesson_exclusions"
@@ -1496,7 +1512,7 @@ begin
   );
   select_using := case
     when list_ok then 'public.has_app_access()'
-    else 'public.has_app_access() and not public.is_attendance_viewer()'
+    else 'public.has_app_access() and (not public.is_attendance_viewer() or public.viewer_may_read_student_card())'
   end;
 
   if not exists (

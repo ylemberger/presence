@@ -263,15 +263,18 @@ export function StudentsDirectory({
   students,
   yearOptions,
   viewOnly = false,
+  openCard,
   canWrite = true,
   yearName = "",
 }: {
   students: StudentRow[];
   yearOptions: YearOptions | null;
   viewOnly?: boolean;
+  openCard?: boolean;
   canWrite?: boolean;
   yearName?: string;
 }) {
+  const showCardLink = openCard ?? !viewOnly;
   const [query, setQuery] = useRememberedText("presence-search:students");
   const revealedQuery = useRef(false);
   const [gradeIds, setGradeIds] = useState<string[]>([]);
@@ -968,7 +971,7 @@ export function StudentsDirectory({
             <col className="w-[16%]" />
             <col className="w-[32%]" />
             <col className="w-[16%]" />
-            {viewOnly ? null : <col className="w-[6%]" />}
+            {showCardLink ? <col className="w-[6%]" /> : null}
           </colgroup>
           <thead>
             <tr className="border-b border-outline-variant/40 bg-surface-container-low text-on-surface-variant">
@@ -1012,7 +1015,7 @@ export function StudentsDirectory({
                 </th>
                 );
               })}
-              {viewOnly ? null : <th className="px-3 py-2" />}
+              {showCardLink ? <th className="px-3 py-2" /> : null}
             </tr>
           </thead>
           <tbody className="divide-y divide-outline-variant/25">
@@ -1025,7 +1028,7 @@ export function StudentsDirectory({
                   className="transition-colors hover:bg-[var(--accent-soft)]"
                 >
                   <td className="px-3 py-2">
-                    {viewOnly ? (
+                    {!showCardLink ? (
                       <div className="flex min-w-0 items-start gap-2">
                         <StudentNameCell student={s} viewOnly />
                       </div>
@@ -1034,7 +1037,7 @@ export function StudentsDirectory({
                         href={`/students/${s.id}`}
                         className="flex min-w-0 items-start gap-2 rounded-md outline-none transition-colors hover:bg-secondary-container/30 focus-visible:ring-2 focus-visible:ring-secondary"
                       >
-                        <StudentNameCell student={s} />
+                        <StudentNameCell student={s} viewOnly={viewOnly} />
                       </Link>
                     )}
                   </td>
@@ -1066,17 +1069,17 @@ export function StudentsDirectory({
                       {contactPhone ?? "—"}
                     </div>
                   </td>
-                  {viewOnly ? null : (
-                  <td className="px-3 py-2">
-                    <Link
-                      href={`/students/${s.id}`}
-                      className="inline-flex items-center gap-1 font-label-md text-label-md text-secondary transition-colors hover:text-primary hover:underline"
-                    >
-                      <Icon name="badge" className="text-[16px]" />
-                      כרטיס
-                    </Link>
-                  </td>
-                  )}
+                  {showCardLink ? (
+                    <td className="px-3 py-2">
+                      <Link
+                        href={`/students/${s.id}`}
+                        className="inline-flex items-center gap-1 font-label-md text-label-md text-secondary transition-colors hover:text-primary hover:underline"
+                      >
+                        <Icon name="badge" className="text-[16px]" />
+                        כרטיס
+                      </Link>
+                    </td>
+                  ) : null}
                 </tr>
               );
             })}

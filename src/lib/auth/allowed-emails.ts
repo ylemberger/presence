@@ -16,6 +16,9 @@ const BUILTIN_VIEWER_EMAILS = [
 /** All pages, including student cards. No writes. */
 const BUILTIN_READ_ALL_EMAILS = ["zipora.e@bybs.org.il", "sby7935@gmail.com"];
 
+/** Viewer who may also open a student card, read-only. Other viewers stay list-only. */
+const BUILTIN_STUDENT_CARD_VIEWER_EMAILS = ["h.babad@bybs.org.il"];
+
 function parseEmailList(raw: string): string[] {
   return raw
     .split(",")
@@ -133,7 +136,15 @@ export function isAllowedLoginEmail(email: string | null | undefined): boolean {
   return legacyAccessRole(email) !== null;
 }
 
-export function viewerMayOpenPath(pathname: string): boolean {
+export function viewerMayReadStudentCard(email: string | null | undefined): boolean {
+  return BUILTIN_STUDENT_CARD_VIEWER_EMAILS.includes(jwtEmail(email));
+}
+
+export function viewerMayOpenPath(
+  pathname: string,
+  email?: string | null
+): boolean {
   if (pathname === "/students" || pathname === "/teachers") return true;
-  return /^\/teachers\/[^/]+$/.test(pathname);
+  if (/^\/teachers\/[^/]+$/.test(pathname)) return true;
+  return viewerMayReadStudentCard(email) && /^\/students\/[^/]+$/.test(pathname);
 }

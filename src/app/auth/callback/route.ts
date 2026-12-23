@@ -54,7 +54,7 @@ export async function GET(request: Request) {
   }
 
   const dest =
-    accessRole === "viewer" && !viewerMayOpenPath(next) ? "/students" : next;
+    accessRole === "viewer" && !viewerMayOpenPath(next, user?.email) ? "/students" : next;
 
   const isLocalEnv = process.env.NODE_ENV === "development" || isLocalHost;
 
