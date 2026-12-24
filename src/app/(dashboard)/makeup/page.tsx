@@ -67,7 +67,6 @@ export default async function MakeupPage({ searchParams }: Props) {
     tracks,
     specializations,
     teachers,
-    audienceRows,
     makeupDatesRes,
     makeupPricesRes,
     yearData,
@@ -105,18 +104,6 @@ export default async function MakeupPage({ searchParams }: Props) {
       .select("id, full_name")
       .order("full_name")
       .then((r) => r.data ?? []),
-    fetchAllPages<{
-      lesson_id: string;
-      grade_id: string | null;
-      class_id: string | null;
-      track_id: string | null;
-      specialization_id: string | null;
-    }>((from, to) =>
-      supabase
-        .from("lesson_audience")
-        .select("lesson_id, grade_id, class_id, track_id, specialization_id")
-        .range(from, to)
-    ),
     supabase
       .from("makeup_exam_dates")
       .select("id, exam_date")
@@ -169,7 +156,7 @@ export default async function MakeupPage({ searchParams }: Props) {
     currentClassByStudent.set(studentId, classNameById.get(classId) ?? "");
   }
 
-  const audienceMap = audienceMapFromRows(audienceRows ?? []);
+  const audienceMap = audienceMapFromRows(yearData.audienceRows);
 
   function parentName(lesson: {
     subject: string;

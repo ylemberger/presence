@@ -1,6 +1,6 @@
 import { createClient } from "@/lib/supabase/server";
 import { addDays, todayIso, toIsoDay } from "@/lib/dates/hebrew";
-import { chunkIds, fetchAllPages } from "@/lib/supabase/paged";
+import { chunkIds, fetchAllPages, fetchAssignmentsByLessons } from "@/lib/supabase/paged";
 import { hebrewDbError } from "@/lib/db/hebrew-error";
 import { isYearGGradeName } from "@/lib/years/grades";
 
@@ -1398,47 +1398,74 @@ export async function coverOpenLessonLinksFromEarliestOccurrence(
   supabase: Supabase,
   lessonId: string
 ): Promise<{ backfilled: number; error?: string }> {
-  const { data: first, error: occError } = await supabase
-    .from("lesson_occurrences")
-    .select("occurrence_date")
-    .eq("lesson_id", lessonId)
-    .neq("status", "cancelled")
-    .order("occurrence_date", { ascending: true })
-    .limit(1)
-    .maybeSingle();
-  if (occError) {
-    return { backfilled: 0, error: hebrewDbError(occError, "לא ניתן לקרוא את מפגשי השיעור") };
-  }
-  const earliest = toIsoDay(first?.occurrence_date);
-  if (!earliest) return { backfilled: 0 };
+  return coverOpenLessonLinksForLessons(supabase, [lessonId]);
+}
 
-  const links = await fetchAllPages<{ id: string; start_date: string }>((from, to) =>
-    supabase
-      .from("student_lesson_assignments")
-      .select("id, start_date")
-      .eq("lesson_id", lessonId)
-      .is("end_date", null)
-      .range(from, to)
+/** Same cover as one lesson, for every lesson on the open attendance day. */
+export async function coverOpenLessonLinksForLessons(
+  supabase: Supabase,
+  lessonIds: string[]
+): Promise<{ backfilled: number; error?: string }> {
+  const ids = [...new Set(lessonIds.filter(Boolean))];
+  if (ids.length === 0) return { backfilled: 0 };
+
+  const occurrencePages = await Promise.all(
+    chunkIds(ids).map((chunk) =>
+      fetchAllPages<{ lesson_id: string; occurrence_date: string }>((from, to) =>
+        supabase
+          .from("lesson_occurrences")
+          .select("lesson_id, occurrence_date")
+          .in("lesson_id", chunk)
+          .neq("status", "cancelled")
+          .range(from, to)
+      )
+    )
   );
-  const toBackfill = links.filter((row) => toIsoDay(row.start_date) > earliest);
-  if (toBackfill.length === 0) return { backfilled: 0 };
-
-  let written = 0;
-  for (const chunk of chunkIds(toBackfill.map((row) => row.id))) {
-    const { data, error } = await supabase
-      .from("student_lesson_assignments")
-      .update({ start_date: earliest })
-      .in("id", chunk)
-      .select("id");
-    if (error) {
-      return {
-        backfilled: written,
-        error: hebrewDbError(error, "עדכון תחילת השיוך לשיעור נכשל"),
-      };
-    }
-    written += data?.length ?? 0;
+  const earliestByLesson = new Map<string, string>();
+  for (const row of occurrencePages.flat()) {
+    const day = toIsoDay(row.occurrence_date);
+    if (!day) continue;
+    const current = earliestByLesson.get(row.lesson_id);
+    if (!current || day < current) earliestByLesson.set(row.lesson_id, day);
   }
-  if (written !== toBackfill.length) {
+  if (earliestByLesson.size === 0) return { backfilled: 0 };
+
+  const links = await fetchAssignmentsByLessons<{
+    id: string;
+    lesson_id: string;
+    start_date: string;
+  }>(supabase, ids, "id, lesson_id, start_date", true);
+
+  const idsByEarliest = new Map<string, string[]>();
+  for (const link of links) {
+    const earliest = earliestByLesson.get(link.lesson_id);
+    if (!earliest || toIsoDay(link.start_date) <= earliest) continue;
+    const list = idsByEarliest.get(earliest) ?? [];
+    list.push(link.id);
+    idsByEarliest.set(earliest, list);
+  }
+  if (idsByEarliest.size === 0) return { backfilled: 0 };
+
+  let planned = 0;
+  let written = 0;
+  for (const [earliest, linkIds] of idsByEarliest) {
+    planned += linkIds.length;
+    for (const chunk of chunkIds(linkIds)) {
+      const { data, error } = await supabase
+        .from("student_lesson_assignments")
+        .update({ start_date: earliest })
+        .in("id", chunk)
+        .select("id");
+      if (error) {
+        return {
+          backfilled: written,
+          error: hebrewDbError(error, "עדכון תחילת השיוך לשיעור נכשל"),
+        };
+      }
+      written += data?.length ?? 0;
+    }
+  }
+  if (written !== planned) {
     return { backfilled: written, error: "לא כל השיוכים עודכנו לתאריך המפגש. נסי שוב." };
   }
   return { backfilled: written };

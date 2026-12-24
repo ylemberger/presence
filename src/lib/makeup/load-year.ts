@@ -37,6 +37,14 @@ export type MakeupYearPlacement = {
   class_id: string | null;
 };
 
+export type MakeupYearAudienceRow = {
+  lesson_id: string;
+  grade_id: string | null;
+  class_id: string | null;
+  track_id: string | null;
+  specialization_id: string | null;
+};
+
 export type MakeupYearData = {
   students: MakeupYearStudent[];
   lessons: MakeupYearLesson[];
@@ -44,6 +52,7 @@ export type MakeupYearData = {
   currentClassIdByStudent: Map<string, string>;
   poolCatalog: PoolCatalog;
   stats: MakeupLessonStat[];
+  audienceRows: MakeupYearAudienceRow[];
 };
 
 function parentName(lesson: { subject: string; subjects?: unknown }): string {
@@ -155,7 +164,9 @@ export async function loadMakeupYearData(
     { strict: true }
   );
 
-  const audienceMap = audienceMapFromRows(audienceRows);
+  const yearLessonIds = new Set(lessons.map((lesson) => lesson.id));
+  const yearAudienceRows = audienceRows.filter((row) => yearLessonIds.has(row.lesson_id));
+  const audienceMap = audienceMapFromRows(yearAudienceRows);
   const currentClassIdByStudent = new Map<string, string>();
   for (const row of placements) {
     if (row.end_date == null && row.class_id) {
@@ -185,6 +196,7 @@ export async function loadMakeupYearData(
     currentClassIdByStudent,
     poolCatalog,
     stats,
+    audienceRows: yearAudienceRows,
   };
 }
 

@@ -300,22 +300,26 @@ export async function fetchAttendanceForOccurrences<T extends Record<string, unk
     : studentIds
       ? [studentIds]
       : [];
+  const studentChunks =
+    studentFilter.length > 1 ? chunkIds(studentFilter) : [studentFilter];
   const pages = await Promise.all(
-    chunkIds(occurrenceIds).map((chunk) =>
-      fetchAllPages<T>(
-        (from, to) => {
-          let query = supabase
-            .from("attendance")
-            .select(columns)
-            .in("lesson_occurrence_id", chunk);
-          if (studentFilter.length === 1) query = query.eq("student_id", studentFilter[0]);
-          else if (studentFilter.length > 1) query = query.in("student_id", studentFilter);
-          return query.range(from, to) as PromiseLike<{
-            data: T[] | null;
-            error: { message: string } | null;
-          }>;
-        },
-        options
+    chunkIds(occurrenceIds).flatMap((chunk) =>
+      studentChunks.map((students) =>
+        fetchAllPages<T>(
+          (from, to) => {
+            let query = supabase
+              .from("attendance")
+              .select(columns)
+              .in("lesson_occurrence_id", chunk);
+            if (students.length === 1) query = query.eq("student_id", students[0]);
+            else if (students.length > 1) query = query.in("student_id", students);
+            return query.range(from, to) as PromiseLike<{
+              data: T[] | null;
+              error: { message: string } | null;
+            }>;
+          },
+          options
+        )
       )
     )
   );

@@ -6,7 +6,7 @@ import {
 } from "@/lib/lessons/autoAssign";
 import { formatLessonOptionLabel } from "@/lib/lessons/hours";
 import { embeddedTeacher } from "@/lib/supabase/embed";
-import { fetchAllPages, fetchAssignmentsByLessons } from "@/lib/supabase/paged";
+import { chunkIds, fetchAllPages, fetchAssignmentsByLessons } from "@/lib/supabase/paged";
 import { viewerMayReadStudentCard } from "@/lib/auth/allowed-emails";
 import { createClient, requireAuthenticatedUser } from "@/lib/supabase/server";
 import { getActiveAcademicYear, getAllAcademicYears } from "@/lib/utils";
@@ -60,7 +60,14 @@ export default async function StudentsPage() {
   const supabase = await createClient();
 
   const students = await fetchAllPages<Student>((from, to) =>
-    supabase.from("students").select("*").order("full_name").range(from, to)
+    supabase
+      .from("students")
+      .select(
+        "id, full_name, first_name, last_name, mi, identity_number, cohort_number, birth_date, birth_date_hebrew, address, city, phone, father_phone, mother_phone, student_phone, high_school, chetz_program, is_active, personal_note, created_at"
+      )
+      .eq("is_active", true)
+      .order("full_name")
+      .range(from, to)
   );
 
   const assignments: Record<
@@ -90,7 +97,7 @@ export default async function StudentsPage() {
       { data: classes },
       { data: tracks },
       { data: specializations },
-      { data: yearLessons },
+      yearLessons,
     ] = await Promise.all([
       fetchAllPages<YearAssignment>((from, to) =>
         supabase
@@ -109,13 +116,30 @@ export default async function StudentsPage() {
         .select("*")
         .eq("academic_year_id", activeYear.id)
         .order("name"),
-      supabase
-        .from("lessons")
-        .select(
-          "id, subject, day_of_week, lesson_number, period_count, billing_type, for_psychology, grade_id, class_id, track_id, specialization_id, subjects(name), teacher_teaching_assignments(teacher_id, teachers(full_name))"
-        )
-        .eq("academic_year_id", activeYear.id)
-        .order("subject"),
+      fetchAllPages<{
+        id: string;
+        subject: string;
+        day_of_week: number;
+        lesson_number: number;
+        period_count: number | null;
+        billing_type: string;
+        for_psychology: boolean | null;
+        grade_id: string | null;
+        class_id: string | null;
+        track_id: string | null;
+        specialization_id: string | null;
+        subjects: unknown;
+        teacher_teaching_assignments: unknown;
+      }>((from, to) =>
+        supabase
+          .from("lessons")
+          .select(
+            "id, subject, day_of_week, lesson_number, period_count, billing_type, for_psychology, grade_id, class_id, track_id, specialization_id, subjects(name), teacher_teaching_assignments(teacher_id, teachers(full_name))"
+          )
+          .eq("academic_year_id", activeYear.id)
+          .order("subject")
+          .range(from, to)
+      ),
     ]);
 
     const gradeNameById = new Map((grades ?? []).map((g) => [g.id, g.name]));
@@ -145,25 +169,53 @@ export default async function StudentsPage() {
       };
     }
 
-    const yearLessonIds = (yearLessons ?? []).map((lesson) => lesson.id as string);
-    const [openLessonAssignments, audienceRes, exclusionRes] = await Promise.all([
+    const yearLessonIds = yearLessons.map((lesson) => lesson.id);
+    const [openLessonAssignments, audienceRows, exclusionRows] = await Promise.all([
       fetchOpenLessonAssignments(supabase, yearLessonIds),
       yearLessonIds.length > 0
-        ? supabase
-            .from("lesson_audience")
-            .select("lesson_id, grade_id, class_id, track_id, specialization_id")
-            .in("lesson_id", yearLessonIds)
-        : Promise.resolve({ data: [] as { lesson_id: string; grade_id: string | null; class_id: string | null; track_id: string | null; specialization_id: string | null }[] }),
+        ? Promise.all(
+            chunkIds(yearLessonIds).map((chunk) =>
+              fetchAllPages<{
+                lesson_id: string;
+                grade_id: string | null;
+                class_id: string | null;
+                track_id: string | null;
+                specialization_id: string | null;
+              }>((from, to) =>
+                supabase
+                  .from("lesson_audience")
+                  .select("lesson_id, grade_id, class_id, track_id, specialization_id")
+                  .in("lesson_id", chunk)
+                  .range(from, to)
+              )
+            )
+          ).then((pages) => pages.flat())
+        : Promise.resolve(
+            [] as {
+              lesson_id: string;
+              grade_id: string | null;
+              class_id: string | null;
+              track_id: string | null;
+              specialization_id: string | null;
+            }[]
+          ),
       yearLessonIds.length > 0
-        ? supabase
-            .from("student_lesson_exclusions")
-            .select("student_id, lesson_id")
-            .in("lesson_id", yearLessonIds)
-        : Promise.resolve({ data: [] as { student_id: string; lesson_id: string }[], error: null }),
+        ? Promise.all(
+            chunkIds(yearLessonIds).map((chunk) =>
+              fetchAllPages<{ student_id: string; lesson_id: string }>((from, to) =>
+                supabase
+                  .from("student_lesson_exclusions")
+                  .select("student_id, lesson_id")
+                  .in("lesson_id", chunk)
+                  .range(from, to)
+              )
+            )
+          ).then((pages) => pages.flat())
+        : Promise.resolve([] as { student_id: string; lesson_id: string }[]),
     ]);
-    const audienceByLesson = audienceMapFromRows(audienceRes.data ?? []);
+    const audienceByLesson = audienceMapFromRows(audienceRows);
 
-    const lessons = (yearLessons ?? []).map((lesson) => {
+    const lessons = yearLessons.map((lesson) => {
       const embedded = lesson.subjects as { name: string } | { name: string }[] | null;
       const subjectName = Array.isArray(embedded)
         ? embedded[0]?.name ?? null
@@ -203,11 +255,8 @@ export default async function StudentsPage() {
         specializationIds: audience.specialization_ids,
       };
     });
-    const exclusionError = "error" in exclusionRes ? exclusionRes.error : null;
     const excluded = new Set(
-      (exclusionError ? [] : exclusionRes.data ?? []).map(
-        (row) => `${row.student_id}::${row.lesson_id}`
-      )
+      exclusionRows.map((row) => `${row.student_id}::${row.lesson_id}`)
     );
 
     const assignedLessonIdsByStudent: Record<string, string[]> = {};
@@ -220,7 +269,7 @@ export default async function StudentsPage() {
     for (const row of openLessonAssignments) {
       addLesson(row.student_id, row.lesson_id);
     }
-    const lessonScopes = (yearLessons ?? []).map((lesson) => {
+    const lessonScopes = yearLessons.map((lesson) => {
       const audience = audienceForLesson(
         {
           id: lesson.id as string,
@@ -268,9 +317,7 @@ export default async function StudentsPage() {
     };
   }
 
-  const rows = (students ?? [])
-    .filter((s) => s.is_active)
-    .map((s) => {
+  const rows = students.map((s) => {
       const placed = assignments[s.id];
       const yearG = isYearGGradeName(placed?.gradeName);
       return {

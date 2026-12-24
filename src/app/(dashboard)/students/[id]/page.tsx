@@ -830,7 +830,7 @@ export default async function StudentDetailPage({ params, searchParams }: Props)
         studentName={displayName}
         subtitle={printSubtitle}
         notes={printNotes}
-        hidePersonalNote={searchParams?.personalNote === "0"}
+        hidePersonalNote={searchParams?.personalNote !== "1"}
         autoPrint={searchParams?.autoprint === "1"}
         initialNoteId={searchParams?.noteId}
         hiddenFieldIds={

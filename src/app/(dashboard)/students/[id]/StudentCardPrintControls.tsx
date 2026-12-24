@@ -33,7 +33,7 @@ export function StudentCardPrintControls({
   studentName,
   subtitle,
   notes,
-  hidePersonalNote = false,
+  hidePersonalNote = true,
   autoPrint = false,
   initialNoteId = "",
   hiddenFieldIds,
@@ -116,6 +116,51 @@ export function StudentCardPrintControls({
             label="הדפיסי"
             className="inline-flex items-center gap-1.5 rounded-lg bg-secondary px-3 py-1.5 font-label-md text-label-md text-on-secondary shadow-tactile-sm transition-all hover:bg-secondary-fixed-dim disabled:cursor-not-allowed disabled:opacity-50 print:hidden"
           />
+        </div>
+        <div className="flex flex-col gap-2 border-t border-outline-variant/30 px-3 py-2">
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="font-caption text-caption text-on-surface-variant">הערה אישית בהדפסה:</span>
+            <button
+              type="button"
+              className={`rounded-lg px-3 py-1.5 font-caption text-caption ${
+                !sections.personalNote
+                  ? "bg-secondary text-on-secondary"
+                  : "border border-outline-variant/50 text-primary"
+              }`}
+              onClick={() => setSections((prev) => ({ ...prev, personalNote: false }))}
+            >
+              בלי הערה אישית
+            </button>
+            <button
+              type="button"
+              className={`rounded-lg px-3 py-1.5 font-caption text-caption ${
+                sections.personalNote
+                  ? "bg-secondary text-on-secondary"
+                  : "border border-outline-variant/50 text-primary"
+              }`}
+              onClick={() => setSections((prev) => ({ ...prev, personalNote: true }))}
+            >
+              עם הערה אישית
+            </button>
+          </div>
+          <label className="flex flex-col gap-1.5">
+            <span className="font-label-md text-label-md text-primary">
+              בחרי הערה להדפסה (תופיע ליד הלוגו)
+            </span>
+            <select
+              className="min-h-[2.5rem] w-full rounded-lg border border-outline-variant/50 bg-surface-container-lowest px-3 py-2 text-body-sm text-on-surface"
+              value={noteId}
+              onChange={(e) => setNoteId(e.target.value)}
+            >
+              <option value="">ללא הערה</option>
+              {notes.map((n) => (
+                <option key={n.id} value={n.id}>
+                  {n.label}
+                  {NOTE_KIND_LABEL[n.kind] ? ` · ${NOTE_KIND_LABEL[n.kind]}` : ""}
+                </option>
+              ))}
+            </select>
+          </label>
         </div>
         {autoPrint ? <AutoPrint enabled documentTitle={`כרטיס-${studentName}`} /> : null}
 

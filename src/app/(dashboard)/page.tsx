@@ -4,7 +4,7 @@ import { getActiveAcademicYear, getYearCatalog } from "@/lib/utils";
 import { createClient } from "@/lib/supabase/server";
 import { todayIso, formatHebrewDate, addDays, isDateInRange } from "@/lib/dates/hebrew";
 import { embedOne } from "@/lib/supabase/embed";
-import { fetchAllPages, fetchAssignmentsByLessons } from "@/lib/supabase/paged";
+import { chunkIds, fetchAllPages, fetchAssignmentsByLessons } from "@/lib/supabase/paged";
 import {
   fetchAttendanceCountsByOccurrence,
   fetchAttendanceForOccurrences,
@@ -194,14 +194,19 @@ export default async function DashboardPage() {
     const defaultRule = catalog.rules[0];
     const threshold = defaultRule ? Number(defaultRule.max_allowed_absence_percent) : 15;
 
-    const { data: activeAssignments } = await supabase
-      .from("student_assignments")
-      .select("student_id, students(id, full_name, is_active)")
-      .eq("academic_year_id", activeYear.id)
-      .is("end_date", null)
-      .limit(80);
+    const activeAssignments = await fetchAllPages<{
+      student_id: string;
+      students: unknown;
+    }>((from, to) =>
+      supabase
+        .from("student_assignments")
+        .select("student_id, students(id, full_name, is_active)")
+        .eq("academic_year_id", activeYear.id)
+        .is("end_date", null)
+        .range(from, to)
+    );
 
-    const studentIds = (activeAssignments ?? [])
+    const studentIds = activeAssignments
       .map((a) => {
         const s = a.students as unknown as { id: string; full_name: string; is_active: boolean } | null;
         return s?.is_active ? { id: s.id, name: s.full_name } : null;
@@ -210,13 +215,25 @@ export default async function DashboardPage() {
 
     if (studentIds.length > 0) {
       const ids = studentIds.map((s) => s.id);
-      const [{ data: lessonLinks }, occs, poolCatalog] = await Promise.all([
-        supabase
-          .from("student_lesson_assignments")
-          .select("student_id, lesson_id, start_date, end_date, lessons!inner(academic_year_id)")
-          .eq("lessons.academic_year_id", activeYear.id)
-          .in("student_id", ids)
-          .is("end_date", null),
+      const [lessonLinks, occs, poolCatalog] = await Promise.all([
+        Promise.all(
+          chunkIds(ids).map((chunk) =>
+            fetchAllPages<{
+              student_id: string;
+              lesson_id: string;
+              start_date: string;
+              end_date: string | null;
+            }>((from, to) =>
+              supabase
+                .from("student_lesson_assignments")
+                .select("student_id, lesson_id, start_date, end_date, lessons!inner(academic_year_id)")
+                .eq("lessons.academic_year_id", activeYear.id)
+                .in("student_id", chunk)
+                .is("end_date", null)
+                .range(from, to)
+            )
+          )
+        ).then((pages) => pages.flat()),
         fetchAllPages<{
           id: string;
           lesson_id: string;

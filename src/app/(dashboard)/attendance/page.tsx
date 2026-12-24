@@ -17,7 +17,7 @@ import { mergeAttendanceBlocks } from "@/lib/attendance/blocks";
 import { holidayDatesByKind } from "@/lib/lessons/holidays";
 import {
   audienceForLesson,
-  coverOpenLessonLinksFromEarliestOccurrence,
+  coverOpenLessonLinksForLessons,
   isNamedOnlyLesson,
   lessonMatchesAudienceFilter,
   lessonRosterKeepsLink,
@@ -308,42 +308,65 @@ export default async function AttendancePage({ searchParams }: Props) {
     }
   }
 
-  if (browseLessonId) {
-    await mergeManualMeetings([browseLessonId]);
-    // Lessons screen counts open links. Attendance counts only links that cover the meeting date.
-    const covered = await coverOpenLessonLinksFromEarliestOccurrence(supabase, browseLessonId);
-    if (covered.error) console.error("lesson links were not covered from the earliest meeting");
-  } else if (yearSheetLessonIds.length > 0 && yearSheetMode) {
-    await mergeManualMeetings(yearSheetLessonIds);
-  }
+  const dayLessonIdsForCover = [
+    ...new Set(
+      rawOccs
+        .filter((row) => row.occurrence_date === selectedDate)
+        .map((row) => row.lesson_id)
+    ),
+  ];
+  const coverLessonIds = browseLessonId
+    ? [...new Set([browseLessonId, ...dayLessonIdsForCover])]
+    : dayLessonIdsForCover;
 
   // Teacher/student day view: load that lesson's full schedule into rawOccs so the
   // scrollable meeting list includes every date (not only the selected day card).
   let browseLessonWindow = lessonWindow;
-  if (browseLessonId && !params.lessonId) {
-    try {
-      browseLessonWindow =
-        (await lessonScheduleWindow(browseLessonId, schoolBounds, supabase).catch(() => null)) ??
-        null;
-      const fromDate = browseLessonWindow?.fromDate ?? schoolBounds.start;
-      const toDate = browseLessonWindow?.toDate ?? schoolBounds.end;
-      const lessonOccs = await fetchSkinnyOccurrences(supabase, {
-        yearLessonIds: [browseLessonId],
-        lessonId: browseLessonId,
-        fromDate,
-        toDate,
-        includeCancelled: true,
-      });
-      const have = new Set(rawOccs.map((o) => o.id));
-      for (const row of lessonOccs) {
-        if (have.has(row.id)) continue;
-        rawOccs.push(row);
-        have.add(row.id);
-      }
-      await mergeManualMeetings([browseLessonId]);
-    } catch {
-      // Keep the day card; list may be partial.
+  const yearMeetingsPromise =
+    browseLessonId && !params.lessonId
+      ? (async () => {
+          try {
+            const window =
+              (await lessonScheduleWindow(browseLessonId, schoolBounds, supabase).catch(() => null)) ??
+              null;
+            const fromDate = window?.fromDate ?? schoolBounds.start;
+            const toDate = window?.toDate ?? schoolBounds.end;
+            const lessonOccs = await fetchSkinnyOccurrences(supabase, {
+              yearLessonIds: [browseLessonId],
+              lessonId: browseLessonId,
+              fromDate,
+              toDate,
+              includeCancelled: true,
+            });
+            return { window, lessonOccs };
+          } catch {
+            return { window: null, lessonOccs: [] as typeof rawOccs };
+          }
+        })()
+      : Promise.resolve(null);
+
+  if (browseLessonId) {
+    await mergeManualMeetings([browseLessonId]);
+  } else if (yearSheetLessonIds.length > 0 && yearSheetMode) {
+    await mergeManualMeetings(yearSheetLessonIds);
+  }
+
+  // Lessons screen counts open links. Attendance counts only links that cover the meeting date.
+  if (coverLessonIds.length > 0) {
+    const covered = await coverOpenLessonLinksForLessons(supabase, coverLessonIds);
+    if (covered.error) console.error("lesson links were not covered from the earliest meeting");
+  }
+
+  const yearMeetings = await yearMeetingsPromise;
+  if (yearMeetings) {
+    browseLessonWindow = yearMeetings.window;
+    const have = new Set(rawOccs.map((o) => o.id));
+    for (const row of yearMeetings.lessonOccs) {
+      if (have.has(row.id)) continue;
+      rawOccs.push(row);
+      have.add(row.id);
     }
+    if (browseLessonId) await mergeManualMeetings([browseLessonId]);
   }
 
   // Do NOT soft-sync-delete on page load. That wiped «הוספת תאריך ידני» and dates

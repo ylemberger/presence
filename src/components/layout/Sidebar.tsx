@@ -152,7 +152,11 @@ export function Sidebar({
             <div key={item.href} className="group flex items-center gap-1">
               <Link
                 href={item.href}
-                prefetch
+                prefetch={
+                  item.href !== "/reports" &&
+                  item.href !== "/makeup" &&
+                  item.href !== "/lessons"
+                }
                 title={`${item.label}. Ctrl ולחיצה פותחת חלון נפרד`}
                 onClick={(event) => {
                   if (event.ctrlKey || event.metaKey) {

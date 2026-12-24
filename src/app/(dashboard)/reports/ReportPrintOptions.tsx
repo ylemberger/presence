@@ -216,6 +216,35 @@ export function ReportPrintOptions({
         </div>
         {autoPrint && canPrint ? <AutoPrint enabled documentTitle={printTitle} /> : null}
 
+        <div className="border-t border-outline-variant/30 px-3 py-2">
+          <label className="flex flex-col gap-1.5">
+            <span className="font-label-md text-label-md text-primary">
+              בחרי הערה להדפסה (תופיע ליד הלוגו)
+            </span>
+            <select
+              className="min-h-[2.5rem] w-full rounded-lg border border-outline-variant/50 bg-surface-container-lowest px-3 py-2 text-body-sm text-on-surface"
+              value={noteId}
+              onChange={(e) => setNoteId(e.target.value)}
+            >
+              <option value="">ללא הערה</option>
+              {notes.map((n) => (
+                <option key={n.id} value={n.id}>
+                  {n.label}
+                  {NOTE_KIND_LABEL[n.kind] ? ` · ${NOTE_KIND_LABEL[n.kind]}` : ""}
+                </option>
+              ))}
+            </select>
+          </label>
+          {notes.length === 0 ? (
+            <p className="mt-2 text-caption text-on-surface-variant">
+              עדיין אין הערות.{" "}
+              <Link href="/settings?tab=printNotes" className="text-primary underline">
+                הוסיפי בהגדרות → הערות להדפסה
+              </Link>
+            </p>
+          ) : null}
+        </div>
+
         {cardPrint ? (
           <div className="border-t border-outline-variant/30 px-3 py-3">
             <p className="mb-1 font-label-md text-label-md text-primary">הסתרת פרטים</p>
