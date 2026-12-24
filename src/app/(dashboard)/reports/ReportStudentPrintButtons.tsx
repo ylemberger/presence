@@ -40,13 +40,18 @@ export function ReportStudentPrintButtons({
     frame.style.cssText =
       "position:fixed;left:-100vw;top:0;width:210mm;height:297mm;border:0;opacity:0;pointer-events:none";
     let finished = false;
+    let loadedStudentCard = false;
     const finish = () => {
       if (finished) return;
       finished = true;
+      window.clearTimeout(loadTimeout);
       window.removeEventListener("afterprint", finish);
       frame.remove();
       setPrinting(false);
     };
+    const loadTimeout = window.setTimeout(() => {
+      if (!loadedStudentCard) finish();
+    }, 20000);
     frame.addEventListener("load", () => {
       const win = frame.contentWindow;
       if (!win) {
@@ -63,6 +68,8 @@ export function ReportStudentPrintButtons({
         finish();
         return;
       }
+      loadedStudentCard = true;
+      window.clearTimeout(loadTimeout);
       win.addEventListener("afterprint", finish);
       window.addEventListener("afterprint", finish);
     });
