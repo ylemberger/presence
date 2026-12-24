@@ -25,14 +25,14 @@ export function ReportPrintHeader({
 }: ReportPrintHeaderProps) {
   const noteText = (note ?? "").trim();
   return (
-    <header className="mb-3 hidden print:mb-2 print:block">
-      <div className="flex items-start justify-between gap-3 border-b-[3px] border-primary pb-2">
+    <header className="mb-3 hidden print:mb-1.5 print:block">
+      <div className="flex items-start justify-between gap-3 border-b-2 border-primary pb-1.5">
         <div className="flex min-w-0 items-start gap-3">
           {/* eslint-disable-next-line @next/next/no-img-element */}
           <img
             src={SEMINAR_LOGO_DATA_URI}
             alt="סמינר"
-            className="h-[2.75rem] w-auto max-w-[2.75rem] object-contain"
+            className="seminar-print-logo h-[3.6rem] w-auto max-w-[3.6rem] object-contain"
           />
           <div className="min-w-0">
             <p className="text-[10px] font-semibold tracking-[0.08em] text-secondary">
@@ -50,18 +50,17 @@ export function ReportPrintHeader({
         </div>
         <div
           data-print-section="report-note"
-          className="max-w-[55%] shrink-0 rounded border border-outline-variant/50 bg-surface-container-low px-3 py-2 text-right"
+          className="seminar-print-note max-w-[55%] shrink-0 text-right"
         >
-          <p className="text-[9px] font-semibold tracking-wide text-secondary">הערה</p>
           <p
             data-report-print-note
-            className="mt-0.5 whitespace-pre-wrap text-[11px] leading-snug text-on-surface"
+            className="whitespace-pre-wrap text-[12px] leading-snug text-on-surface"
           >
             {noteText}
           </p>
         </div>
       </div>
-      <div className="mt-3 border-b border-secondary pb-2">
+      <div className="mt-2 border-b border-secondary pb-1.5">
         <h1 className="font-title-lg text-title-lg text-primary">{title}</h1>
         {filters.length > 0 && (
           <dl
@@ -91,12 +90,12 @@ interface ReportPrintFooterProps {
 
 export function ReportPrintFooter({ studentCount }: ReportPrintFooterProps) {
   return (
-    <footer className="mt-6 hidden break-inside-avoid print:block">
+    <footer className="mt-6 hidden break-inside-avoid print:mt-3 print:block">
       <p className="text-caption text-on-surface-variant">
         {studentCount.toLocaleString("he-IL")} תלמידות בדוח · כל שני איחורים = חיסור אחד · מעל
         20%/40%/60% → מבחני בקיאות לפי הכלל
       </p>
-      <div className="mt-10 grid grid-cols-2 gap-16 text-body-md text-on-surface">
+      <div className="mt-10 grid grid-cols-2 gap-16 text-body-md text-on-surface print:mt-4 print:gap-8">
         <p>חתימת רכזת: ________________________</p>
         <p>חתימת מורה: ________________________</p>
       </div>

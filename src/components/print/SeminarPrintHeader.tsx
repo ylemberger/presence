@@ -29,9 +29,8 @@ export function SeminarPrintHeader({
         </div>
       </div>
       {noteText ? (
-        <div className="seminar-print-note max-w-[55%] shrink-0 rounded border border-outline-variant/50 bg-surface-container-low px-3 py-2 text-right">
-          <p className="text-[9px] font-semibold tracking-wide text-secondary">הערה</p>
-          <p className="mt-0.5 whitespace-pre-wrap text-[11px] leading-snug text-on-surface">
+        <div className="seminar-print-note max-w-[55%] shrink-0 text-right">
+          <p className="whitespace-pre-wrap text-[12px] leading-snug text-on-surface">
             {noteText}
           </p>
         </div>

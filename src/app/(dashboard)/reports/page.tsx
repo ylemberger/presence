@@ -1371,17 +1371,7 @@ export default async function ReportsPage({ searchParams }: Props) {
                       {row.lessonId.startsWith("pool:") && (row.poolMembers?.length ?? 0) > 0 ? (
                         <>
                           <span className="print:hidden">{row.teacherName || "—"}</span>
-                          <span className="hidden print:flex print:flex-col print:gap-0.5">
-                            {[
-                              ...new Set(
-                                (row.poolMembers ?? [])
-                                  .map((member) => member.teacherName)
-                                  .filter(Boolean)
-                              ),
-                            ].map((name) => (
-                              <span key={name}>{name}</span>
-                            ))}
-                          </span>
+                          <span className="hidden print:inline" />
                         </>
                       ) : (
                         row.teacherName || "—"

@@ -27,6 +27,7 @@ import { StudentLessonAssignments } from "./StudentLessonAssignments";
 import { StudentPersonalNote } from "./StudentPersonalNote";
 import { FillAttendanceTarget } from "./FillAttendanceTarget";
 import { StudentCardPrintControls } from "./StudentCardPrintControls";
+import { PrintPoolMembers } from "@/components/print/PrintPoolMembers";
 import {
   CARD_DETAIL_FIELDS,
   CARD_DETAIL_SECTIONS,
@@ -858,7 +859,7 @@ export default async function StudentDetailPage({ params, searchParams }: Props)
       {/* Student Header Profile Card — bento hero with top accent */}
       <section
         data-print-section="profile"
-        className="rounded-xl border border-outline-variant/30 border-t-4 border-t-secondary bg-surface-container-lowest p-4 shadow-tactile-md print:border print:p-2 print:shadow-none"
+        className="rounded-xl border border-outline-variant/30 border-t-4 border-t-secondary bg-surface-container-lowest p-4 shadow-tactile-md print:rounded-none print:border print:p-1.5 print:shadow-none"
       >
         <div className="flex flex-col items-start justify-between gap-3 md:flex-row md:items-start">
           <div className="flex w-full min-w-0 flex-1 items-start gap-3">
@@ -1026,44 +1027,39 @@ export default async function StudentDetailPage({ params, searchParams }: Props)
                           <div className="print:hidden">{row.subject}</div>
                           <div className="hidden print:block">{row.printPoolName || row.subject}</div>
                           {row.poolMembers.length > 0 ? (
-                            <ul className="mt-1 hidden list-none print:block">
-                              {row.poolMembers.map((member) => (
-                                <li
-                                  key={member.lessonId}
-                                  data-print-lesson={member.lessonId}
-                                  className="font-caption text-caption font-normal text-on-surface"
-                                >
-                                  {member.subject}
-                                  {member.teacherName ? ` · ${member.teacherName}` : ""}
-                                </li>
-                              ))}
-                            </ul>
+                            <PrintPoolMembers members={row.poolMembers} />
                           ) : null}
                         </>
                       ) : (
                         <div>{row.subject}</div>
                       )}
                       {row.teacherName ? (
-                        <div className="report-teacher-name mt-0.5 text-[12px] font-semibold text-on-surface print:text-[10px]">
+                        <div
+                          className={
+                            row.isSummary
+                              ? "report-teacher-name mt-0.5 text-[12px] font-semibold text-on-surface print:hidden"
+                              : "report-teacher-name mt-0.5 text-[12px] font-semibold text-on-surface print:text-[10px]"
+                          }
+                        >
                           מורה: {row.teacherName}
                         </div>
                       ) : null}
                     </TableCell>
-                    <TableCell compact className="text-on-surface-variant">
+                    <TableCell compact className="print-num text-on-surface-variant">
                       {row.totalRequired}
                     </TableCell>
-                    <TableCell compact className="text-attendance-present">
+                    <TableCell compact className="print-num text-attendance-present">
                       {row.presentOnlyCount}
                     </TableCell>
-                    <TableCell compact className="text-attendance-late">
+                    <TableCell compact className="print-num text-attendance-late">
                       {row.lateCount}
                     </TableCell>
-                    <TableCell compact className="text-attendance-absent">
+                    <TableCell compact className="print-num text-attendance-absent">
                       {row.absentCount}
                     </TableCell>
                     <TableCell compact
                       className={cn(
-                        "font-bold",
+                        "print-num font-bold",
                         !row.poolMember &&
                           (row.ruleLevel === "blocked" || row.makeupTier !== "none") &&
                           "text-attendance-absent",
@@ -1079,7 +1075,7 @@ export default async function StudentDetailPage({ params, searchParams }: Props)
                     >
                       {row.poolMember ? "—" : `${row.absencePercent}%`}
                     </TableCell>
-                    <TableCell compact>
+                    <TableCell compact className="print-status">
                       {row.poolMember ? (
                         <span className="text-on-surface-variant">לפי הקיבוץ</span>
                       ) : (
@@ -1097,7 +1093,7 @@ export default async function StudentDetailPage({ params, searchParams }: Props)
                       </StatusPill>
                       )}
                     </TableCell>
-                    <TableCell compact data-print-col="makeup">
+                    <TableCell compact className="print-makeup" data-print-col="makeup">
                       {row.poolMember ? (
                         <span className="text-on-surface-variant">—</span>
                       ) : row.makeupAction ? (

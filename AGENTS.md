@@ -49,6 +49,7 @@
 - **מהירות קריאה:** מבחני השלמה ודוחות לא טוענים את כל הנוכחות בלי סינון; הסיידבר לא מרנדר מראש את כל הדפים. פירוט: [`.cursor/rules/app-speed-reads.mdc`](.cursor/rules/app-speed-reads.mdc).
 - **הדפסת דוחות:** שולי צד צרים. שם שיעור בלי יום/שעה, עם שם מורה. בכרטיס תלמידה אפשר לבחור אם להדפיס הערה אישית. פירוט: [`.cursor/rules/reports-print.mdc`](.cursor/rules/reports-print.mdc).
 - **עיצוב הדפסה:** טבלה ברורה ברוחב הדף, קיבוץ עם צירופים מיושרים, שוליים צרים. פירוט: [`.cursor/rules/print-design.mdc`](.cursor/rules/print-design.mdc) ו-[`.cursor/skills/print-design/SKILL.md`](.cursor/skills/print-design/SKILL.md).
+- **דוח רגיל מודפס:** לוגו גדול יותר, הערה בלי המילה «הערה», קיבוץ בלי שם מורה, אחוז וסטטוס כתא טבלה. דוח מפורט לפי שם שיעור ואז תאריך. פירוט: [`.cursor/rules/report-print-regular-layout.mdc`](.cursor/rules/report-print-regular-layout.mdc).
 - **הסתרת שיעורים בהדפסה:** לפני הדפסת דוח אפשר להסיר שיעורים מהדף המודפס. במסך הם נשארים. פירוט: [`.cursor/rules/report-print-hide-lessons.mdc`](.cursor/rules/report-print-hide-lessons.mdc).
 - **דוח מפורט והדפסה משורה:** דוח מפורט רק לחיסורים ואיחורים עם תאריכים, כפתור הסתר לשיעור/מקצוע נבחר, וכפתורי הדפסה בשורת תלמידה בלי הערה אישית. פירוט: [`.cursor/rules/report-print-detail-and-row-buttons.mdc`](.cursor/rules/report-print-detail-and-row-buttons.mdc).
 - **שורה בדוח:** במקום «דוח נוכחות» יש «דוח מפורט», ולידו «הערה הדפסה» מההגדרות. פירוט: [`.cursor/rules/report-row-detail-and-print-note.mdc`](.cursor/rules/report-row-detail-and-print-note.mdc).

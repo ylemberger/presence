@@ -63,7 +63,7 @@ export function StatusPill({
   return (
     <span
       className={cn(
-        "inline-flex items-center rounded-full px-2.5 py-0.5 text-caption font-semibold print:rounded-sm print:px-1 print:py-0 print:text-[9px] print:leading-tight",
+        "inline-flex items-center rounded-full px-2.5 py-0.5 text-caption font-semibold print:rounded-none print:bg-transparent print:px-0 print:py-0 print:text-[10px] print:leading-tight",
         tones[tone]
       )}
     >

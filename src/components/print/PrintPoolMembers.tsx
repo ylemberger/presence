@@ -10,7 +10,6 @@ export function PrintPoolMembers({
         {members.map((member) => (
           <tr key={member.lessonId} data-print-lesson={member.lessonId}>
             <td className="print-pool-subject">{member.subject}</td>
-            <td className="print-pool-teacher">{member.teacherName || "—"}</td>
           </tr>
         ))}
       </tbody>

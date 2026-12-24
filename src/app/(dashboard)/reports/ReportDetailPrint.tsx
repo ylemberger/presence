@@ -60,8 +60,8 @@ export function ReportDetailPrint({ students }: { students: ReportDetailStudent[
       .detail-print-table th,
       .detail-print-table td {
         border: 1px solid #b7c0bf;
-        padding: 2.2mm 2.4mm !important;
-        font-size: 11.5px !important;
+        padding: 1.6mm 1.8mm !important;
+        font-size: 11px !important;
         line-height: 1.35 !important;
         text-align: right;
         vertical-align: top;
@@ -169,7 +169,11 @@ export function ReportDetailPrint({ students }: { students: ReportDetailStudent[
                       item,
                     }))
                   )
-                  .sort((a, b) => a.item.isoDate.localeCompare(b.item.isoDate) || a.lesson.subject.localeCompare(b.lesson.subject, "he"))
+                  .sort(
+                    (a, b) =>
+                      a.lesson.subject.localeCompare(b.lesson.subject, "he") ||
+                      a.item.isoDate.localeCompare(b.item.isoDate)
+                  )
                   .map(({ lesson, item }) => (
                     <tr
                       key={item.key}
