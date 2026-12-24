@@ -60,6 +60,7 @@
 - **דוח לתלמידה:** בראש ההדפסה לא מופיע כמה תלמידות יש. פירוט: [`.cursor/rules/report-student-print-no-count.mdc`](.cursor/rules/report-student-print-no-count.mdc).
 - **הדפסה מהשורה:** נשארים בדוחות, בלי קפיצה לנוכחות. פירוט: [`.cursor/rules/report-print-stays-on-reports.mdc`](.cursor/rules/report-print-stays-on-reports.mdc).
 - **מסגרת הדפסה:** כרטיס התלמידה להדפסה מהשורה נטען רק מאותו אתר. פירוט: [`.cursor/rules/report-print-same-origin-frame.mdc`](.cursor/rules/report-print-same-origin-frame.mdc).
+- **הדפסת דוח רגיל מהשורה:** המסגרת נשארת על המסך עד שחלון ההדפסה נפתח. פירוט: [`.cursor/rules/report-row-print-visible-frame.mdc`](.cursor/rules/report-row-print-visible-frame.mdc).
 - **הערה אישית בכרטיס:** בהדפסת כרטיס תלמידה ברירת המחדל בלי ההערה האישית, עם כפתור להדליק. פירוט: [`.cursor/rules/student-card-print-personal-note.mdc`](.cursor/rules/student-card-print-personal-note.mdc).
 - כל שינוי נרשם ב-`attendance_change_log` (טריגר DB).
 

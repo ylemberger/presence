@@ -698,6 +698,9 @@ export default async function ReportsPage({ searchParams }: Props) {
         const studentAssignments = assignmentsByStudent.get(studentId) ?? [];
         const studentLessonAssignments = lessonByStudent.get(studentId) ?? [];
         const studentAttendance = attendanceByStudent.get(studentId) ?? [];
+        const attendanceByOcc = new Map(
+          studentAttendance.map((row) => [row.lesson_occurrence_id, row.status] as const)
+        );
 
         const eligible: typeof occList = [];
         const seenOcc = new Set<string>();
@@ -720,8 +723,7 @@ export default async function ReportsPage({ searchParams }: Props) {
           occurrenceDate: o.occurrence_date,
           lessonId: o.lesson_id,
           status: o.status,
-          attendanceStatus: studentAttendance.find((a) => a.lesson_occurrence_id === o.id)
-            ?.status as AttendanceStatus | undefined,
+          attendanceStatus: attendanceByOcc.get(o.id) as AttendanceStatus | undefined,
         }));
 
         const byUnit = new Map<string, typeof eligibleWithAttendance>();

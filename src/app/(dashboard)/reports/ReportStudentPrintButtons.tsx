@@ -26,7 +26,7 @@ export function ReportStudentPrintButtons({
   const cardPrint = useReportCardPrint();
   const [printing, setPrinting] = useState(false);
   const printQuery = cardPrint?.query ?? "personalNote=0";
-  const cardHref = `/students/${studentId}?${printQuery}&autoprint=1`;
+  const cardHref = `/students/${studentId}?${printQuery}`;
   const notePrintQuery = cardPrint?.query
     ? cardPrint.query.replace(/(?:^|&)noteId=[^&]*/g, "").replace(/^&/, "")
     : "personalNote=0";
@@ -35,45 +35,66 @@ export function ReportStudentPrintButtons({
     setPrinting(true);
     const frame = document.createElement("iframe");
     frame.title = "הדפסת דוח";
-    frame.setAttribute("aria-hidden", "true");
     frame.setAttribute("sandbox", "allow-scripts allow-same-origin allow-modals");
+    // Chrome does not open a print dialog for an iframe parked off-screen.
     frame.style.cssText =
-      "position:fixed;left:-100vw;top:0;width:210mm;height:297mm;border:0;opacity:0;pointer-events:none";
+      "position:fixed;inset:0;width:100vw;height:100vh;border:0;background:#fff;z-index:70";
     let finished = false;
     let loadedStudentCard = false;
+    let printTimer = 0;
+    let printMedia: MediaQueryList | null = null;
+    const onPrintMedia = (event: MediaQueryListEvent) => {
+      if (!event.matches) finish();
+    };
     const finish = () => {
       if (finished) return;
       finished = true;
       window.clearTimeout(loadTimeout);
+      window.clearTimeout(printTimer);
       window.removeEventListener("afterprint", finish);
+      printMedia?.removeEventListener("change", onPrintMedia);
       frame.remove();
       setPrinting(false);
     };
+    const fail = (message: string) => {
+      window.alert(message);
+      finish();
+    };
     const loadTimeout = window.setTimeout(() => {
-      if (!loadedStudentCard) finish();
-    }, 20000);
+      if (!loadedStudentCard) fail("הכרטיס לא נטען בזמן. נסי שוב.");
+    }, 45000);
     frame.addEventListener("load", () => {
       const win = frame.contentWindow;
       if (!win) {
-        finish();
+        fail("לא נפתח חלון ההדפסה.");
         return;
       }
       try {
         if (win.location.href === "about:blank") return;
         if (!win.location.pathname.startsWith("/students/")) {
-          finish();
+          fail("הכרטיס לא נפתח להדפסה.");
           return;
         }
       } catch {
-        finish();
+        fail("הכרטיס לא נפתח להדפסה.");
         return;
       }
       loadedStudentCard = true;
       window.clearTimeout(loadTimeout);
       win.addEventListener("afterprint", finish);
       window.addEventListener("afterprint", finish);
+      printMedia = win.matchMedia("print");
+      printMedia.addEventListener("change", onPrintMedia);
+      printTimer = window.setTimeout(() => {
+        try {
+          win.focus();
+          win.print();
+        } catch {
+          fail("לא נפתח חלון ההדפסה. נסי שוב.");
+        }
+      }, 300);
     });
-    frame.addEventListener("error", finish);
+    frame.addEventListener("error", () => fail("הכרטיס לא נפתח להדפסה."));
     frame.src = href;
     document.body.appendChild(frame);
   }
@@ -114,7 +135,7 @@ export function ReportStudentPrintButtons({
             const noteId = event.target.value;
             if (!noteId) return;
             printCardInPlace(
-              `/students/${studentId}?${notePrintQuery}&autoprint=1&noteId=${encodeURIComponent(noteId)}`
+              `/students/${studentId}?${notePrintQuery}&noteId=${encodeURIComponent(noteId)}`
             );
           }}
         >
