@@ -1,7 +1,6 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import { useRouter } from "next/navigation";
 import { Combobox } from "@/components/ui/Combobox";
 import { Select } from "@/components/ui/Input";
 import { Table, TableRow, TableCell } from "@/components/ui/Table";
@@ -53,7 +52,6 @@ export function MakeupCreatePanel({
   defaultClassId?: string;
 }) {
   const { canWrite } = useAccess();
-  const router = useRouter();
   const [mode, setMode] = useState<"student" | "class">(defaultClassId && !defaultStudentId ? "class" : "student");
   const [studentId, setStudentId] = useState(defaultStudentId ?? "");
   const [classId, setClassId] = useState(defaultClassId ?? "");
@@ -123,7 +121,6 @@ export function MakeupCreatePanel({
         return;
       }
       setSavedLessonIds((ids) => (ids.includes(row.lessonId) ? ids : [...ids, row.lessonId]));
-      router.refresh();
     } catch (err) {
       const hebrew = hebrewError(err, "שמירה נכשלה");
       setError(hebrew);
@@ -182,7 +179,6 @@ export function MakeupCreatePanel({
           skippedExisting ? ` ${skippedExisting} כבר היו קיימים.` : ""
         }${skippedBlocked ? ` ${skippedBlocked} מעל 60% לא נוצרו.` : ""}`
       );
-      router.refresh();
     } catch (err) {
       const hebrew = hebrewError(err, "שמירה נכשלה");
       setError(hebrew);

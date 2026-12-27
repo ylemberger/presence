@@ -107,9 +107,8 @@ export const loadAttendanceShell = cache(async (yearId: string): Promise<Attenda
   if (cached) return inflate(yearId, cached);
 
   const supabase = await createClient();
-  const catalog = await getYearCatalog(yearId);
-
-  const [lessonRows, studentRows, holidayRows, activityRangeRows, poolCatalog] = await Promise.all([
+  const [catalog, lessonRows, studentRows, holidayRows, activityRangeRows, poolCatalog] = await Promise.all([
+    getYearCatalog(yearId),
     fetchAllPages<{
       id: string;
       subject: string;

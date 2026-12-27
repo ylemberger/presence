@@ -41,7 +41,12 @@ import {
   teacherIdsSharingName,
   uniqueTeachersByName,
 } from "@/lib/teachers/name-group";
-import { chunkIds, fetchAllPages, fetchAssignmentsByLessons } from "@/lib/supabase/paged";
+import {
+  chunkIds,
+  fetchAllPages,
+  fetchAssignmentsByLessons,
+  startEarly,
+} from "@/lib/supabase/paged";
 import { compareByFamilyName } from "@/lib/students/sort";
 import {
   buildHebrewMonth,
@@ -129,6 +134,12 @@ export default async function LessonsPage({ searchParams }: Props) {
     tracks?: unknown;
     specializations?: unknown;
   };
+
+  const poolCatalogPromise = startEarly(fetchAttendancePools(supabase, activeYear.id));
+  const hourProbePromise = startEarly(
+    supabase.from("lesson_occurrences").select("lesson_number").limit(1)
+  );
+  const holidayRowsPromise = startEarly(loadHolidayRows(supabase));
 
   const [rosterRepair, catalogLoad] = await Promise.all([
     repairOpenLessonRosters(supabase, activeYear.id),
@@ -332,6 +343,53 @@ export default async function LessonsPage({ searchParams }: Props) {
       })
       .map((l) => l.id)
   );
+  const selectedDate = resolveIsoDay(searchParams.date);
+  const monthCursor = hebrewMonthFromIso(selectedDate);
+  const monthGrid = buildHebrewMonth(monthCursor.year, monthCursor.month);
+
+  type MonthMeetingRow = {
+    id: string;
+    lesson_id: string;
+    occurrence_date: string;
+    status: string;
+    lesson_number?: number | null;
+  };
+
+  async function loadMonthMeetings(): Promise<MonthMeetingRow[]> {
+    if (filteredIds.length === 0) return [];
+    const hourProbe = await hourProbePromise;
+    const meetingsHaveHour = !isMissingOccurrenceHourColumn(hourProbe.error);
+    const pages = await Promise.all(
+      chunkIds(filteredIds).map((ids) =>
+        meetingsHaveHour
+          ? fetchAllPages<MonthMeetingRow>((from, to) =>
+              supabase
+                .from("lesson_occurrences")
+                .select("id, lesson_id, occurrence_date, status, lesson_number")
+                .in("lesson_id", ids)
+                .gte("occurrence_date", monthGrid.rangeStart)
+                .lte("occurrence_date", monthGrid.rangeEnd)
+                .order("occurrence_date")
+                .order("id")
+                .range(from, to)
+            )
+          : fetchAllPages<MonthMeetingRow>((from, to) =>
+              supabase
+                .from("lesson_occurrences")
+                .select("id, lesson_id, occurrence_date, status")
+                .in("lesson_id", ids)
+                .gte("occurrence_date", monthGrid.rangeStart)
+                .lte("occurrence_date", monthGrid.rangeEnd)
+                .order("occurrence_date")
+                .order("id")
+                .range(from, to)
+            )
+      )
+    );
+    return pages.flat();
+  }
+  const monthOccurrencesPromise = startEarly(loadMonthMeetings());
+
   const [slaRows, exclusionRows, schoolBounds, yearOccRows] = await Promise.all([
     fetchAssignmentsByLessons<SlaPrintRow>(
       supabase,
@@ -382,6 +440,12 @@ export default async function LessonsPage({ searchParams }: Props) {
         ).then((pages) => pages.flat()),
   ]);
 
+  const yearCountsPromise = startEarly(
+    fetchAttendanceCountsByOccurrence(
+      supabase,
+      yearOccRows.map((row) => row.id)
+    )
+  );
   const excludedPairs = new Set(
     exclusionRows.map((row) => `${row.lesson_id}::${row.student_id}`)
   );
@@ -511,7 +575,7 @@ export default async function LessonsPage({ searchParams }: Props) {
   const specById = new Map((specializations.data ?? []).map((s) => [s.id, s.name]));
   const rangeById = new Map((ranges.data ?? []).map((r) => [r.id, r.name]));
 
-  const poolCatalog = await fetchAttendancePools(supabase, activeYear.id);
+  const poolCatalog = await poolCatalogPromise;
   const poolViews = poolCatalog.pools.map((p) => ({
     id: p.id,
     name: p.name,
@@ -562,10 +626,7 @@ export default async function LessonsPage({ searchParams }: Props) {
 
   const markedByLesson = new Map<string, { id: string; date: string }[]>();
   if (yearOccRows.length > 0) {
-    const counts = await fetchAttendanceCountsByOccurrence(
-      supabase,
-      yearOccRows.map((row) => row.id)
-    );
+    const counts = await yearCountsPromise;
     for (const row of yearOccRows) {
       if ((counts.get(row.id) ?? 0) <= 0) continue;
       const list = markedByLesson.get(row.lesson_id) ?? [];
@@ -677,57 +738,11 @@ export default async function LessonsPage({ searchParams }: Props) {
       return a.subject.localeCompare(b.subject, "he");
     });
 
-  const selectedDate = resolveIsoDay(searchParams.date);
-  const monthCursor = hebrewMonthFromIso(selectedDate);
-  const monthGrid = buildHebrewMonth(monthCursor.year, monthCursor.month);
   const cardById = new Map(lessonCards.map((card) => [card.id, card]));
 
-  const hourProbe = await supabase.from("lesson_occurrences").select("lesson_number").limit(1);
-  const meetingsHaveHour = !isMissingOccurrenceHourColumn(hourProbe.error);
-
-  type MonthMeetingRow = {
-    id: string;
-    lesson_id: string;
-    occurrence_date: string;
-    status: string;
-    lesson_number?: number | null;
-  };
-
-  async function loadMonthMeetings(): Promise<MonthMeetingRow[]> {
-    if (filteredIds.length === 0) return [];
-    const pages = await Promise.all(
-      chunkIds(filteredIds).map((ids) =>
-        meetingsHaveHour
-          ? fetchAllPages<MonthMeetingRow>((from, to) =>
-              supabase
-                .from("lesson_occurrences")
-                .select("id, lesson_id, occurrence_date, status, lesson_number")
-                .in("lesson_id", ids)
-                .gte("occurrence_date", monthGrid.rangeStart)
-                .lte("occurrence_date", monthGrid.rangeEnd)
-                .order("occurrence_date")
-                .order("id")
-                .range(from, to)
-            )
-          : fetchAllPages<MonthMeetingRow>((from, to) =>
-              supabase
-                .from("lesson_occurrences")
-                .select("id, lesson_id, occurrence_date, status")
-                .in("lesson_id", ids)
-                .gte("occurrence_date", monthGrid.rangeStart)
-                .lte("occurrence_date", monthGrid.rangeEnd)
-                .order("occurrence_date")
-                .order("id")
-                .range(from, to)
-            )
-      )
-    );
-    return pages.flat();
-  }
-
   const [monthOccurrences, holidayRows] = await Promise.all([
-    loadMonthMeetings(),
-    loadHolidayRows(supabase),
+    monthOccurrencesPromise,
+    holidayRowsPromise,
   ]);
 
   const meetingsByDate = new Map<string, CalendarMeeting[]>();

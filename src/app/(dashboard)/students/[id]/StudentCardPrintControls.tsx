@@ -1,7 +1,7 @@
 "use client";
 
 import { useMemo, useState, type ReactNode } from "react";
-import Link from "next/link";
+import Link from "@/components/ui/Link";
 import { PrintButton } from "@/components/ui/PrintButton";
 import { AutoPrint } from "@/components/print/AutoPrint";
 import { SeminarPrintHeader } from "@/components/print/SeminarPrintHeader";

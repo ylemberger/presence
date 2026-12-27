@@ -10,7 +10,7 @@ import { Modal } from "@/components/ui/Modal";
 import { LessonsForm, type LessonsFormProps } from "./LessonsForm";
 import { ResetLessonAttendanceButton } from "./ResetLessonAttendanceButton";
 import { formatHebrewDate } from "@/lib/dates/hebrew";
-import Link from "next/link";
+import Link from "@/components/ui/Link";
 
 interface LessonsFormDialogProps extends LessonsFormProps {
   startOpen?: boolean;

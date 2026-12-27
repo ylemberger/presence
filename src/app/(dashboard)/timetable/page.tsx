@@ -24,7 +24,7 @@ import {
   startOfWeekSunday,
   todayIso,
 } from "@/lib/dates/hebrew";
-import Link from "next/link";
+import Link from "@/components/ui/Link";
 
 function parseIdList(raw: string | string[] | undefined): string[] {
   const joined = Array.isArray(raw) ? raw.join(",") : (raw ?? "");

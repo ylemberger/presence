@@ -1,6 +1,6 @@
 "use client";
 
-import Link from "next/link";
+import Link from "@/components/ui/Link";
 import { usePendingRouter } from "@/lib/ui/nav-pending";
 import { HebrewMonthCalendar } from "@/components/ui/HebrewMonthCalendar";
 import { Icon } from "@/components/ui/Icon";

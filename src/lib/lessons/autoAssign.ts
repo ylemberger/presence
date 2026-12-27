@@ -1401,26 +1401,55 @@ export async function coverOpenLessonLinksFromEarliestOccurrence(
   return coverOpenLessonLinksForLessons(supabase, [lessonId]);
 }
 
-/** Same cover as one lesson, for every lesson on the open attendance day. */
-export async function coverOpenLessonLinksForLessons(
-  supabase: Supabase,
-  lessonIds: string[]
-): Promise<{ backfilled: number; error?: string }> {
-  const ids = [...new Set(lessonIds.filter(Boolean))];
-  if (ids.length === 0) return { backfilled: 0 };
+let coverLinksRpc: "yes" | "no" | "unknown" = "unknown";
 
-  const occurrencePages = await Promise.all(
-    chunkIds(ids).map((chunk) =>
-      fetchAllPages<{ lesson_id: string; occurrence_date: string }>((from, to) =>
-        supabase
-          .from("lesson_occurrences")
-          .select("lesson_id, occurrence_date")
-          .in("lesson_id", chunk)
-          .neq("status", "cancelled")
-          .range(from, to)
+/** Read-only lookup in the database; null means fall back to the table reads. */
+async function linksToCoverViaRpc(
+  supabase: Supabase,
+  ids: string[]
+): Promise<Map<string, string[]> | null> {
+  if (coverLinksRpc === "no") return null;
+  const { data, error } = await supabase.rpc("lesson_links_to_cover", { p_lesson_ids: ids });
+  if (error || !Array.isArray(data)) {
+    const code = error?.code ?? "";
+    if (code === "PGRST202" || code === "42883" || code === "42501") coverLinksRpc = "no";
+    return null;
+  }
+  coverLinksRpc = "yes";
+  const idsByEarliest = new Map<string, string[]>();
+  for (const [linkId, day] of data as Array<[string, string]>) {
+    const earliest = toIsoDay(day);
+    if (!linkId || !earliest) continue;
+    const list = idsByEarliest.get(earliest) ?? [];
+    list.push(linkId);
+    idsByEarliest.set(earliest, list);
+  }
+  return idsByEarliest;
+}
+
+async function linksToCoverViaTables(
+  supabase: Supabase,
+  ids: string[]
+): Promise<Map<string, string[]>> {
+  const [occurrencePages, links] = await Promise.all([
+    Promise.all(
+      chunkIds(ids).map((chunk) =>
+        fetchAllPages<{ lesson_id: string; occurrence_date: string }>((from, to) =>
+          supabase
+            .from("lesson_occurrences")
+            .select("lesson_id, occurrence_date")
+            .in("lesson_id", chunk)
+            .neq("status", "cancelled")
+            .range(from, to)
+        )
       )
-    )
-  );
+    ),
+    fetchAssignmentsByLessons<{
+      id: string;
+      lesson_id: string;
+      start_date: string;
+    }>(supabase, ids, "id, lesson_id, start_date", true),
+  ]);
   const earliestByLesson = new Map<string, string>();
   for (const row of occurrencePages.flat()) {
     const day = toIsoDay(row.occurrence_date);
@@ -1428,13 +1457,6 @@ export async function coverOpenLessonLinksForLessons(
     const current = earliestByLesson.get(row.lesson_id);
     if (!current || day < current) earliestByLesson.set(row.lesson_id, day);
   }
-  if (earliestByLesson.size === 0) return { backfilled: 0 };
-
-  const links = await fetchAssignmentsByLessons<{
-    id: string;
-    lesson_id: string;
-    start_date: string;
-  }>(supabase, ids, "id, lesson_id, start_date", true);
 
   const idsByEarliest = new Map<string, string[]>();
   for (const link of links) {
@@ -1444,6 +1466,19 @@ export async function coverOpenLessonLinksForLessons(
     list.push(link.id);
     idsByEarliest.set(earliest, list);
   }
+  return idsByEarliest;
+}
+
+/** Same cover as one lesson, for every lesson on the open attendance day. */
+export async function coverOpenLessonLinksForLessons(
+  supabase: Supabase,
+  lessonIds: string[]
+): Promise<{ backfilled: number; error?: string }> {
+  const ids = [...new Set(lessonIds.filter(Boolean))];
+  if (ids.length === 0) return { backfilled: 0 };
+
+  const idsByEarliest =
+    (await linksToCoverViaRpc(supabase, ids)) ?? (await linksToCoverViaTables(supabase, ids));
   if (idsByEarliest.size === 0) return { backfilled: 0 };
 
   let planned = 0;

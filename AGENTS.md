@@ -49,6 +49,7 @@
 - **יצירה לתלמידה ולכיתה:** נדרש מול הושלם, «עדכון» שומר שורה קיימת, יצירה לכל הכיתה ולכל מבחני התלמידה. פירוט: [`.cursor/rules/makeup-class-bulk-create.mdc`](.cursor/rules/makeup-class-bulk-create.mdc).
 - **מהירות קריאה:** מבחני השלמה ודוחות לא טוענים את כל הנוכחות בלי סינון; הסיידבר לא מרנדר מראש את כל הדפים. פירוט: [`.cursor/rules/app-speed-reads.mdc`](.cursor/rules/app-speed-reads.mdc).
 - **זירוז קריאה בלי לפגוע בנתונים:** בלי prefetch לדוחות, מבחני השלמה ושיעורים; דוח מסונן שולף רק את השיעורים שבסינון; שיבוצים בדפדוף; כיסוי שיוך גם ברשימת היום. פירוט: [`.cursor/rules/speed-read-scope.mdc`](.cursor/rules/speed-read-scope.mdc).
+- **חיסכון בזמן השרת:** קישורים בלי טעינה מראש, פחות פניות למסד, ופונקציות קריאה בלבד עם חזרה לדרך הרגילה. פירוט: [`.cursor/rules/vercel-usage-reads.mdc`](.cursor/rules/vercel-usage-reads.mdc).
 - **הדפסת דוחות:** שולי צד צרים. שם שיעור בלי יום/שעה, עם שם מורה. בכרטיס תלמידה אפשר לבחור אם להדפיס הערה אישית. פירוט: [`.cursor/rules/reports-print.mdc`](.cursor/rules/reports-print.mdc).
 - **עיצוב הדפסה:** טבלה ברורה ברוחב הדף, קיבוץ עם צירופים מיושרים, שוליים צרים. פירוט: [`.cursor/rules/print-design.mdc`](.cursor/rules/print-design.mdc) ו-[`.cursor/skills/print-design/SKILL.md`](.cursor/skills/print-design/SKILL.md).
 - **דוח רגיל מודפס:** לוגו גדול יותר, הערה בלי המילה «הערה», קיבוץ בלי שם מורה, אחוז וסטטוס כתא טבלה. דוח מפורט לפי שם שיעור ואז תאריך. פירוט: [`.cursor/rules/report-print-regular-layout.mdc`](.cursor/rules/report-print-regular-layout.mdc).

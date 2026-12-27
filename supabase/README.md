@@ -30,6 +30,7 @@
 | **החזרת shaindi לצופה** | [`patches/045_revoke_editor_shaindi.sql`](patches/045_revoke_editor_shaindi.sql) — `shaindi.s` חזרה ל־`viewer` (בלי כתיבה). |
 | **תאריכי ומחירי מבחני השלמה** | [`patches/046_makeup_exam_dates_and_prices.sql`](patches/046_makeup_exam_dates_and_prices.sql) — קטלוג בהגדרות + עמודות בחירה במבחני השלמה. לא מוחק רשומות קיימות. |
 | **כרטיס תלמידה לצופה אחת** | [`patches/047_viewer_student_card.sql`](patches/047_viewer_student_card.sql) — `h.babad` נשארת צופה ויכולה לקרוא את נתוני הכרטיס. בלי כתיבה. לא מוחק שורות. |
+| **קריאה מהירה של נוכחות** | [`patches/048_faster_attendance_reads.sql`](patches/048_faster_attendance_reads.sql) — שתי פונקציות קריאה בלבד שמקצרות את הטעינה. לא משנה ולא מוחק שורות. |
 | **מפגש נוכחות לכל שעה** | [`patches/031_occurrence_per_hour.sql`](patches/031_occurrence_per_hour.sql) — שעה 3 למשך 3 יוצרת מפגשים 3, 4 ו־5. לא מוחק סימונים. |
 | **אחרי צהריים — כמה שעות** | [`patches/034_afternoon_multi_hour.sql`](patches/034_afternoon_multi_hour.sql) — משך 3 באחה״צ = מפגשים 14, 15 ו־16. |
 | **סנכרון למערכת מבחנים** | [`EXAM_SYNC.md`](EXAM_SYNC.md) — API קריאה בלבד `/api/sync/exam` + סוד משותף (בלי לחשוף מפתחות Supabase). |

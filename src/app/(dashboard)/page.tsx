@@ -1,10 +1,15 @@
-import Link from "next/link";
+import Link from "@/components/ui/Link";
 import { Card } from "@/components/ui/Card";
 import { getActiveAcademicYear, getYearCatalog } from "@/lib/utils";
 import { createClient } from "@/lib/supabase/server";
 import { todayIso, formatHebrewDate, addDays, isDateInRange } from "@/lib/dates/hebrew";
 import { embedOne } from "@/lib/supabase/embed";
-import { chunkIds, fetchAllPages, fetchAssignmentsByLessons } from "@/lib/supabase/paged";
+import {
+  chunkIds,
+  fetchAllPages,
+  fetchAssignmentsByLessons,
+  startEarly,
+} from "@/lib/supabase/paged";
 import {
   fetchAttendanceCountsByOccurrence,
   fetchAttendanceForOccurrences,
@@ -46,7 +51,41 @@ export default async function DashboardPage() {
   }> = [];
 
   if (activeYear) {
-    const catalog = await getYearCatalog(activeYear.id);
+    const catalogPromise = startEarly(getYearCatalog(activeYear.id));
+    const monthStart = `${today.slice(0, 8)}01`;
+    const activeAssignmentsPromise = startEarly(
+      fetchAllPages<{
+        student_id: string;
+        students: unknown;
+      }>((from, to) =>
+        supabase
+          .from("student_assignments")
+          .select("student_id, students(id, full_name, is_active)")
+          .eq("academic_year_id", activeYear.id)
+          .is("end_date", null)
+          .range(from, to)
+      )
+    );
+    const monthOccsPromise = startEarly(
+      fetchAllPages<{
+        id: string;
+        lesson_id: string;
+        occurrence_date: string;
+        status: string;
+      }>(
+        (from, to) =>
+          supabase
+            .from("lesson_occurrences")
+            .select("id, lesson_id, occurrence_date, status, lessons!inner(academic_year_id)")
+            .eq("lessons.academic_year_id", activeYear.id)
+            .gte("occurrence_date", monthStart)
+            .lte("occurrence_date", today)
+            .neq("status", "cancelled")
+            .range(from, to),
+        { parallel: 3 }
+      )
+    );
+    const poolCatalogPromise = startEarly(fetchAttendancePools(supabase, activeYear.id));
     const weekStart = new Date();
     weekStart.setDate(weekStart.getDate() - weekStart.getDay());
     const start = weekStart.toISOString().split("T")[0];
@@ -93,13 +132,7 @@ export default async function DashboardPage() {
     ]);
 
     const weekOccIds = weekOccs.map((o) => o.id);
-    let unmarked = weekOccIds.length;
-    let markedThisWeek = 0;
-    if (weekOccIds.length > 0) {
-      const counts = await fetchAttendanceCountsByOccurrence(supabase, weekOccIds);
-      markedThisWeek = weekOccIds.filter((id) => (counts.get(id) ?? 0) > 0).length;
-      unmarked = weekOccIds.length - markedThisWeek;
-    }
+    const weekCountsPromise = startEarly(fetchAttendanceCountsByOccurrence(supabase, weekOccIds));
 
     const todayRows = todayOccsRaw.data ?? [];
     if (todayRows.length > 0) {
@@ -128,6 +161,18 @@ export default async function DashboardPage() {
           .in("lesson_id", lessonIds),
       ]);
       const audienceByLesson = audienceMapFromRows(audienceRows.data ?? []);
+      const todayLinksByLesson = new Map<string, typeof links>();
+      for (const link of links) {
+        const list = todayLinksByLesson.get(link.lesson_id);
+        if (list) list.push(link);
+        else todayLinksByLesson.set(link.lesson_id, [link]);
+      }
+      const todayAttByOcc = new Map<string, typeof att>();
+      for (const row of att) {
+        const list = todayAttByOcc.get(row.lesson_occurrence_id);
+        if (list) list.push(row);
+        else todayAttByOcc.set(row.lesson_occurrence_id, [row]);
+      }
 
       todayLessons = todayRows.map((o) => {
         const lesson = o.lessons as unknown as {
@@ -164,8 +209,7 @@ export default async function DashboardPage() {
           ),
         });
         const students = new Set<string>();
-        for (const link of links) {
-          if (link.lesson_id !== o.lesson_id) continue;
+        for (const link of todayLinksByLesson.get(o.lesson_id) ?? []) {
           if (namedOnly && link.assignment_type !== "manual") continue;
           const student = embedOne<{ is_active?: boolean }>(link.students);
           if (student?.is_active === false) continue;
@@ -173,8 +217,8 @@ export default async function DashboardPage() {
           if (link.student_id) students.add(link.student_id);
         }
         const total = students.size;
-        const marked = att.filter(
-          (a) => a.lesson_occurrence_id === o.id && students.has(a.student_id)
+        const marked = (todayAttByOcc.get(o.id) ?? []).filter((a) =>
+          students.has(a.student_id)
         ).length;
         return {
           id: o.id,
@@ -190,21 +234,12 @@ export default async function DashboardPage() {
       todayLessons.sort((a, b) => (a.lessonNumber ?? 99) - (b.lessonNumber ?? 99));
     }
 
-    const monthStart = `${today.slice(0, 8)}01`;
+    const [catalog, activeAssignments] = await Promise.all([
+      catalogPromise,
+      activeAssignmentsPromise,
+    ]);
     const defaultRule = catalog.rules[0];
     const threshold = defaultRule ? Number(defaultRule.max_allowed_absence_percent) : 15;
-
-    const activeAssignments = await fetchAllPages<{
-      student_id: string;
-      students: unknown;
-    }>((from, to) =>
-      supabase
-        .from("student_assignments")
-        .select("student_id, students(id, full_name, is_active)")
-        .eq("academic_year_id", activeYear.id)
-        .is("end_date", null)
-        .range(from, to)
-    );
 
     const studentIds = activeAssignments
       .map((a) => {
@@ -234,22 +269,8 @@ export default async function DashboardPage() {
             )
           )
         ).then((pages) => pages.flat()),
-        fetchAllPages<{
-          id: string;
-          lesson_id: string;
-          occurrence_date: string;
-          status: string;
-        }>((from, to) =>
-          supabase
-            .from("lesson_occurrences")
-            .select("id, lesson_id, occurrence_date, status, lessons!inner(academic_year_id)")
-            .eq("lessons.academic_year_id", activeYear.id)
-            .gte("occurrence_date", monthStart)
-            .lte("occurrence_date", today)
-            .neq("status", "cancelled")
-            .range(from, to)
-        ),
-        fetchAttendancePools(supabase, activeYear.id),
+        monthOccsPromise,
+        poolCatalogPromise,
       ]);
       const attRows = await fetchAttendanceForOccurrences<{
         student_id: string;
@@ -265,13 +286,24 @@ export default async function DashboardPage() {
         attRows.map((a) => [`${a.student_id}::${a.lesson_occurrence_id}`, a.status] as const)
       );
 
+      const lessonsByStudent = new Map<string, Set<string>>();
+      for (const link of lessonLinks ?? []) {
+        const set = lessonsByStudent.get(link.student_id);
+        if (set) set.add(link.lesson_id);
+        else lessonsByStudent.set(link.student_id, new Set([link.lesson_id]));
+      }
+      const occsByLesson = new Map<string, typeof occs>();
+      for (const o of occs) {
+        const list = occsByLesson.get(o.lesson_id);
+        if (list) list.push(o);
+        else occsByLesson.set(o.lesson_id, [o]);
+      }
+
       const riskList: typeof atRisk = [];
       for (const st of studentIds) {
-        const myLessons = new Set(
-          (lessonLinks ?? []).filter((l) => l.student_id === st.id).map((l) => l.lesson_id)
-        );
-        const eligible = occs
-          .filter((o) => myLessons.has(o.lesson_id))
+        const myLessons = lessonsByStudent.get(st.id) ?? new Set<string>();
+        const eligible = [...myLessons]
+          .flatMap((lessonId) => occsByLesson.get(lessonId) ?? [])
           .map((o) => ({
             occurrenceId: o.id,
             occurrenceDate: o.occurrence_date,
@@ -306,6 +338,10 @@ export default async function DashboardPage() {
       }
       atRisk = riskList.sort((a, b) => b.percent - a.percent).slice(0, 5);
     }
+
+    const weekCounts = await weekCountsPromise;
+    const markedThisWeek = weekOccIds.filter((id) => (weekCounts.get(id) ?? 0) > 0).length;
+    const unmarked = weekOccIds.length - markedThisWeek;
 
     stats = {
       students: students.count ?? 0,

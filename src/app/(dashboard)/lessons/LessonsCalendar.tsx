@@ -14,7 +14,7 @@ import { ResetLessonAttendanceButton } from "./ResetLessonAttendanceButton";
 import { AddOccurrenceDate } from "../attendance/AddOccurrenceDate";
 import { DeleteButton } from "@/components/ui/DeleteButton";
 import { BulkDeleteLessons } from "./BulkDeleteLessons";
-import Link from "next/link";
+import Link from "@/components/ui/Link";
 
 export type LessonTemplateCard = Lesson & {
   teacherName: string;

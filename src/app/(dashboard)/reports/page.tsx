@@ -32,7 +32,7 @@ import { StudentTrendChart } from "./StudentTrendChart";
 import { todayIso } from "@/lib/dates/hebrew";
 import type { AttendanceStatus, ReportPrintNote } from "@/types/database";
 import { cn } from "@/lib/cn";
-import Link from "next/link";
+import Link from "@/components/ui/Link";
 import { Icon } from "@/components/ui/Icon";
 import { ATTENDANCE_STATUS_LABELS, BILLING_TYPE_LABELS, DAY_OF_WEEK_LABELS } from "@/lib/constants";
 import { formatLessonHours } from "@/lib/lessons/hours";
@@ -187,15 +187,6 @@ export default async function ReportsPage({ searchParams }: Props) {
     );
   }
 
-  const [{ data: yearRanges }] = await Promise.all([
-    supabase.from("activity_ranges").select("start_date, end_date"),
-  ]);
-  const rangeStarts = (yearRanges ?? []).map((r) => r.start_date).sort();
-  const rangeEnds = (yearRanges ?? []).map((r) => r.end_date).sort();
-  const yearStart = rangeStarts[0] ?? activeYear.created_at.split("T")[0];
-  const yearEnd = rangeEnds[rangeEnds.length - 1] ?? todayIso();
-  const startDate = yearStart;
-  const endDate = yearEnd < todayIso() ? yearEnd : todayIso();
   const minAbsence = params.minAbsence ? parseFloat(params.minAbsence) : 0;
   const shouldRun = true;
 
@@ -210,6 +201,8 @@ export default async function ReportsPage({ searchParams }: Props) {
     audienceRows,
     yearPlacements,
     printNotesRes,
+    { data: yearRanges },
+    poolCatalog,
   ] = await Promise.all([
     supabase.from("grades").select("id, name").eq("academic_year_id", activeYear.id).order("name"),
     supabase.from("classes").select("id, name, grade_id").eq("academic_year_id", activeYear.id).order("name"),
@@ -282,11 +275,17 @@ export default async function ReportsPage({ searchParams }: Props) {
       .eq("is_active", true)
       .order("sort_order")
       .order("label"),
+    supabase.from("activity_ranges").select("start_date, end_date"),
+    fetchAttendancePools(supabase, activeYear.id),
   ]);
+  const rangeStarts = (yearRanges ?? []).map((r) => r.start_date).sort();
+  const rangeEnds = (yearRanges ?? []).map((r) => r.end_date).sort();
+  const yearStart = rangeStarts[0] ?? activeYear.created_at.split("T")[0];
+  const yearEnd = rangeEnds[rangeEnds.length - 1] ?? todayIso();
+  const startDate = yearStart;
+  const endDate = yearEnd < todayIso() ? yearEnd : todayIso();
   const printNotes: Pick<ReportPrintNote, "id" | "label" | "body" | "kind">[] =
     printNotesRes.error ? [] : printNotesRes.data ?? [];
-
-  const poolCatalog = await fetchAttendancePools(supabase, activeYear.id);
   const yearLessonIdSet = new Set(yearLessons.map((lesson) => lesson.id));
   const audienceByLesson = audienceMapFromRows(
     audienceRows.filter((row) => yearLessonIdSet.has(row.lesson_id))
@@ -562,8 +561,7 @@ export default async function ReportsPage({ searchParams }: Props) {
 
     if (studentIds.length > 0) {
       const studentChunks = chunkIds(studentIds);
-      const occurrenceSelect = `id, occurrence_date, status, lesson_id,
-             lessons!inner(academic_year_id, subject, teacher_teaching_assignments(teachers(full_name)))`;
+      const occurrenceSelect = "id, occurrence_date, status, lesson_id, lessons!inner(academic_year_id)";
       const [
         students,
         assignments,
@@ -590,7 +588,9 @@ export default async function ReportsPage({ searchParams }: Props) {
             }>((from, to) =>
               supabase
                 .from("student_assignments")
-                .select("*, classes(name), grades(name)")
+                .select(
+                  "student_id, start_date, end_date, track_id, specialization_id, classes(name), grades(name)"
+                )
                 .eq("academic_year_id", activeYear.id)
                 .in("student_id", chunk)
                 .range(from, to)
@@ -654,16 +654,19 @@ export default async function ReportsPage({ searchParams }: Props) {
                 .gte("occurrence_date", startDate)
                 .lte("occurrence_date", endDate)
                 .neq("status", "cancelled")
-                .range(from, to)
+                .range(from, to),
+              { parallel: 4 }
             ),
       ]);
+      // Only meetings of lessons these students are linked to can enter the report.
+      const linkedLessonIds = new Set(lessonAssignments.map((la) => la.lesson_id));
       const attendanceRecords = await fetchAttendanceForOccurrences<{
         student_id: string;
         lesson_occurrence_id: string;
         status: string;
       }>(
         supabase,
-        occurrences.map((row) => row.id),
+        occurrences.filter((row) => linkedLessonIds.has(row.lesson_id)).map((row) => row.id),
         "student_id, lesson_occurrence_id, status",
         studentIds
       );
@@ -695,6 +698,16 @@ export default async function ReportsPage({ searchParams }: Props) {
         list.push(occ);
         occByLesson.set(occ.lesson_id, list);
       }
+
+      const hebrewDateByIso = new Map<string, string>();
+      const hebrewDateOf = (iso: string) => {
+        let label = hebrewDateByIso.get(iso);
+        if (label === undefined) {
+          label = formatHebrewDate(iso);
+          hebrewDateByIso.set(iso, label);
+        }
+        return label;
+      };
 
       for (const studentId of studentIds) {
         const studentName = studentMap.get(studentId);
@@ -800,7 +813,7 @@ export default async function ReportsPage({ searchParams }: Props) {
           if (e.attendanceStatus === "absent" || e.attendanceStatus === "late") {
             const bucket = detailByLesson.get(e.lessonId) ?? { dates: [] };
             const statusText = e.attendanceStatus === "absent" ? "נעדרה" : "איחור";
-            const dateLabel = formatHebrewDate(e.occurrenceDate);
+            const dateLabel = hebrewDateOf(e.occurrenceDate);
             bucket.dates.push({
               key: `${studentId}|${e.lessonId}|${e.occurrenceId}`,
               label: `${dateLabel} · ${statusText}`,

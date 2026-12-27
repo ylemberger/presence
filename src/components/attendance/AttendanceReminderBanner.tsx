@@ -1,4 +1,4 @@
-import Link from "next/link";
+import Link from "@/components/ui/Link";
 import { formatHebrewDate } from "@/lib/dates/hebrew";
 import type { PendingAttendanceSummary } from "@/lib/attendance/pending";
 import { cn } from "@/lib/cn";

@@ -6,7 +6,12 @@ import {
 } from "@/lib/lessons/autoAssign";
 import { formatLessonOptionLabel } from "@/lib/lessons/hours";
 import { embeddedTeacher } from "@/lib/supabase/embed";
-import { chunkIds, fetchAllPages, fetchAssignmentsByLessons } from "@/lib/supabase/paged";
+import {
+  chunkIds,
+  fetchAllPages,
+  fetchAssignmentsByLessons,
+  startEarly,
+} from "@/lib/supabase/paged";
 import { viewerMayReadStudentCard } from "@/lib/auth/allowed-emails";
 import { createClient, requireAuthenticatedUser } from "@/lib/supabase/server";
 import { getActiveAcademicYear, getAllAcademicYears } from "@/lib/utils";
@@ -55,11 +60,13 @@ function pickPlacementForYear(rows: YearAssignment[]): Map<string, YearAssignmen
 }
 
 export default async function StudentsPage() {
-  const activeYear = await getActiveAcademicYear();
-  const allYears = await getAllAcademicYears();
-  const supabase = await createClient();
+  const [activeYear, allYears, supabase] = await Promise.all([
+    getActiveAcademicYear(),
+    getAllAcademicYears(),
+    createClient(),
+  ]);
 
-  const students = await fetchAllPages<Student>((from, to) =>
+  const studentsPromise = startEarly(fetchAllPages<Student>((from, to) =>
     supabase
       .from("students")
       .select(
@@ -68,7 +75,7 @@ export default async function StudentsPage() {
       .eq("is_active", true)
       .order("full_name")
       .range(from, to)
-  );
+  ));
 
   const assignments: Record<
     string,
@@ -317,6 +324,7 @@ export default async function StudentsPage() {
     };
   }
 
+  const students = await studentsPromise;
   const rows = students.map((s) => {
       const placed = assignments[s.id];
       const yearG = isYearGGradeName(placed?.gradeName);

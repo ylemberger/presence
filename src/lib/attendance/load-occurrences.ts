@@ -1,5 +1,5 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { chunkIds, fetchAllPages } from "@/lib/supabase/paged";
+import { chunkIds, fetchAllPages, mapWithLimit } from "@/lib/supabase/paged";
 import {
   isMissingManualOccurrenceColumn,
   isMissingOccurrenceHourColumn,
@@ -22,6 +22,12 @@ let occurrenceManualColumn: "yes" | "no" | "unknown" = "unknown";
 
 /** Prefer SQL aggregate RPC; fall back to row download if the function is missing. */
 let attendanceCountRpc: "yes" | "no" | "unknown" = "unknown";
+let attendanceRowsRpc: "yes" | "no" | "unknown" = "unknown";
+
+/** PostgREST caps RPC table results at 1000 rows; stay below it. */
+const COUNT_RPC_CHUNK = 500;
+const ROWS_RPC_CHUNK = 400;
+const READ_CONCURRENCY = 16;
 
 function occurrenceQuery(
   supabase: SupabaseClient,
@@ -287,6 +293,62 @@ export async function fetchSkinnyOccurrences(
   );
 }
 
+const ROWS_RPC_COLUMNS = ["student_id", "lesson_occurrence_id", "status", "reason"];
+
+function rowsRpcColumns(columns: string): string[] | null {
+  const names = columns.split(",").map((name) => name.trim());
+  if (names.length === 0 || names.some((name) => !ROWS_RPC_COLUMNS.includes(name))) return null;
+  return names;
+}
+
+async function fetchAttendanceRowsViaRpc<T extends Record<string, unknown>>(
+  supabase: SupabaseClient,
+  occurrenceIds: string[],
+  names: string[],
+  studentFilter: string[]
+): Promise<T[] | null> {
+  const withReason = names.includes("reason");
+  const indexes = names.map((name) => ROWS_RPC_COLUMNS.indexOf(name));
+  const chunks = chunkIds([...new Set(occurrenceIds)], ROWS_RPC_CHUNK);
+  const load = async (chunk: string[]) => {
+    const { data, error } = await supabase.rpc("attendance_rows_for_occurrences", {
+      p_occurrence_ids: chunk,
+      p_student_ids: studentFilter.length > 0 ? studentFilter : null,
+      p_with_reason: withReason,
+    });
+    if (error || !Array.isArray(data)) {
+      const code = error?.code ?? "";
+      if (code === "PGRST202" || code === "42883" || code === "42501") attendanceRowsRpc = "no";
+      return null;
+    }
+    return data as unknown[][];
+  };
+
+  // Probe with the first chunk so a missing function costs one round-trip.
+  let first: unknown[][] | null = null;
+  let rest = chunks;
+  if (attendanceRowsRpc === "unknown") {
+    first = await load(chunks[0]);
+    if (!first) return null;
+    attendanceRowsRpc = "yes";
+    rest = chunks.slice(1);
+  }
+  const pages = await mapWithLimit(rest, READ_CONCURRENCY, load);
+  if (pages.some((page) => page === null)) {
+    console.error("attendance rows rpc failed");
+    return null;
+  }
+  const rows: T[] = [];
+  for (const page of first ? [first, ...pages] : pages) {
+    for (const values of page ?? []) {
+      const row: Record<string, unknown> = {};
+      for (let i = 0; i < names.length; i += 1) row[names[i]] = values[indexes[i]] ?? null;
+      rows.push(row as T);
+    }
+  }
+  return rows;
+}
+
 export async function fetchAttendanceForOccurrences<T extends Record<string, unknown>>(
   supabase: SupabaseClient,
   occurrenceIds: string[],
@@ -300,27 +362,64 @@ export async function fetchAttendanceForOccurrences<T extends Record<string, unk
     : studentIds
       ? [studentIds]
       : [];
-  const studentChunks =
-    studentFilter.length > 1 ? chunkIds(studentFilter) : [studentFilter];
-  const pages = await Promise.all(
-    chunkIds(occurrenceIds).flatMap((chunk) =>
-      studentChunks.map((students) =>
-        fetchAllPages<T>(
-          (from, to) => {
-            let query = supabase
-              .from("attendance")
-              .select(columns)
-              .in("lesson_occurrence_id", chunk);
-            if (students.length === 1) query = query.eq("student_id", students[0]);
-            else if (students.length > 1) query = query.in("student_id", students);
-            return query.range(from, to) as PromiseLike<{
-              data: T[] | null;
-              error: { message: string } | null;
-            }>;
-          },
-          options
-        )
+
+  if (attendanceRowsRpc !== "no" && occurrenceIds.length > 80) {
+    const names = rowsRpcColumns(columns);
+    if (names) {
+      const viaRpc = await fetchAttendanceRowsViaRpc<T>(supabase, occurrenceIds, names, studentFilter);
+      if (viaRpc) return viaRpc;
+    }
+  }
+
+  const occChunks = chunkIds(occurrenceIds);
+  // Many students: read each meeting chunk once and keep only these students,
+  // instead of one request per (meeting chunk × student chunk).
+  if (studentFilter.length > 80) {
+    const wanted = new Set(studentFilter);
+    const hasStudentId = columns
+      .split(",")
+      .some((name) => name.trim() === "student_id" || name.trim() === "*");
+    const select = hasStudentId ? columns : `${columns}, student_id`;
+    const pages = await mapWithLimit(occChunks, READ_CONCURRENCY, (chunk) =>
+      fetchAllPages<Record<string, unknown>>(
+        (from, to) =>
+          supabase
+            .from("attendance")
+            .select(select)
+            .in("lesson_occurrence_id", chunk)
+            .range(from, to) as PromiseLike<{
+            data: Record<string, unknown>[] | null;
+            error: { message: string } | null;
+          }>,
+        options
       )
+    );
+    const rows: T[] = [];
+    for (const page of pages) {
+      for (const row of page) {
+        if (!wanted.has(row.student_id as string)) continue;
+        if (!hasStudentId) delete row.student_id;
+        rows.push(row as T);
+      }
+    }
+    return rows;
+  }
+
+  const pages = await mapWithLimit(occChunks, READ_CONCURRENCY, (chunk) =>
+    fetchAllPages<T>(
+      (from, to) => {
+        let query = supabase
+          .from("attendance")
+          .select(columns)
+          .in("lesson_occurrence_id", chunk);
+        if (studentFilter.length === 1) query = query.eq("student_id", studentFilter[0]);
+        else if (studentFilter.length > 1) query = query.in("student_id", studentFilter);
+        return query.range(from, to) as PromiseLike<{
+          data: T[] | null;
+          error: { message: string } | null;
+        }>;
+      },
+      options
     )
   );
   return pages.flat();
@@ -344,12 +443,23 @@ async function fetchAttendanceCountsViaRpc(
   studentFilter: string[]
 ): Promise<Map<string, number> | null> {
   const counts = new Map<string, number>();
-  const chunks = chunkIds(occurrenceIds);
-  for (const chunk of chunks) {
-    const { data, error } = await supabase.rpc("attendance_mark_counts", {
-      p_occurrence_ids: chunk,
-      p_student_ids: studentFilter.length > 0 ? studentFilter : null,
-    });
+  const chunks = chunkIds(occurrenceIds, COUNT_RPC_CHUNK);
+  const load = (chunk: string[]) =>
+    Promise.resolve(
+      supabase.rpc("attendance_mark_counts", {
+        p_occurrence_ids: chunk,
+        p_student_ids: studentFilter.length > 0 ? studentFilter : null,
+      })
+    );
+  const results =
+    attendanceCountRpc === "unknown"
+      ? await (async () => {
+          const first = await load(chunks[0]);
+          if (first.error) return [first];
+          return [first, ...(await mapWithLimit(chunks.slice(1), READ_CONCURRENCY, load))];
+        })()
+      : await mapWithLimit(chunks, READ_CONCURRENCY, load);
+  for (const { data, error } of results) {
     if (error) {
       if (isMissingRpcError(error)) return null;
       console.error("attendance mark counts rpc failed");

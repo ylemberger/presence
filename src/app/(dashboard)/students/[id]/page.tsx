@@ -1,5 +1,6 @@
 import { notFound, redirect } from "next/navigation";
-import Link from "next/link";
+import Link from "@/components/ui/Link";
+import { startEarly } from "@/lib/supabase/paged";
 import { Table, TableRow, TableCell } from "@/components/ui/Table";
 import { StatusPill } from "@/components/ui/PageHeader";
 import { Section } from "@/components/ui/Section";
@@ -105,30 +106,29 @@ function teacherFullName(ta: unknown): string {
 }
 
 export default async function StudentDetailPage({ params, searchParams }: Props) {
-  const { accessRole, user } = await requireAuthenticatedUser();
+  const [{ accessRole, user }, supabase, activeYear] = await Promise.all([
+    requireAuthenticatedUser(),
+    createClient(),
+    getActiveAcademicYear(),
+  ]);
   if (accessRole === "viewer" && !viewerMayReadStudentCard(user.email)) {
     redirect("/students");
   }
 
   const { id } = params;
-  const supabase = await createClient();
-  const activeYear = await getActiveAcademicYear();
 
-  const { data: student } = await supabase
-    .from("students")
-    .select("*")
-    .eq("id", id)
-    .single();
+  const [{ data: student }, { data: assignmentRows }] = await Promise.all([
+    supabase.from("students").select("*").eq("id", id).single(),
+    supabase
+      .from("student_assignments")
+      .select(
+        "id, academic_year_id, grade_id, class_id, track_id, specialization_id, secondary_specialization_id, start_date, end_date, is_psychology"
+      )
+      .eq("student_id", id)
+      .order("start_date", { ascending: false }),
+  ]);
 
   if (!student) notFound();
-
-  const { data: assignmentRows } = await supabase
-    .from("student_assignments")
-    .select(
-      "id, academic_year_id, grade_id, class_id, track_id, specialization_id, secondary_specialization_id, start_date, end_date, is_psychology"
-    )
-    .eq("student_id", id)
-    .order("start_date", { ascending: false });
 
   const yearIds = [...new Set((assignmentRows ?? []).map((a) => a.academic_year_id))];
   const gradeIds = [...new Set((assignmentRows ?? []).map((a) => a.grade_id).filter(Boolean))];
@@ -141,6 +141,74 @@ export default async function StudentDetailPage({ params, searchParams }: Props)
         .filter((x): x is string => Boolean(x))
     ),
   ];
+
+  const loadYearBundle = (yearId: string) =>
+    Promise.all([
+      supabase.from("grades").select("*").eq("academic_year_id", yearId),
+      supabase.from("classes").select("*").eq("academic_year_id", yearId),
+      supabase.from("tracks").select("*").eq("academic_year_id", yearId),
+      supabase.from("specializations").select("*").eq("academic_year_id", yearId),
+      fetchPagedRows<{
+        id: string;
+        subject: string;
+        subject_id: string | null;
+        day_of_week: number;
+        lesson_number: number;
+        period_count: number;
+        billing_type: string;
+        for_psychology: boolean;
+        grade_id: string | null;
+        class_id: string | null;
+        track_id: string | null;
+        specialization_id: string | null;
+        attendance_rule_id: string | null;
+        attendance_rules: unknown;
+        subjects: unknown;
+        teacher_teaching_assignments: unknown;
+      }>((from, to) =>
+        supabase
+          .from("lessons")
+          .select(
+            "id, subject, subject_id, day_of_week, lesson_number, period_count, billing_type, for_psychology, grade_id, class_id, track_id, specialization_id, attendance_rule_id, attendance_rules(name, max_allowed_absence_percent), subjects(name), teacher_teaching_assignments(teacher_id, teachers(full_name))"
+          )
+          .eq("academic_year_id", yearId)
+          .order("subject")
+          .range(from, to)
+      ),
+      supabase
+        .from("student_lesson_assignments")
+        .select(
+          "*, lessons!inner(" +
+            "id, subject, academic_year_id, day_of_week, lesson_number, billing_type, for_psychology, " +
+            "class_id, track_id, specialization_id, subjects(name), " +
+            "teacher_teaching_assignments(teacher_id, teachers(full_name)), " +
+            "classes(name), tracks(name), specializations(name)" +
+          ")"
+        )
+        .eq("student_id", id)
+        .eq("lessons.academic_year_id", yearId)
+        .order("start_date", { ascending: false }),
+      supabase
+        .from("attendance_rules")
+        .select("id, name, max_allowed_absence_percent")
+        .order("name"),
+      supabase
+        .from("report_print_notes")
+        .select("id, label, body, kind")
+        .eq("is_active", true)
+        .order("sort_order")
+        .order("label"),
+      fetchAttendancePools(supabase, yearId),
+    ]);
+  const loadExclusions = () =>
+    supabase.from("student_lesson_exclusions").select("lesson_id").eq("student_id", id);
+  const loadStudentAttendance = () =>
+    fetchPagedRows<{ id: string; lesson_occurrence_id: string; status: string }>((from, to) =>
+      supabase.from("attendance").select("id, lesson_occurrence_id, status").eq("student_id", id).range(from, to)
+    );
+  const yearBundlePromise = activeYear ? startEarly(loadYearBundle(activeYear.id)) : null;
+  const exclusionPromise = activeYear ? startEarly(loadExclusions()) : null;
+  const studentAttendancePromise = activeYear ? startEarly(loadStudentAttendance()) : null;
 
   const [
     { data: yearsForHistory },
@@ -252,63 +320,7 @@ export default async function StudentDetailPage({ params, searchParams }: Props)
 
   if (activeYear) {
     const [grades, classes, tracks, specializations, yearLessonRowsPaged, sla, rulesRes, notesRes, poolCatalog] =
-      await Promise.all([
-      supabase.from("grades").select("*").eq("academic_year_id", activeYear.id),
-      supabase.from("classes").select("*").eq("academic_year_id", activeYear.id),
-      supabase.from("tracks").select("*").eq("academic_year_id", activeYear.id),
-      supabase.from("specializations").select("*").eq("academic_year_id", activeYear.id),
-      fetchPagedRows<{
-        id: string;
-        subject: string;
-        subject_id: string | null;
-        day_of_week: number;
-        lesson_number: number;
-        period_count: number;
-        billing_type: string;
-        for_psychology: boolean;
-        grade_id: string | null;
-        class_id: string | null;
-        track_id: string | null;
-        specialization_id: string | null;
-        attendance_rule_id: string | null;
-        attendance_rules: unknown;
-        subjects: unknown;
-        teacher_teaching_assignments: unknown;
-      }>((from, to) =>
-        supabase
-          .from("lessons")
-          .select(
-            "id, subject, subject_id, day_of_week, lesson_number, period_count, billing_type, for_psychology, grade_id, class_id, track_id, specialization_id, attendance_rule_id, attendance_rules(name, max_allowed_absence_percent), subjects(name), teacher_teaching_assignments(teacher_id, teachers(full_name))"
-          )
-          .eq("academic_year_id", activeYear.id)
-          .order("subject")
-          .range(from, to)
-      ),
-      supabase
-        .from("student_lesson_assignments")
-        .select(
-          "*, lessons!inner(" +
-            "id, subject, academic_year_id, day_of_week, lesson_number, billing_type, for_psychology, " +
-            "class_id, track_id, specialization_id, subjects(name), " +
-            "teacher_teaching_assignments(teacher_id, teachers(full_name)), " +
-            "classes(name), tracks(name), specializations(name)" +
-          ")"
-        )
-        .eq("student_id", id)
-        .eq("lessons.academic_year_id", activeYear.id)
-        .order("start_date", { ascending: false }),
-      supabase
-        .from("attendance_rules")
-        .select("id, name, max_allowed_absence_percent")
-        .order("name"),
-      supabase
-        .from("report_print_notes")
-        .select("id, label, body, kind")
-        .eq("is_active", true)
-        .order("sort_order")
-        .order("label"),
-      fetchAttendancePools(supabase, activeYear.id),
-    ]);
+      await (yearBundlePromise ?? loadYearBundle(activeYear.id));
     const defaultRule = (rulesRes.data ?? [])[0];
     if (defaultRule) {
       defaultMaxAllowed = Number(defaultRule.max_allowed_absence_percent) || 20;
@@ -438,7 +450,7 @@ export default async function StudentDetailPage({ params, searchParams }: Props)
               specialization_id: string | null;
             }[]
           ),
-      supabase.from("student_lesson_exclusions").select("lesson_id").eq("student_id", id),
+      exclusionPromise ?? loadExclusions(),
     ]);
     const excludedLessonIds = new Set(
       ("error" in exclusionRes && exclusionRes.error
@@ -513,10 +525,7 @@ export default async function StudentDetailPage({ params, searchParams }: Props)
             )
           )
         ),
-        fetchPagedRows<{ id: string; lesson_occurrence_id: string; status: string }>(
-          (from, to) =>
-            supabase.from("attendance").select("id, lesson_occurrence_id, status").eq("student_id", id).range(from, to)
-        ),
+        studentAttendancePromise ?? loadStudentAttendance(),
       ]);
       const occurrences = occurrenceChunks.flat();
 
@@ -558,12 +567,14 @@ export default async function StudentDetailPage({ params, searchParams }: Props)
         };
       }
 
+      const yearLessonById = new Map(yearLessonRows.map((l) => [l.id, l]));
+
       function ensureBucket(lessonId: string, occLesson?: {
         subject?: string;
         subjects?: { name: string } | { name: string }[] | null;
         attendance_rules?: { name: string; max_allowed_absence_percent: number } | null;
       }) {
-        const catalog = yearLessonRows.find((l) => l.id === lessonId);
+        const catalog = yearLessonById.get(lessonId);
         const parentName =
           embeddedName(occLesson?.subjects) ??
           embeddedName(catalog?.subjects as { name?: string } | { name?: string }[] | null);

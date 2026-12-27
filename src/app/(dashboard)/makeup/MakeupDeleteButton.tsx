@@ -1,7 +1,6 @@
 "use client";
 
 import { useState } from "react";
-import { useRouter } from "next/navigation";
 import { useAccess } from "@/components/auth/AccessProvider";
 import { Button } from "@/components/ui/Button";
 import { deleteMakeupExamAction } from "../actions";
@@ -16,7 +15,6 @@ export function MakeupDeleteButton({
   completed: boolean;
 }) {
   const { canWrite } = useAccess();
-  const router = useRouter();
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [deleted, setDeleted] = useState(false);
@@ -45,7 +43,6 @@ export function MakeupDeleteButton({
         return;
       }
       setDeleted(true);
-      await router.refresh();
     } catch (err) {
       const message = err instanceof Error ? err.message : "";
       const hebrew = /[\u0590-\u05FF]/.test(message) ? message : "המחיקה נכשלה. השורה לא ירדה.";

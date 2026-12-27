@@ -36,7 +36,12 @@ import {
 } from "@/lib/attendance/load-occurrences";
 import { embedOne } from "@/lib/supabase/embed";
 import { teacherIdsSharingName } from "@/lib/teachers/name-group";
-import { chunkIds, fetchAllPages, fetchAssignmentsByLessons } from "@/lib/supabase/paged";
+import {
+  chunkIds,
+  fetchAllPages,
+  fetchAssignmentsByLessons,
+  startEarly,
+} from "@/lib/supabase/paged";
 import { compareStudentsByLastName } from "@/lib/students/sort";
 import { AttendanceBoard, type AttendanceMode } from "./AttendanceBoard";
 import { LessonsFormDialog } from "../lessons/LessonsFormDialog";
@@ -409,15 +414,20 @@ export default async function AttendancePage({ searchParams }: Props) {
         })()
       : Promise.resolve(null);
 
+  // Lessons screen counts open links. Attendance counts only links that cover the meeting date.
+  const coveredPromise =
+    coverLessonIds.length > 0
+      ? startEarly(coverOpenLessonLinksForLessons(supabase, coverLessonIds))
+      : null;
+
   if (browseLessonId) {
     await mergeManualMeetings([browseLessonId]);
   } else if (yearSheetLessonIds.length > 0 && yearSheetMode) {
     await mergeManualMeetings(yearSheetLessonIds);
   }
 
-  // Lessons screen counts open links. Attendance counts only links that cover the meeting date.
-  if (coverLessonIds.length > 0) {
-    const covered = await coverOpenLessonLinksForLessons(supabase, coverLessonIds);
+  if (coveredPromise) {
+    const covered = await coveredPromise;
     if (covered.error) console.error("lesson links were not covered from the earliest meeting");
   }
 
@@ -430,7 +440,6 @@ export default async function AttendancePage({ searchParams }: Props) {
       rawOccs.push(row);
       have.add(row.id);
     }
-    if (browseLessonId) await mergeManualMeetings([browseLessonId]);
   }
 
   // Do NOT soft-sync-delete on page load. That wiped «הוספת תאריך ידני» and dates
@@ -700,6 +709,24 @@ export default async function AttendancePage({ searchParams }: Props) {
       .map((lesson) => lesson.id)
   );
 
+  const slotNotesEarly = startEarly(
+    supabase
+      .from("attendance_notes")
+      .select("slot_lesson_number, body")
+      .eq("academic_year_id", activeYear.id)
+      .eq("slot_date", selectedDate)
+  );
+  const dayNotesEarly =
+    dayOccIds.length > 0
+      ? startEarly(
+          supabase
+            .from("attendance_notes")
+            .select("lesson_occurrence_id")
+            .in("lesson_occurrence_id", dayOccIds)
+            .not("body", "eq", "")
+        )
+      : null;
+
   const [monthLinks, monthAttendance, lessonMarkCounts, exclusionRows] = await Promise.all([
     fetchAssignmentsByLessons<{
       id: string;
@@ -893,13 +920,18 @@ export default async function AttendancePage({ searchParams }: Props) {
 
   const studentCounts = new Map<string, number>();
   const markedCounts = new Map<string, number>();
+  const attendanceByOccurrence = new Map<string, typeof monthAttendance>();
+  for (const row of monthAttendance) {
+    const list = attendanceByOccurrence.get(row.lesson_occurrence_id);
+    if (list) list.push(row);
+    else attendanceByOccurrence.set(row.lesson_occurrence_id, [row]);
+  }
   for (const occ of dayOccurrences) {
     const roster = rosterIds(occ.lessonId, occ.date);
     studentCounts.set(occ.id, roster.size);
     let marked = 0;
     let sawLoadedRow = false;
-    for (const row of monthAttendance) {
-      if (row.lesson_occurrence_id !== occ.id) continue;
+    for (const row of attendanceByOccurrence.get(occ.id) ?? []) {
       sawLoadedRow = true;
       if (roster.has(row.student_id)) marked += 1;
     }
@@ -1135,8 +1167,14 @@ export default async function AttendancePage({ searchParams }: Props) {
         .maybeSingle()
     : Promise.resolve({ data: null as { body: string | null } | null });
 
+  const dayOccIdSet = new Set(dayOccIds);
+  const sameDayIds =
+    dayOccurrenceIds.length === dayOccIdSet.size &&
+    dayOccurrenceIds.every((id) => dayOccIdSet.has(id));
   const dayNotesQuery =
-    dayOccurrenceIds.length > 0
+    dayNotesEarly && sameDayIds
+      ? dayNotesEarly
+      : dayOccurrenceIds.length > 0
       ? supabase
           .from("attendance_notes")
           .select("lesson_occurrence_id")
@@ -1144,11 +1182,7 @@ export default async function AttendancePage({ searchParams }: Props) {
           .not("body", "eq", "")
       : Promise.resolve({ data: [] as { lesson_occurrence_id: string }[] });
 
-  const slotNotesQuery = supabase
-    .from("attendance_notes")
-    .select("slot_lesson_number, body")
-    .eq("academic_year_id", activeYear.id)
-    .eq("slot_date", selectedDate);
+  const slotNotesQuery = slotNotesEarly;
 
   const [noteRes, lessonNoteRes, dayNotesRes, slotNotesRes] = await Promise.all([
     noteQuery,

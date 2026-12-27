@@ -132,7 +132,7 @@ export async function loadMakeupYearData(
           .eq("lessons.academic_year_id", yearId)
           .is("end_date", null)
           .range(from, to),
-      { strict: true }
+      { strict: true, parallel: 3 }
     ),
     fetchAllPages<{
       id: string;
@@ -147,7 +147,7 @@ export async function loadMakeupYearData(
           .eq("lessons.academic_year_id", yearId)
           .neq("status", "cancelled")
           .range(from, to),
-      { strict: true }
+      { strict: true, parallel: 4 }
     ),
     fetchAttendancePools(supabase, yearId),
   ]);

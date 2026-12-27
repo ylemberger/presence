@@ -9,19 +9,33 @@ export async function fetchAllPages<T>(
     from: number,
     to: number
   ) => PromiseLike<{ data: T[] | null; error: { message: string } | null }>,
-  options?: { strict?: boolean }
+  options?: { strict?: boolean; parallel?: number }
 ): Promise<T[]> {
   const rows: T[] = [];
-  for (let from = 0; from < MAX_ROWS; from += PAGE_SIZE) {
-    const { data, error } = await load(from, from + PAGE_SIZE - 1);
-    if (error) {
-      if (options?.strict) throw new Error(error.message);
-      console.error("paged select failed");
-      break;
+  const width = Math.max(1, Math.floor(options?.parallel ?? 1));
+  let from = 0;
+  let step = 1;
+  while (from < MAX_ROWS) {
+    const starts: number[] = [];
+    for (let i = 0; i < step && from + i * PAGE_SIZE < MAX_ROWS; i += 1) {
+      starts.push(from + i * PAGE_SIZE);
     }
-    const batch = data ?? [];
-    rows.push(...batch);
-    if (batch.length < PAGE_SIZE) break;
+    const results =
+      starts.length === 1
+        ? [await load(from, from + PAGE_SIZE - 1)]
+        : await Promise.all(starts.map((start) => load(start, start + PAGE_SIZE - 1)));
+    for (const { data, error } of results) {
+      if (error) {
+        if (options?.strict) throw new Error(error.message);
+        console.error("paged select failed");
+        return rows;
+      }
+      const batch = data ?? [];
+      for (const row of batch) rows.push(row);
+      if (batch.length < PAGE_SIZE) return rows;
+    }
+    from += starts.length * PAGE_SIZE;
+    step = width;
   }
   return rows;
 }
@@ -30,6 +44,32 @@ export function chunkIds(ids: string[], size = 80): string[][] {
   const chunks: string[][] = [];
   for (let i = 0; i < ids.length; i += size) chunks.push(ids.slice(i, i + size));
   return chunks;
+}
+
+/** Run tasks with a bounded number in flight, keeping input order in the result. */
+export async function mapWithLimit<T, R>(
+  items: T[],
+  limit: number,
+  run: (item: T, index: number) => Promise<R>
+): Promise<R[]> {
+  const results = new Array<R>(items.length);
+  let next = 0;
+  const workers = Array.from({ length: Math.min(Math.max(1, limit), items.length) }, async () => {
+    while (next < items.length) {
+      const index = next;
+      next += 1;
+      results[index] = await run(items[index], index);
+    }
+  });
+  await Promise.all(workers);
+  return results;
+}
+
+/** Start an independent read early; the caller still awaits the returned promise. */
+export function startEarly<T>(promise: PromiseLike<T>): Promise<T> {
+  const started = Promise.resolve(promise);
+  started.catch(() => undefined);
+  return started;
 }
 
 /** Every matching lesson link, past the default 1000-row cap. */

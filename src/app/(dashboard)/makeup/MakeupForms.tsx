@@ -1,7 +1,6 @@
 "use client";
 
 import { useState } from "react";
-import { useRouter } from "next/navigation";
 import { ActionSubmitButton } from "@/components/ui/ActionSubmitButton";
 import { Combobox } from "@/components/ui/Combobox";
 import { Input, Select } from "@/components/ui/Input";
@@ -41,7 +40,6 @@ export function MakeupForms({
   compact,
 }: Props) {
   const { canWrite } = useAccess();
-  const router = useRouter();
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const [saved, setSaved] = useState(false);
@@ -79,7 +77,6 @@ export function MakeupForms({
         return;
       }
       setSaved(true);
-      router.refresh();
     } catch (err) {
       const message = err instanceof Error ? err.message : "";
       const hebrew = /[\u0590-\u05FF]/.test(message) ? message : "שמירה נכשלה";

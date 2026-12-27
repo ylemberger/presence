@@ -2,7 +2,7 @@
 
 import { useMemo, useState } from "react";
 import { useRememberedText } from "@/lib/ui/remembered-text";
-import Link from "next/link";
+import Link from "@/components/ui/Link";
 import { StatusPill } from "@/components/ui/PageHeader";
 import { Icon } from "@/components/ui/Icon";
 import { Button } from "@/components/ui/Button";
