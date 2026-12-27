@@ -1,6 +1,7 @@
 "use client";
 
 import { useMemo, useState } from "react";
+import { PrintBlockedLessons, type PrintBlockedLesson } from "@/components/print/PrintBlockedLessons";
 import { useReportCardPrint } from "./ReportCardPrintScope";
 
 export type ReportDetailDate = {
@@ -23,10 +24,18 @@ export type ReportDetailStudent = {
   studentId: string;
   studentName: string;
   lessons: ReportDetailLesson[];
+  blockedLessons?: PrintBlockedLesson[];
 };
 
 function cssAttrValue(value: string): string {
   return value.replace(/\\/g, "\\\\").replace(/"/g, '\\"');
+}
+
+export function ReportBlockedLessons({ lessons }: { lessons: PrintBlockedLesson[] }) {
+  const cardPrint = useReportCardPrint();
+  if (cardPrint?.sections.makeup === false) return null;
+  const hiddenLessons = new Set(cardPrint?.hiddenLessonIds ?? []);
+  return <PrintBlockedLessons lessons={lessons.filter((lesson) => !hiddenLessons.has(lesson.id))} />;
 }
 
 export function ReportDetailPrint({ students }: { students: ReportDetailStudent[] }) {
@@ -152,6 +161,7 @@ export function ReportDetailPrint({ students }: { students: ReportDetailStudent[
             className="detail-print-student"
           >
             <p className="detail-print-name">{student.studentName}</p>
+            <ReportBlockedLessons lessons={student.blockedLessons ?? []} />
             <table className="detail-print-table">
               <thead>
                 <tr>

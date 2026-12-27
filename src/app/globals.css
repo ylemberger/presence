@@ -292,6 +292,22 @@ body {
     background: #f3f6f5 !important;
   }
 
+  .print-blocked-lessons {
+    margin: 0 0 3mm;
+  }
+
+  .print-blocked-title {
+    break-after: avoid;
+    margin: 0 0 1.2mm;
+    font-size: 12px;
+    font-weight: 700;
+    color: #00242a;
+  }
+
+  .print-sheet .print-blocked-table > thead > tr > th {
+    background: #fbeeee !important;
+  }
+
   thead {
     display: table-header-group;
   }

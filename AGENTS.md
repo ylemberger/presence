@@ -39,6 +39,7 @@
 - **כמה שיעורים ביום ידני:** באותה חלונית אפשר לבחור כמה שיעורים יהיו רק באותו תאריך, בלי לשנות את שאר הימים. פירוט: [`.cursor/rules/manual-occurrence-count.mdc`](.cursor/rules/manual-occurrence-count.mdc).
 - **סימון:** אין חלונית ואין באנר על שיעורים בלי נוכחות. אפשר לסמן את המופע הנוכחי בלי תזכורת על מופע קודם. לא חוסמים שמירה, ולא סורקים את כל השנה בשביל התראה בכל דף.
 - **השלמה והערות:** מורה + תלמידה מציגות את כל שיעורי המורה, וכפתור מסמן נוכחת מתחילת השנה בלי לדרוס סימון ובלי לפתוח שיעור שהשיוך הוסר ממנו. שלוש הערות נפרדות: מופע, שיעור כללי (`lesson_id`), ויום+שעה. פירוט: [`.cursor/rules/attendance-backfill-and-slot-note.mdc`](.cursor/rules/attendance-backfill-and-slot-note.mdc).
+- **סינון נוכחות לפי תלמידה:** מופיעים רק שיעורים שהשיוך שלה אליהם נשמר ברשימת הנוכחות. סימון יום מלא ו«הכל נוכח» לא נוגעים בשיעור של כיתה אחרת. פירוט: [`.cursor/rules/attendance-student-filter-own-lessons.mdc`](.cursor/rules/attendance-student-filter-own-lessons.mdc).
 - מכנה לאחוז היעדרות: רק מופעים **שסומנו** (`present`/`absent`/`late`) בתוקף שיבוץ + שיוך שיעור. מופע בלי סימון לא נכנס לחישוב. פירוט: [`.cursor/rules/absence-percent-marked-only.mdc`](.cursor/rules/absence-percent-marked-only.mdc).
 - מבחני השלמה לפי אחוז מוחלט: מעל 20%→מבחן 1, מעל 40%→שניים, מעל 60%→חסומה / פנייה להנהלה.
 - **תאריך ומחיר במבחני השלמה:** בהגדרות ממלאים רשימת תאריכים ורשימת מחירים; במסך המבחנים בוחרים מהרשימות. פירוט: [`.cursor/rules/makeup-exam-date-price.mdc`](.cursor/rules/makeup-exam-date-price.mdc).
@@ -62,6 +63,7 @@
 - **מסגרת הדפסה:** כרטיס התלמידה להדפסה מהשורה נטען רק מאותו אתר. פירוט: [`.cursor/rules/report-print-same-origin-frame.mdc`](.cursor/rules/report-print-same-origin-frame.mdc).
 - **הדפסת דוח רגיל מהשורה:** המסגרת נשארת על המסך עד שחלון ההדפסה נפתח. פירוט: [`.cursor/rules/report-row-print-visible-frame.mdc`](.cursor/rules/report-row-print-visible-frame.mdc).
 - **הערה אישית בכרטיס:** בהדפסת כרטיס תלמידה ברירת המחדל בלי ההערה האישית, עם כפתור להדליק. פירוט: [`.cursor/rules/student-card-print-personal-note.mdc`](.cursor/rules/student-card-print-personal-note.mdc).
+- **שיעורים חסומים בהדפסה:** בהדפסת הדוח של כל תלמידה מופיעה טבלה של השיעורים שבהם היא חסומה. פירוט: [`.cursor/rules/student-print-blocked-lessons.mdc`](.cursor/rules/student-print-blocked-lessons.mdc).
 - כל שינוי נרשם ב-`attendance_change_log` (טריגר DB).
 
 ## קוד

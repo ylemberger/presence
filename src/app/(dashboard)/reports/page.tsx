@@ -21,8 +21,13 @@ import { ReportPrintFooter, ReportPrintHeader } from "./ReportPrintChrome";
 import { ReportPrintOptions } from "./ReportPrintOptions";
 import { ReportCardPrintProvider } from "./ReportCardPrintScope";
 import { ReportStudentPrintButtons } from "./ReportStudentPrintButtons";
-import { ReportDetailPrint, type ReportDetailStudent } from "./ReportDetailPrint";
+import {
+  ReportBlockedLessons,
+  ReportDetailPrint,
+  type ReportDetailStudent,
+} from "./ReportDetailPrint";
 import { PrintPoolMembers } from "@/components/print/PrintPoolMembers";
+import type { PrintBlockedLesson } from "@/components/print/PrintBlockedLessons";
 import { StudentTrendChart } from "./StudentTrendChart";
 import { todayIso } from "@/lib/dates/hebrew";
 import type { AttendanceStatus, ReportPrintNote } from "@/types/database";
@@ -892,10 +897,49 @@ export default async function ReportsPage({ searchParams }: Props) {
             const pooled = summarizeAttendance(memberRows);
             lesson.poolSummary = `סיכום · ${unit.poolName || "קיבוץ נוכחות"} · ${pooled.absencePercent}% חיסורים`;
           }
+          const blockedLessons: PrintBlockedLesson[] = [];
+          for (const unitRows of byUnit.values()) {
+            const unitSummary = summarizeAttendance(unitRows);
+            if (evaluateMakeupRequirement(unitSummary.absencePercent, threshold).tier !== "blocked") {
+              continue;
+            }
+            const unitLessonIds = [...new Set(unitRows.map((row) => row.lessonId))];
+            const members = unitLessonIds
+              .map((lessonId) => {
+                const meta = lessonCatalog.get(lessonId);
+                return {
+                  lessonId,
+                  subject: meta ? formatSubjectLessonLabel(meta.subject, meta.lessonName) : lessonId,
+                  teacherName: meta?.teacherName ?? "",
+                };
+              })
+              .sort((a, b) => a.subject.localeCompare(b.subject, "he"));
+            const first = members[0];
+            if (!first) continue;
+            const unit = calcUnitForLesson(first.lessonId, poolCatalog.byLesson);
+            if (unit.poolId && members.length > 1) {
+              blockedLessons.push({
+                id: `pool:${unit.poolId}`,
+                subject: unit.poolName || "קיבוץ נוכחות",
+                teacherName: "",
+                absencePercent: unitSummary.absencePercent,
+                poolMembers: members,
+              });
+            } else {
+              blockedLessons.push({
+                id: first.lessonId,
+                subject: first.subject,
+                teacherName: first.teacherName,
+                absencePercent: unitSummary.absencePercent,
+              });
+            }
+          }
+          blockedLessons.sort((a, b) => a.subject.localeCompare(b.subject, "he"));
           detailStudents.push({
             studentId,
             studentName,
             lessons: detailLessonsForStudent,
+            blockedLessons,
           });
         }
       }
@@ -1392,6 +1436,21 @@ export default async function ReportsPage({ searchParams }: Props) {
             params.studentId) &&
             lessonRows.length > 0 && (
             <div data-print-regular="">
+            {params.studentId ? (
+              <ReportBlockedLessons
+                lessons={lessonRows
+                  .filter((row) => !row.poolMember && row.makeupTier === "blocked")
+                  .map((row) => ({
+                    id: row.lessonId,
+                    subject: row.lessonId.startsWith("pool:")
+                      ? row.printPoolName || row.subject
+                      : row.subject,
+                    teacherName: row.teacherName,
+                    absencePercent: row.absencePercent,
+                    poolMembers: row.lessonId.startsWith("pool:") ? row.poolMembers : undefined,
+                  }))}
+              />
+            ) : null}
             <Section
               icon="menu_book"
               title={

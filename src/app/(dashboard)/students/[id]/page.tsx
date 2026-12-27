@@ -28,6 +28,7 @@ import { StudentPersonalNote } from "./StudentPersonalNote";
 import { FillAttendanceTarget } from "./FillAttendanceTarget";
 import { StudentCardPrintControls } from "./StudentCardPrintControls";
 import { PrintPoolMembers } from "@/components/print/PrintPoolMembers";
+import { PrintBlockedLessons } from "@/components/print/PrintBlockedLessons";
 import {
   CARD_DETAIL_FIELDS,
   CARD_DETAIL_SECTIONS,
@@ -977,6 +978,27 @@ export default async function StudentDetailPage({ params, searchParams }: Props)
         {/* Left column — wider tables */}
         <div className="flex flex-col gap-gutter xl:col-span-2">
           <div data-print-section="attendance">
+          <div data-print-section="makeup" className="hidden print:block">
+            <PrintBlockedLessons
+              lessons={subjectStats
+                .filter(
+                  (row) =>
+                    !row.poolMember &&
+                    row.makeupTier === "blocked" &&
+                    !(
+                      searchParams?.cardPrint === "1" &&
+                      parseSafeIdList(searchParams.hideLessons).includes(row.lessonId || row.unitKey)
+                    )
+                )
+                .map((row) => ({
+                  id: row.lessonId || row.unitKey,
+                  subject: row.isSummary ? row.printPoolName || row.subject : row.subject,
+                  teacherName: row.teacherName,
+                  absencePercent: row.absencePercent,
+                  poolMembers: row.isSummary ? row.poolMembers : undefined,
+                }))}
+            />
+          </div>
           <Section
             icon="donut_large"
             title="אחוזי נוכחות"

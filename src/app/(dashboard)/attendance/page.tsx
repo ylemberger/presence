@@ -90,17 +90,32 @@ export default async function AttendancePage({ searchParams }: Props) {
   // Lesson search: clip to activity range; soft-sync only when schedule and DB diverge.
   // Shell + student links + lesson window run together — Nano in Singapore costs per round-trip.
   let lessonWindow: Awaited<ReturnType<typeof lessonScheduleWindow>> = null;
-  const [shell, studentLinks, lessonWindowParallel] = await Promise.all([
+  type StudentLinkRow = {
+    lesson_id: string;
+    start_date: string;
+    end_date: string | null;
+    assignment_type: string | null;
+  };
+  const [shell, studentLinks, studentExclusions, lessonWindowParallel] = await Promise.all([
     loadAttendanceShell(activeYear.id),
     params.studentId
-      ? fetchAllPages<{ lesson_id: string; start_date: string; end_date: string | null }>((from, to) =>
+      ? fetchAllPages<StudentLinkRow>((from, to) =>
           supabase
             .from("student_lesson_assignments")
-            .select("lesson_id, start_date, end_date")
+            .select("lesson_id, start_date, end_date, assignment_type")
             .eq("student_id", params.studentId)
             .range(from, to)
         ).then((rows) => ({ data: rows }))
-      : Promise.resolve({ data: [] as { lesson_id: string; start_date: string; end_date: string | null }[] }),
+      : Promise.resolve({ data: [] as StudentLinkRow[] }),
+    params.studentId
+      ? fetchAllPages<{ lesson_id: string }>((from, to) =>
+          supabase
+            .from("student_lesson_exclusions")
+            .select("lesson_id")
+            .eq("student_id", params.studentId)
+            .range(from, to)
+        )
+      : Promise.resolve([] as { lesson_id: string }[]),
     params.lessonId
       ? lessonScheduleWindow(params.lessonId, schoolBounds, supabase).catch(() => null)
       : Promise.resolve(null),
@@ -108,9 +123,58 @@ export default async function AttendancePage({ searchParams }: Props) {
   lessonWindow = lessonWindowParallel;
 
   const yearLessonIds = shell.lessons.map((l) => l.id);
-  const studentLinkedLessonIds = new Set(
-    (studentLinks.data ?? []).map((row) => row.lesson_id)
+  const yearGGradeIdsForStudent = new Set(
+    (shell.catalog.grades ?? [])
+      .filter((grade) => isYearGGradeName(grade.name))
+      .map((grade) => grade.id)
   );
+  const studentPlacement = params.studentId
+    ? shell.placements.find((row) => row.studentId === params.studentId)
+    : undefined;
+  const excludedStudentLessonIds = new Set(studentExclusions.map((row) => row.lesson_id));
+  const shellLessonById = new Map(shell.lessons.map((lesson) => [lesson.id, lesson]));
+  // Same keep-rule as the lesson roster: leftover automatic links to another class
+  // stay in the database, but they are not this student's lessons.
+  const keptStudentLinks = (studentLinks.data ?? []).filter((link) => {
+    if (excludedStudentLessonIds.has(link.lesson_id)) return false;
+    const lesson = shellLessonById.get(link.lesson_id);
+    if (!lesson) return false;
+    return lessonRosterKeepsLink(
+      link.assignment_type,
+      studentPlacement
+        ? {
+            class_id: studentPlacement.classId,
+            track_id: studentPlacement.trackId,
+            specialization_id: studentPlacement.specializationId,
+            secondary_specialization_id: studentPlacement.secondarySpecializationId,
+            grade_id: studentPlacement.gradeId,
+            is_psychology: studentPlacement.isPsychology,
+          }
+        : null,
+      {
+        id: lesson.id,
+        class_id: lesson.classId,
+        track_id: lesson.trackId,
+        specialization_id: lesson.specializationId,
+        billing_type: lesson.billing_type ?? "mandatory",
+        grade_id: lesson.gradeId ?? "",
+        for_psychology: lesson.for_psychology,
+        audience_kind: lesson.audience_kind,
+        audience: audienceForLesson(
+          {
+            id: lesson.id,
+            grade_id: lesson.gradeId,
+            class_id: lesson.classId,
+            track_id: lesson.trackId,
+            specialization_id: lesson.specializationId,
+          },
+          shell.audienceByLesson
+        ),
+      },
+      yearGGradeIdsForStudent
+    );
+  });
+  const studentLinkedLessonIds = new Set(keptStudentLinks.map((row) => row.lesson_id));
   const subjectMatchesLesson = (lesson: ShellLesson) => {
     if (!params.subject) return false;
     return (
@@ -492,9 +556,8 @@ export default async function AttendancePage({ searchParams }: Props) {
   if (params.lessonId) monthOccurrences = monthOccurrences.filter((o) => o.lessonId === params.lessonId);
   // Teacher or a specific lesson: show meetings even when the student is not assigned yet.
   if (params.studentId && !params.teacherId && !params.lessonId) {
-    const links = studentLinks.data ?? [];
     monthOccurrences = monthOccurrences.filter((o) =>
-      links.some(
+      keptStudentLinks.some(
         (la) =>
           la.lesson_id === o.lessonId && isDateInRange(o.date, la.start_date, la.end_date)
       )
@@ -895,7 +958,17 @@ export default async function AttendancePage({ searchParams }: Props) {
 
   if (params.studentId && lessonStudents.length === 0) {
     const one = allStudentsMap.get(params.studentId);
-    if (one && one.is_active !== false) {
+    const coversOpenLesson = Boolean(
+      selectedOcc &&
+        keptStudentLinks.some(
+          (la) =>
+            (selectedOcc.linkedLessonIds ?? [selectedOcc.lessonId]).includes(la.lesson_id) &&
+            isDateInRange(selectedOcc.date, la.start_date, la.end_date)
+        )
+    );
+    // Teacher + student may mark a lesson before the backfill assignment exists.
+    // Student-only search must not put her on a class she does not belong to.
+    if (one && one.is_active !== false && (params.teacherId || coversOpenLesson)) {
       lessonStudents = [one];
     }
   }
@@ -983,7 +1056,7 @@ export default async function AttendancePage({ searchParams }: Props) {
     isManual?: boolean;
   }> = [];
   if (browseSheetActive) {
-    const studentCoverLinks = studentLinks.data ?? [];
+    const studentCoverLinks = keptStudentLinks;
     const sheetLessonSet = new Set(
       browseLessonId ? [browseLessonId] : yearSheetLessonIds
     );
@@ -1269,7 +1342,7 @@ export default async function AttendancePage({ searchParams }: Props) {
         selectedLessonOccurrences={selectedLessonOccurrences}
         allStudents={allStudents.map((s) => ({ id: s.id, full_name: s.full_name }))}
         monthOccurrences={openMonthOccurrences.map((o) => ({ id: o.id, date: o.date }))}
-        studentLessonIds={[...new Set((studentLinks.data ?? []).map((row) => row.lesson_id))]}
+        studentLessonIds={[...studentLinkedLessonIds]}
         dayOccurrences={dayBlocks.map((o) => {
           const multiLessonMerge = (o.linkedLessonIds?.length ?? 0) > 1;
           return {
