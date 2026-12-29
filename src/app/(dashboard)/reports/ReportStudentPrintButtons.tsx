@@ -31,7 +31,77 @@ export function ReportStudentPrintButtons({
     ? cardPrint.query.replace(/(?:^|&)noteId=[^&]*/g, "").replace(/^&/, "")
     : "personalNote=0";
 
-  function printCardInPlace(href: string) {
+  const printCardInPlace = (href: string) => printStudentCardInPlace(href, setPrinting);
+
+  return (
+    <div className="flex flex-col items-start gap-0.5 print:hidden">
+      <button
+        type="button"
+        className="whitespace-nowrap font-caption text-caption text-primary hover:underline disabled:opacity-50"
+        title={`הדפסת דוח רגיל · ${studentName}`}
+        disabled={printing}
+        onClick={() => printCardInPlace(cardHref)}
+      >
+        {printing ? "מדפיסה…" : "דוח רגיל"}
+      </button>
+      <button
+        type="button"
+        className="whitespace-nowrap font-caption text-caption text-primary hover:underline"
+        title={`הדפסת דוח מפורט · ${studentName}`}
+        onClick={() => cardPrint?.printStudentDetail(studentId)}
+      >
+        דוח מפורט
+      </button>
+      <button
+        type="button"
+        className="whitespace-nowrap font-caption text-caption text-primary hover:underline"
+        title={`הערת הדפסה · ${studentName}`}
+        onClick={() => setNoteOpen((open) => !open)}
+      >
+        הערה הדפסה
+      </button>
+      {cardPrint ? (
+        <button
+          type="button"
+          className="whitespace-nowrap font-caption text-caption text-primary hover:underline"
+          title={`הדפסה עם סינון · ${studentName}`}
+          onClick={() => cardPrint.openStudentFilter(studentId, studentName)}
+        >
+          הדפסה עם סינון
+        </button>
+      ) : null}
+      {noteOpen ? (
+        <select
+          className="max-w-[9rem] rounded border border-outline-variant/50 bg-surface-container-lowest px-1 py-0.5 text-caption text-on-surface"
+          defaultValue=""
+          aria-label={`בחרי הערת הדפסה · ${studentName}`}
+          onChange={(event) => {
+            const noteId = event.target.value;
+            if (!noteId) return;
+            printCardInPlace(
+              `/students/${studentId}?${notePrintQuery}&noteId=${encodeURIComponent(noteId)}`
+            );
+          }}
+        >
+          <option value="">בחרי הערה…</option>
+          {notes.map((note) => (
+            <option key={note.id} value={note.id}>
+              {note.label}
+              {NOTE_KIND_LABEL[note.kind] ? ` · ${NOTE_KIND_LABEL[note.kind]}` : ""}
+            </option>
+          ))}
+        </select>
+      ) : null}
+      {noteOpen && notes.length === 0 ? (
+        <Link href="/settings?tab=printNotes" className="text-caption text-primary underline">
+          הוסיפי בהגדרות
+        </Link>
+      ) : null}
+    </div>
+  );
+}
+
+export function printStudentCardInPlace(href: string, setPrinting: (on: boolean) => void) {
     setPrinting(true);
     const frame = document.createElement("iframe");
     frame.title = "הדפסת דוח";
@@ -97,62 +167,4 @@ export function ReportStudentPrintButtons({
     frame.addEventListener("error", () => fail("הכרטיס לא נפתח להדפסה."));
     frame.src = href;
     document.body.appendChild(frame);
-  }
-
-  return (
-    <div className="flex flex-col items-start gap-0.5 print:hidden">
-      <button
-        type="button"
-        className="whitespace-nowrap font-caption text-caption text-primary hover:underline disabled:opacity-50"
-        title={`הדפסת דוח רגיל · ${studentName}`}
-        disabled={printing}
-        onClick={() => printCardInPlace(cardHref)}
-      >
-        {printing ? "מדפיסה…" : "דוח רגיל"}
-      </button>
-      <button
-        type="button"
-        className="whitespace-nowrap font-caption text-caption text-primary hover:underline"
-        title={`הדפסת דוח מפורט · ${studentName}`}
-        onClick={() => cardPrint?.printStudentDetail(studentId)}
-      >
-        דוח מפורט
-      </button>
-      <button
-        type="button"
-        className="whitespace-nowrap font-caption text-caption text-primary hover:underline"
-        title={`הערת הדפסה · ${studentName}`}
-        onClick={() => setNoteOpen((open) => !open)}
-      >
-        הערה הדפסה
-      </button>
-      {noteOpen ? (
-        <select
-          className="max-w-[9rem] rounded border border-outline-variant/50 bg-surface-container-lowest px-1 py-0.5 text-caption text-on-surface"
-          defaultValue=""
-          aria-label={`בחרי הערת הדפסה · ${studentName}`}
-          onChange={(event) => {
-            const noteId = event.target.value;
-            if (!noteId) return;
-            printCardInPlace(
-              `/students/${studentId}?${notePrintQuery}&noteId=${encodeURIComponent(noteId)}`
-            );
-          }}
-        >
-          <option value="">בחרי הערה…</option>
-          {notes.map((note) => (
-            <option key={note.id} value={note.id}>
-              {note.label}
-              {NOTE_KIND_LABEL[note.kind] ? ` · ${NOTE_KIND_LABEL[note.kind]}` : ""}
-            </option>
-          ))}
-        </select>
-      ) : null}
-      {noteOpen && notes.length === 0 ? (
-        <Link href="/settings?tab=printNotes" className="text-caption text-primary underline">
-          הוסיפי בהגדרות
-        </Link>
-      ) : null}
-    </div>
-  );
 }

@@ -1,6 +1,7 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { printStudentCardInPlace } from "./ReportStudentPrintButtons";
 import Link from "@/components/ui/Link";
 import { PrintButton } from "@/components/ui/PrintButton";
 import { AutoPrint } from "@/components/print/AutoPrint";
@@ -114,6 +115,19 @@ export function ReportPrintOptions({
   const printMode = cardPrint?.printMode ?? localPrintMode;
   const setPrintMode = cardPrint?.setPrintMode ?? setLocalPrintMode;
   const [hiddenDetailLessonIds, setHiddenDetailLessonIds] = useState<string[]>([]);
+  const panelRef = useRef<HTMLDivElement>(null);
+  const [studentPrinting, setStudentPrinting] = useState(false);
+  const filterStudent = cardPrint?.filterStudent ?? null;
+  const filterKey = filterStudent ? `${filterStudent.id}:${filterStudent.nonce}` : "";
+
+  useEffect(() => {
+    if (!filterKey) return;
+    setPanelOpen(true);
+    const frame = requestAnimationFrame(() => {
+      panelRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+    });
+    return () => window.cancelAnimationFrame(frame);
+  }, [filterKey]);
 
   const lessonIdsKey = lessons.map((lesson) => lesson.id).join("|");
   useEffect(() => {
@@ -167,7 +181,48 @@ export function ReportPrintOptions({
   return (
     <>
       <style media="print">{css}</style>
-      <div className="print:hidden rounded-xl border border-outline-variant/40 bg-secondary-container/20 shadow-tactile-sm">
+      <div
+        ref={panelRef}
+        className="print:hidden scroll-mt-24 rounded-xl border border-outline-variant/40 bg-secondary-container/20 shadow-tactile-sm"
+      >
+        {cardPrint && filterStudent ? (
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-t-xl border-b border-primary/20 bg-primary/10 px-3 py-2">
+            <div className="min-w-0">
+              <p className="font-label-md text-label-md font-semibold text-primary">
+                הדפסה עם סינון · {filterStudent.name}
+              </p>
+              <p className="font-caption text-caption text-on-surface-variant">
+                הסירי סימון מ«אחוזי נוכחות» או משיעור שלא יודפס, ואז הדפיסי את הדוח של התלמידה.
+              </p>
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                disabled={studentPrinting}
+                className="inline-flex items-center gap-1.5 rounded-lg bg-primary px-3 py-1.5 font-label-md text-label-md font-semibold text-white shadow-tactile-sm hover:bg-primary-container disabled:opacity-50"
+                onClick={() =>
+                  printStudentCardInPlace(
+                    `/students/${filterStudent.id}?${cardPrint.query}`,
+                    setStudentPrinting
+                  )
+                }
+              >
+                <Icon name="print" className="text-[18px]" />
+                {studentPrinting ? "מדפיסה…" : "הדפיסי לתלמידה"}
+              </button>
+              <button
+                type="button"
+                className="rounded-lg border border-outline-variant/50 px-3 py-1.5 font-caption text-caption text-primary"
+                onClick={() => {
+                  cardPrint.closeStudentFilter();
+                  setPanelOpen(false);
+                }}
+              >
+                סגירה
+              </button>
+            </div>
+          </div>
+        ) : null}
         <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2">
           <div className="flex min-w-0 items-center gap-2">
             <button

@@ -53,6 +53,7 @@
 - **שיבוץ מתחילת השנה:** ליד ההעברה הרגילה אפשר לשבץ תלמידה מחדש מתחילת השנה. נמחקים רק שיבוצי השנה הפעילה שלה, אחרי אזהרה. פירוט: [`.cursor/rules/year-start-placement-rewrite.mdc`](.cursor/rules/year-start-placement-rewrite.mdc).
 - **ניקוי שיוכים מתחילת השנה:** «שבצי מתחילת השנה» נמצא מתחת ל«בצע העברה» ומוחק גם שיוכי שיעור אוטומטיים ישנים שלא מתאימים. פירוט: [`.cursor/rules/year-start-placement-lesson-cleanup.mdc`](.cursor/rules/year-start-placement-lesson-cleanup.mdc).
 - **חזרה לדוחות:** כרטיס תלמידה שנפתח מהדוחות חוזר לאותו דוח, ו«הדפסת דוח» נראה ככפתור. פירוט: [`.cursor/rules/report-back-and-print-button.mdc`](.cursor/rules/report-back-and-print-button.mdc).
+- **הדפסה עם סינון משורה:** «הדפסה עם סינון» בשורת תלמידה פותח את חלונית ההדפסה למעלה עבור אותה תלמידה. פירוט: [`.cursor/rules/report-row-filtered-print.mdc`](.cursor/rules/report-row-filtered-print.mdc).
 - **הדפסת דוחות:** שולי צד צרים. שם שיעור בלי יום/שעה, עם שם מורה. בכרטיס תלמידה אפשר לבחור אם להדפיס הערה אישית. פירוט: [`.cursor/rules/reports-print.mdc`](.cursor/rules/reports-print.mdc).
 - **עיצוב הדפסה:** טבלה ברורה ברוחב הדף, קיבוץ עם צירופים מיושרים, שוליים צרים. פירוט: [`.cursor/rules/print-design.mdc`](.cursor/rules/print-design.mdc) ו-[`.cursor/skills/print-design/SKILL.md`](.cursor/skills/print-design/SKILL.md).
 - **דוח רגיל מודפס:** לוגו גדול יותר, הערה בלי המילה «הערה», קיבוץ בלי שם מורה, אחוז וסטטוס כתא טבלה. דוח מפורט לפי שם שיעור ואז תאריך. פירוט: [`.cursor/rules/report-print-regular-layout.mdc`](.cursor/rules/report-print-regular-layout.mdc).

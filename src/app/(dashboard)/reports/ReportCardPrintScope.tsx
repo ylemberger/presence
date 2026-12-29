@@ -27,6 +27,9 @@ type CardPrintScope = {
   setPrintMode: (mode: "regular" | "detail") => void;
   printStudentId: string | null;
   printStudentDetail: (studentId: string) => void;
+  filterStudent: { id: string; name: string; nonce: number } | null;
+  openStudentFilter: (studentId: string, studentName: string) => void;
+  closeStudentFilter: () => void;
 };
 
 const CardPrintContext = createContext<CardPrintScope | null>(null);
@@ -45,6 +48,7 @@ export function ReportCardPrintProvider({
   const [printMode, setPrintMode] = useState<"regular" | "detail">(initialPrintMode);
   const [printStudentId, setPrintStudentId] = useState<string | null>(null);
   const [printNonce, setPrintNonce] = useState(0);
+  const [filterStudent, setFilterStudent] = useState<CardPrintScope["filterStudent"]>(null);
   const [ready, setReady] = useState(false);
   const restoreModeRef = useRef(initialPrintMode);
 
@@ -111,8 +115,12 @@ export function ReportCardPrintProvider({
         setPrintStudentId(studentId);
         setPrintNonce((nonce) => nonce + 1);
       },
+      filterStudent,
+      openStudentFilter: (id, name) =>
+        setFilterStudent((prev) => ({ id, name, nonce: (prev?.nonce ?? 0) + 1 })),
+      closeStudentFilter: () => setFilterStudent(null),
     }),
-    [fields, sections, hiddenLessonIds, noteId, printMode, printStudentId]
+    [fields, sections, hiddenLessonIds, noteId, printMode, printStudentId, filterStudent]
   );
   return <CardPrintContext.Provider value={value}>{children}</CardPrintContext.Provider>;
 }
