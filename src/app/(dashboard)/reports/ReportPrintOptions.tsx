@@ -169,10 +169,10 @@ export function ReportPrintOptions({
       <style media="print">{css}</style>
       <div className="print:hidden rounded-xl border border-outline-variant/40 bg-secondary-container/20 shadow-tactile-sm">
         <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2">
-          <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2">
+          <div className="flex min-w-0 items-center gap-2">
             <button
               type="button"
-              className="inline-flex items-center gap-1.5 rounded-lg bg-primary px-3 py-1.5 font-label-md text-label-md font-semibold text-white shadow-tactile-sm transition-colors hover:bg-primary-container active:translate-y-px"
+              className="inline-flex shrink-0 items-center gap-2 rounded-lg bg-primary px-4 py-2 font-label-md text-label-md font-semibold text-white shadow-tactile-sm transition-colors hover:bg-primary-container active:translate-y-px"
               aria-expanded={panelOpen}
               onClick={() => setPanelOpen((v) => !v)}
             >
@@ -184,7 +184,7 @@ export function ReportPrintOptions({
               />
             </button>
             {selectedLabel ? (
-              <span className="truncate font-caption text-caption font-normal text-on-surface-variant">
+              <span className="truncate font-caption text-caption text-on-surface-variant">
                 {selectedLabel}
               </span>
             ) : null}

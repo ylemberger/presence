@@ -24,7 +24,7 @@ import { calcUnitForLesson, fetchAttendancePools } from "@/lib/attendance/pools"
 import { LeaveStudentButton } from "./LeaveStudentButton";
 import { StudentEditDetails } from "./StudentEditDetails";
 import { StudentDetailForms } from "./StudentDetailForms";
-import { reportReturnHref } from "@/lib/ui/report-return";
+import { reportReturnHref } from "@/lib/ui/workspace-tabs";
 import { StudentLessonAssignments } from "./StudentLessonAssignments";
 import { StudentPersonalNote } from "./StudentPersonalNote";
 import { FillAttendanceTarget } from "./FillAttendanceTarget";
@@ -118,7 +118,6 @@ export default async function StudentDetailPage({ params, searchParams }: Props)
   }
 
   const { id } = params;
-  const backToReport = reportReturnHref(searchParams?.fromReport);
 
   const [{ data: student }, { data: assignmentRows }] = await Promise.all([
     supabase.from("students").select("*").eq("id", id).single(),
@@ -839,6 +838,8 @@ export default async function StudentDetailPage({ params, searchParams }: Props)
         .join(" · ")
     : activeYear?.name;
 
+  const backToReport = reportReturnHref(searchParams?.fromReport);
+
   return (
     <div className="print-sheet flex flex-col gap-gutter print:gap-2">
       <StudentCardPrintControls
@@ -869,7 +870,7 @@ export default async function StudentDetailPage({ params, searchParams }: Props)
         className="print:hidden inline-flex w-fit items-center gap-1 font-label-md text-label-md text-primary hover:underline"
       >
         <Icon name="arrow_back" className="text-[18px]" />
-        {backToReport ? "חזרה לדוח" : "חזרה לתלמידות"}
+        {backToReport ? "חזרה לדוחות" : "חזרה לתלמידות"}
       </Link>
       {/* Student Header Profile Card — bento hero with top accent */}
       <section

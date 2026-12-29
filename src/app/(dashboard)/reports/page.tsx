@@ -39,7 +39,7 @@ import { formatLessonHours } from "@/lib/lessons/hours";
 import { formatSubjectLessonLabel } from "@/lib/lessons/subject-label";
 import { audienceForLesson, audienceMapFromRows } from "@/lib/lessons/autoAssign";
 import { compareByFamilyName } from "@/lib/students/sort";
-import { studentCardFromReportHref } from "@/lib/ui/report-return";
+import { studentCardFromReportHref } from "@/lib/ui/workspace-tabs";
 
 interface Props {
   searchParams: {
@@ -177,7 +177,6 @@ function buildStudentDetailHref(
 
 export default async function ReportsPage({ searchParams }: Props) {
   const params = searchParams;
-  const currentReportHref = buildReportHref(params);
   const activeYear = await getActiveAcademicYear();
   const supabase = await createClient();
 
@@ -1304,7 +1303,7 @@ export default async function ReportsPage({ searchParams }: Props) {
                         className="flex items-center justify-between gap-2 py-2 first:pt-0 last:pb-0"
                       >
                         <Link
-                          href={studentCardFromReportHref(r.studentId, currentReportHref)}
+                          href={studentCardFromReportHref(r.studentId, buildReportHref(params))}
                           className="flex min-w-0 items-center gap-2 text-label-md text-primary hover:underline"
                         >
                           <span className="w-4 text-caption text-on-surface-variant">
@@ -1377,7 +1376,10 @@ export default async function ReportsPage({ searchParams }: Props) {
               {reportRows.map((row) => (
                 <TableRow key={row.studentId}>
                   <TableCell compact className="font-medium text-primary" data-print-scol="student">
-                    <Link href={studentCardFromReportHref(row.studentId, currentReportHref)} className="hover:underline">
+                    <Link
+                      href={studentCardFromReportHref(row.studentId, buildReportHref(params))}
+                      className="hover:underline"
+                    >
                       {row.studentName}
                     </Link>
                   </TableCell>

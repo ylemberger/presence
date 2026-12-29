@@ -9,8 +9,7 @@ import { createClient } from "@/lib/supabase/client";
 import { Icon } from "@/components/ui/Icon";
 import { UserAvatar } from "@/components/layout/UserAvatar";
 import { useWorkspace } from "@/components/layout/WorkspaceTabs";
-import { openWorkspaceWindow } from "@/lib/ui/workspace-tabs";
-import { isStudentCardFromReport } from "@/lib/ui/report-return";
+import { openWorkspaceWindow, workspaceSection } from "@/lib/ui/workspace-tabs";
 
 interface SidebarProps {
   activeYearName?: string;
@@ -63,10 +62,10 @@ export function Sidebar({
   const pathname = usePathname();
   const router = useRouter();
   const workspace = useWorkspace();
-  const activeTabHref = workspace?.tabs.find((tab) => tab.id === workspace.activeId)?.href ?? "";
+  const activeTabHref = workspace?.tabs.find((tab) => tab.id === workspace.activeId)?.href;
   const activePath =
-    activeTabHref.split("?")[0] === pathname && isStudentCardFromReport(activeTabHref)
-      ? "/reports"
+    activeTabHref && activeTabHref.split("?")[0] === pathname
+      ? workspaceSection(activeTabHref)
       : pathname;
   const [pendingHref, setPendingHref] = useState<string | null>(null);
   const [collapsed, setCollapsed] = useState(false);

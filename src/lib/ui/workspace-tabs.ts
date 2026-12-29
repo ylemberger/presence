@@ -1,5 +1,4 @@
 import { NAV_ITEMS } from "@/lib/constants";
-import { isStudentCardFromReport } from "@/lib/ui/report-return";
 
 export const WORKSPACE_STORAGE_KEY = "presence-workspace-tabs";
 export const WORKSPACE_TAB_LIMIT = 8;
@@ -21,8 +20,49 @@ export function workspaceHref(pathname: string, search: string): string {
   return query ? `${path}?${query}` : path;
 }
 
+const REPORT_RETURN_KEYS = [
+  "gradeId",
+  "classId",
+  "trackId",
+  "specializationId",
+  "teacherId",
+  "subject",
+  "studentId",
+  "minAbsence",
+  "ruleId",
+  "chetz",
+  "lessonId",
+  "occurrenceId",
+] as const;
+
+/** Student card opened from reports, remembering that report's filters. */
+export function studentCardFromReportHref(studentId: string, reportHref: string): string {
+  const query = reportHref.split("?")[1] ?? "";
+  const params = new URLSearchParams({ fromReport: query || "run=1" });
+  return `/students/${studentId}?${params.toString()}`;
+}
+
+/** Rebuilds a reports URL from the remembered filters. Only known report filters pass. */
+export function reportReturnHref(value: unknown): string | null {
+  if (typeof value !== "string" || !value || value.length > 2000) return null;
+  const source = new URLSearchParams(value);
+  const target = new URLSearchParams();
+  for (const key of REPORT_RETURN_KEYS) {
+    const item = source.get(key);
+    if (item && item.length <= 200) target.set(key, item);
+  }
+  target.set("run", "1");
+  return `/reports?${target.toString()}`;
+}
+
+function isCardFromReport(href: string): boolean {
+  const [path, query = ""] = href.split("?");
+  if (!/^\/students\/[^/]+$/.test(path)) return false;
+  return new URLSearchParams(query).has("fromReport");
+}
+
 export function workspaceSection(href: string): string {
-  if (isStudentCardFromReport(href)) return "/reports";
+  if (isCardFromReport(href)) return "/reports";
   const path = (href.split("?")[0] || "/").replace(/\/+$/, "") || "/";
   if (path === "/") return "/";
   const first = path.split("/").filter(Boolean)[0];
@@ -31,7 +71,7 @@ export function workspaceSection(href: string): string {
 
 export function workspaceTitle(href: string): string {
   const path = href.split("?")[0] || "/";
-  if (isStudentCardFromReport(href)) return `${workspaceTitle("/reports")} · כרטיס תלמידה`;
+  if (isCardFromReport(href)) return "דוחות · כרטיס תלמידה";
   if (/^\/students\/[^/]+$/.test(path)) return "כרטיס תלמידה";
   if (/^\/teachers\/[^/]+$/.test(path)) return "כרטיס מורה";
   const section = workspaceSection(path);
