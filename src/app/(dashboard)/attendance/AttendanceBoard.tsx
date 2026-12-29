@@ -2406,6 +2406,7 @@ export function AttendanceBoard({
               ) : null}
               {studentId && canWrite ? (
                 <YearStartPlacementForm
+                  key={studentId}
                   studentId={studentId}
                   yearId={yearId}
                   grades={grades}

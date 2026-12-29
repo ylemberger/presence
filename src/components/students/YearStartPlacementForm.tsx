@@ -20,6 +20,58 @@ export type YearStartPlacement = {
   is_psychology: boolean;
 };
 
+export const YEAR_START_WARNING =
+  "שיבוץ מתחילת השנה:\n\n" +
+  "• כל שיבוצי התלמידה בשנה הפעילה יימחקו מהמסד, וייכתב שיבוץ אחד מתחילת השנה.\n" +
+  "• כל השיוכים האוטומטיים שלה לשיעורים שלא מתאימים לשיבוץ הזה יימחקו לגמרי, כולל שיוכים ישנים שכבר נסגרו.\n" +
+  "• סימוני הנוכחות שלה בשיעורים האלה יימחקו.\n\n" +
+  "שיוך ידני נשאר. תלמידות אחרות ושנים אחרות לא יושפעו. להמשיך?";
+
+export function validateYearStartPlacement(placement: YearStartPlacement): string | null {
+  if (!placement.grade_id || !placement.class_id || !placement.track_id) {
+    return "יש לבחור שכבה, כיתה ומסלול";
+  }
+  if (placement.secondary_specialization_id && !placement.specialization_id) {
+    return "אי אפשר לבחור התמחות נוספת בלי התמחות ראשית";
+  }
+  if (
+    placement.secondary_specialization_id &&
+    placement.secondary_specialization_id === placement.specialization_id
+  ) {
+    return "התמחות נוספת חייבת להיות שונה מההתמחות הראשית";
+  }
+  return null;
+}
+
+export async function submitYearStartPlacement(
+  studentId: string,
+  yearId: string,
+  placement: YearStartPlacement,
+  requestedStart?: string
+): Promise<{ error: string } | { message: string }> {
+  try {
+    const fd = new FormData();
+    fd.set("student_id", studentId);
+    fd.set("academic_year_id", yearId);
+    fd.set("grade_id", placement.grade_id);
+    fd.set("class_id", placement.class_id);
+    fd.set("track_id", placement.track_id);
+    fd.set("specialization_id", placement.specialization_id ?? "");
+    fd.set("secondary_specialization_id", placement.secondary_specialization_id ?? "");
+    if (placement.is_psychology) fd.set("is_psychology", "on");
+    if (requestedStart) fd.set("start_date", requestedStart);
+    const result = await rewriteStudentPlacementFromYearStartAction(fd);
+    if ("error" in result && result.error) return { error: result.error };
+    if (!("success" in result) || !result.success) return { error: "שינוי השיבוץ נכשל." };
+    return {
+      message: `השיבוץ נשמר מתחילת השנה. הוסרו ${result.removedLessonLinks} שיוכי שיעור ישנים ו־${result.deletedAttendance} סימוני נוכחות.`,
+    };
+  } catch (err) {
+    const message = err instanceof Error ? err.message : "";
+    return { error: /[\u0590-\u05FF]/.test(message) ? message : "שינוי השיבוץ נכשל. רענני ונסי שוב." };
+  }
+}
+
 export function YearStartPlacementForm({
   studentId,
   yearId,
@@ -39,6 +91,7 @@ export function YearStartPlacementForm({
 }) {
   const { canWrite } = useAccess();
   const router = useRouter();
+  const [open, setOpen] = useState(false);
   const [gradeId, setGradeId] = useState(current?.grade_id ?? "");
   const [classId, setClassId] = useState(current?.class_id ?? "");
   const [trackId, setTrackId] = useState(current?.track_id ?? "");
@@ -47,7 +100,7 @@ export function YearStartPlacementForm({
   const [psychology, setPsychology] = useState(Boolean(current?.is_psychology));
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const [saved, setSaved] = useState(false);
+  const [saved, setSaved] = useState<string | null>(null);
 
   useEffect(() => {
     setGradeId(current?.grade_id ?? "");
@@ -81,130 +134,134 @@ export function YearStartPlacementForm({
 
   async function submit() {
     setError(null);
-    setSaved(false);
-    if (!gradeId || !classId || !trackId) {
-      setError("יש לבחור שכבה, כיתה ומסלול");
+    setSaved(null);
+    const placement: YearStartPlacement = {
+      grade_id: gradeId,
+      class_id: classId,
+      track_id: trackId,
+      specialization_id: specId || null,
+      secondary_specialization_id: secondarySpecId || null,
+      is_psychology: psychology,
+    };
+    const invalid = validateYearStartPlacement(placement);
+    if (invalid) {
+      setError(invalid);
       return;
     }
-    if (secondarySpecId && !specId) {
-      setError("אי אפשר לבחור התמחות נוספת בלי התמחות ראשית");
-      return;
-    }
-    const ok = window.confirm(
-      "שיבוץ מתחילת השנה: כל שיבוצי התלמידה בשנה הפעילה יימחקו מהמסד, וייכתב שיבוץ אחד מתחילת השנה. שיעורים אוטומטיים שלא מתאימים ייסגרו, וסימוני הנוכחות שלה בשיעורים האלה מתחילת השנה יימחקו. שיוך ידני נשאר. תלמידות אחרות ושנים אחרות לא יושפעו. להמשיך?"
-    );
-    if (!ok) return;
+    if (!window.confirm(YEAR_START_WARNING)) return;
     setBusy(true);
-    try {
-      const fd = new FormData();
-      fd.set("student_id", studentId);
-      fd.set("academic_year_id", yearId);
-      fd.set("grade_id", gradeId);
-      fd.set("class_id", classId);
-      fd.set("track_id", trackId);
-      fd.set("specialization_id", specId);
-      fd.set("secondary_specialization_id", secondarySpecId);
-      if (psychology) fd.set("is_psychology", "on");
-      const result = await rewriteStudentPlacementFromYearStartAction(fd);
-      if (result && "error" in result && result.error) {
-        setError(result.error);
-        return;
-      }
-      setSaved(true);
-      router.refresh();
-    } catch (err) {
-      const message = err instanceof Error ? err.message : "";
-      setError(/[\u0590-\u05FF]/.test(message) ? message : "שינוי השיבוץ נכשל. לא נשמר.");
-    } finally {
-      setBusy(false);
+    const result = await submitYearStartPlacement(studentId, yearId, placement);
+    setBusy(false);
+    if ("error" in result) {
+      setError(result.error);
+      return;
     }
+    setSaved(result.message);
+    router.refresh();
   }
 
   return (
-    <div className="mt-4 border-t border-outline-variant/50 pt-4">
-      <p className="mb-3 font-label-md text-label-md text-primary">שיבוץ מתחילת השנה</p>
-      <p className="mb-3 font-caption text-caption text-on-surface-variant">
-        כותב שיבוץ אחד מתחילת השנה, ומוחק את שאר שיבוצי התלמידה בשנה הפעילה. ההעברה הרגילה לפי תאריך נשארת.
-      </p>
-      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-        <Combobox
-          label="שכבה"
-          required
-          value={gradeId}
-          onChange={(v) => {
-            setSaved(false);
-            setGradeId(v);
-            setClassId("");
-          }}
-          options={gradeOptions.map((g) => ({ value: g.id, label: g.name }))}
-          emptyLabel="בחרי"
-        />
-        <Combobox
-          label="כיתה"
-          required
-          value={classId}
-          onChange={(v) => {
-            setSaved(false);
-            setClassId(v);
-            const selected = classes.find((c) => c.id === v);
-            if (selected?.grade_id) setGradeId(selected.grade_id);
-          }}
-          options={classOptions}
-          emptyLabel={classOptions.length ? "בחרי" : "אין כיתות בהגדרות"}
-        />
-        <Combobox
-          label="מסלול"
-          required
-          value={trackId}
-          onChange={(v) => {
-            setSaved(false);
-            setTrackId(v);
-          }}
-          options={tracks.map((t) => ({ value: t.id, label: t.name }))}
-          emptyLabel="בחרי"
-        />
-        <Combobox
-          label="התמחות"
-          value={specId}
-          onChange={(v) => {
-            setSaved(false);
-            setSpecId(v);
-            if (!v) setSecondarySpecId("");
-          }}
-          options={specializations.map((s) => ({ value: s.id, label: s.name }))}
-          emptyLabel={specializations.length ? "ללא" : "אין התמחויות בהגדרות"}
-        />
-        <Combobox
-          label="התמחות נוספת"
-          value={secondarySpecId}
-          onChange={(v) => {
-            setSaved(false);
-            setSecondarySpecId(v);
-          }}
-          options={specializations.map((s) => ({ value: s.id, label: s.name }))}
-          emptyLabel="ללא"
-        />
-      </div>
-      <label className="mt-3 flex items-center gap-2 font-label-md text-label-md text-on-surface">
-        <input
-          type="checkbox"
-          checked={psychology}
-          onChange={(e) => {
-            setSaved(false);
-            setPsychology(e.target.checked);
-          }}
-          className="rounded border-outline-variant"
-        />
-        פסיכולוגיה
-      </label>
-      <Button type="button" className="mt-3 w-full" disabled={busy} onClick={() => void submit()}>
-        {busy ? "מבצעת…" : saved ? "נשמר" : "שבצי מתחילת השנה"}
+    <div className="mb-2 rounded-md border border-outline-variant/50 px-2.5 py-2 print:hidden">
+      <Button
+        type="button"
+        size="sm"
+        variant="outline"
+        aria-expanded={open}
+        onClick={() => setOpen((v) => !v)}
+      >
+        {open ? "סגרי שיבוץ מתחילת השנה" : "שיבוץ מתחילת השנה"}
       </Button>
-      {error && (
-        <p className="mt-3 rounded-lg bg-error-container/60 px-3 py-2 font-body-sm text-body-sm text-on-error-container">
-          {error}
-        </p>
-      )}
+      {open ? (
+        <div className="mt-3">
+          <p className="mb-3 font-caption text-caption text-on-surface-variant">
+            כותב שיבוץ אחד מתחילת השנה, ומוחק את שאר שיבוצי התלמידה ואת שיוכי השיעורים הישנים שלה בשנה הפעילה.
+          </p>
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <Combobox
+              label="שכבה"
+              required
+              value={gradeId}
+              onChange={(v) => {
+                setSaved(null);
+                setGradeId(v);
+                setClassId("");
+              }}
+              options={gradeOptions.map((g) => ({ value: g.id, label: g.name }))}
+              emptyLabel="בחרי"
+            />
+            <Combobox
+              label="כיתה"
+              required
+              value={classId}
+              onChange={(v) => {
+                setSaved(null);
+                setClassId(v);
+                const selected = classes.find((c) => c.id === v);
+                if (selected?.grade_id) setGradeId(selected.grade_id);
+              }}
+              options={classOptions}
+              emptyLabel={classOptions.length ? "בחרי" : "אין כיתות בהגדרות"}
+            />
+            <Combobox
+              label="מסלול"
+              required
+              value={trackId}
+              onChange={(v) => {
+                setSaved(null);
+                setTrackId(v);
+              }}
+              options={tracks.map((t) => ({ value: t.id, label: t.name }))}
+              emptyLabel="בחרי"
+            />
+            <Combobox
+              label="התמחות"
+              value={specId}
+              onChange={(v) => {
+                setSaved(null);
+                setSpecId(v);
+                if (!v) setSecondarySpecId("");
+              }}
+              options={specializations.map((s) => ({ value: s.id, label: s.name }))}
+              emptyLabel={specializations.length ? "ללא" : "אין התמחויות בהגדרות"}
+            />
+            <Combobox
+              label="התמחות נוספת"
+              value={secondarySpecId}
+              onChange={(v) => {
+                setSaved(null);
+                setSecondarySpecId(v);
+              }}
+              options={specializations.map((s) => ({ value: s.id, label: s.name }))}
+              emptyLabel="ללא"
+            />
+          </div>
+          <label className="mt-3 flex items-center gap-2 font-label-md text-label-md text-on-surface">
+            <input
+              type="checkbox"
+              checked={psychology}
+              onChange={(e) => {
+                setSaved(null);
+                setPsychology(e.target.checked);
+              }}
+              className="rounded border-outline-variant"
+            />
+            פסיכולוגיה
+          </label>
+          <Button type="button" className="mt-3 w-full" disabled={busy} onClick={() => void submit()}>
+            {busy ? "מבצעת…" : "שבצי מתחילת השנה"}
+          </Button>
+          {saved && (
+            <p className="mt-3 rounded-lg bg-attendance-present/10 px-3 py-2 font-body-sm text-body-sm text-attendance-present">
+              {saved}
+            </p>
+          )}
+          {error && (
+            <p className="mt-3 rounded-lg bg-error-container/60 px-3 py-2 font-body-sm text-body-sm text-on-error-container">
+              {error}
+            </p>
+          )}
+        </div>
+      ) : null}
     </div>
   );
 }

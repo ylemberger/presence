@@ -1836,3 +1836,169 @@ export async function refreshAutomaticLessonAssignmentsForStudent(
     closedLessonIds,
   };
 }
+
+/**
+ * Year-start rewrite only: plan removal of this student's leftover automatic
+ * lesson links in one year. Manual links are never part of the plan.
+ */
+export async function planYearStartLessonLinkCleanup(
+  studentId: string,
+  academicYearId: string,
+  placement: Placement,
+  yearStart: string,
+  db?: Supabase
+) {
+  const supabase = await dbOf(db);
+  const [links, lessons, audience, gradeRes] = await Promise.all([
+    loadAllRows<{
+      id: string;
+      student_id: string;
+      lesson_id: string;
+      start_date: string;
+      end_date: string | null;
+      assignment_type: string | null;
+    }>((from, to) =>
+      supabase
+        .from("student_lesson_assignments")
+        .select("id, student_id, lesson_id, start_date, end_date, assignment_type, lessons!inner(academic_year_id)")
+        .eq("student_id", studentId)
+        .eq("lessons.academic_year_id", academicYearId)
+        .order("id")
+        .range(from, to)
+    ),
+    loadAllRows<{
+      id: string;
+      class_id: string | null;
+      track_id: string | null;
+      specialization_id: string | null;
+      billing_type: string;
+      grade_id: string;
+      for_psychology: boolean | null;
+    }>((from, to) =>
+      supabase
+        .from("lessons")
+        .select("id, class_id, track_id, specialization_id, billing_type, grade_id, for_psychology")
+        .eq("academic_year_id", academicYearId)
+        .order("id")
+        .range(from, to)
+    ),
+    loadAllRows<AudienceRow>((from, to) =>
+      supabase
+        .from("lesson_audience")
+        .select("lesson_id, grade_id, class_id, track_id, specialization_id")
+        .order("id")
+        .range(from, to)
+    ),
+    supabase.from("grades").select("name").eq("id", placement.grade_id).maybeSingle(),
+  ]);
+  if (gradeRes.error) throw new Error(hebrewDbError(gradeRes.error, "לא ניתן לקרוא את השכבה"));
+  if (links.some((row) => row.student_id !== studentId)) {
+    throw new Error("נמצא שיוך שיעור שלא שייך לתלמידה הזו");
+  }
+
+  const placementForMatch: Placement = {
+    ...placement,
+    omitTrackAndSpecialization: isYearGGradeName(gradeRes.data?.name),
+  };
+  const audienceByLesson = new Map<string, AudienceRow[]>();
+  for (const row of audience) {
+    const list = audienceByLesson.get(row.lesson_id) ?? [];
+    list.push(row);
+    audienceByLesson.set(row.lesson_id, list);
+  }
+  const yearLessonIds = new Set(lessons.map((lesson) => lesson.id));
+  const matching = new Set(
+    lessons
+      .filter((lesson) =>
+        studentMatchesLesson(
+          placementForMatch,
+          withAudience(
+            { ...lesson, for_psychology: Boolean(lesson.for_psychology) },
+            audienceByLesson.get(lesson.id) ?? []
+          )
+        )
+      )
+      .map((lesson) => lesson.id)
+  );
+
+  const byLesson = new Map<string, typeof links>();
+  for (const row of links) {
+    if (!yearLessonIds.has(row.lesson_id)) continue;
+    const list = byLesson.get(row.lesson_id) ?? [];
+    list.push(row);
+    byLesson.set(row.lesson_id, list);
+  }
+
+  const removeIds: string[] = [];
+  const scrubLessonIds: string[] = [];
+  const reopen: Array<{ id: string; start_date: string }> = [];
+
+  for (const [lessonId, rows] of byLesson) {
+    const automatic = rows.filter((row) => row.assignment_type === "automatic");
+    if (automatic.length === 0) continue;
+    const manual = rows.filter((row) => row.assignment_type !== "automatic");
+
+    if (!matching.has(lessonId)) {
+      removeIds.push(...automatic.map((row) => row.id));
+      if (manual.length === 0) scrubLessonIds.push(lessonId);
+      continue;
+    }
+
+    if (manual.some((row) => !row.end_date)) {
+      removeIds.push(...automatic.map((row) => row.id));
+      continue;
+    }
+
+    const keep = automatic.find((row) => !row.end_date) ?? automatic[0];
+    removeIds.push(...automatic.filter((row) => row.id !== keep.id).map((row) => row.id));
+    const lastManualEnd = manual
+      .map((row) => String(row.end_date).slice(0, 10))
+      .sort()
+      .pop();
+    const floor = lastManualEnd && lastManualEnd >= yearStart ? addDays(lastManualEnd, 1) : yearStart;
+    const start = String(keep.start_date).slice(0, 10);
+    const nextStart = start < floor && (!lastManualEnd || start > lastManualEnd) ? start : floor;
+    if (keep.end_date || start !== nextStart) {
+      reopen.push({ id: keep.id, start_date: nextStart });
+    }
+  }
+
+  return { removeIds, scrubLessonIds, reopen };
+}
+
+export async function applyYearStartLessonLinkCleanup(
+  studentId: string,
+  plan: Awaited<ReturnType<typeof planYearStartLessonLinkCleanup>>,
+  db?: Supabase
+) {
+  const supabase = await dbOf(db);
+  for (const chunk of chunkIds(plan.removeIds)) {
+    const { error } = await supabase
+      .from("student_lesson_assignments")
+      .delete()
+      .eq("student_id", studentId)
+      .eq("assignment_type", "automatic")
+      .in("id", chunk);
+    if (error) throw new Error(hebrewDbError(error, "מחיקת שיוכי השיעורים הישנים נכשלה"));
+    const { data: left, error: checkError } = await supabase
+      .from("student_lesson_assignments")
+      .select("id")
+      .eq("student_id", studentId)
+      .in("id", chunk);
+    if (checkError || (left ?? []).length > 0) {
+      throw new Error("חלק משיוכי השיעורים הישנים עדיין במסד");
+    }
+  }
+  for (const row of plan.reopen) {
+    const { data, error } = await supabase
+      .from("student_lesson_assignments")
+      .update({ start_date: row.start_date, end_date: null })
+      .eq("id", row.id)
+      .eq("student_id", studentId)
+      .eq("assignment_type", "automatic")
+      .select("id");
+    if (error || (data ?? []).length !== 1) {
+      throw new Error(hebrewDbError(error, "עדכון שיוך השיעור מתחילת השנה נכשל"));
+    }
+  }
+}

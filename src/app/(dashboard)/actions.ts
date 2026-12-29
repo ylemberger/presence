@@ -43,6 +43,8 @@ import {
   coverOpenLessonLinksFromEarliestOccurrence,
   lessonMismatchMessage,
   refreshAutomaticLessonAssignmentsForStudent,
+  planYearStartLessonLinkCleanup,
+  applyYearStartLessonLinkCleanup,
   narrowWholeGradeLessonToClass,
   refreshAutomaticAssignmentsForLesson,
 } from "@/lib/lessons/autoAssign";
@@ -2022,6 +2024,7 @@ export async function transferStudentAction(formData: FormData) {
       return {
         error:
           "לא בוצע שינוי. בחרי כיתה, מסלול, התמחות (או «ללא»), פסיכולוגיה — או תאריך העברה אחר.",
+        code: "unchanged" as const,
       };
     }
 
@@ -2236,7 +2239,7 @@ export async function rewriteStudentPlacementFromYearStartAction(formData: FormD
     .map((row) => String(row.start_date ?? "").slice(0, 10))
     .filter((day) => /^\d{4}-\d{2}-\d{2}$/.test(day) && day >= schoolBounds.start && day <= schoolBounds.end)
     .sort();
-  const yearStart = rangeStarts[0] || schoolBounds.start;
+  const rangeStart = rangeStarts[0] || schoolBounds.start;
 
   const existing = await fetchAllPages<YearAssignmentRow>(
     (from, to) =>
@@ -2256,24 +2259,15 @@ export async function rewriteStudentPlacementFromYearStartAction(formData: FormD
     return { error: "נמצאה שורת שיבוץ שלא שייכת לתלמידה הזו. לא נמחק." };
   }
 
-  if (existing.length === 1) {
-    const only = existing[0];
-    const samePlacement =
-      only.grade_id === placement.grade_id &&
-      only.class_id === placement.class_id &&
-      only.track_id === placement.track_id &&
-      (only.specialization_id ?? null) === placement.specialization_id &&
-      (only.secondary_specialization_id ?? null) === placement.secondary_specialization_id &&
-      Boolean(only.is_psychology) === placement.is_psychology &&
-      String(only.start_date).slice(0, 10) === yearStart &&
-      !only.end_date;
-    if (samePlacement) {
-      return {
-        error:
-          "לא בוצע שינוי. השיבוץ כבר מתחילת השנה. בחרי כיתה, מסלול, התמחות או פסיכולוגיה אחרים.",
-      };
-    }
-  }
+  // Never start later than a placement this student already has in the year.
+  const requestedStart = String(formData.get("start_date") ?? "").slice(0, 10);
+  const yearStart = [
+    rangeStart,
+    ...existing.map((row) => String(row.start_date).slice(0, 10)),
+    requestedStart,
+  ]
+    .filter((day) => /^\d{4}-\d{2}-\d{2}$/.test(day) && day >= schoolBounds.start && day <= schoolBounds.end)
+    .sort()[0] ?? rangeStart;
 
   const otherStudentsBefore = await countStudentAssignments(supabase, {
     yearId: placement.academic_year_id,
@@ -2325,13 +2319,6 @@ export async function rewriteStudentPlacementFromYearStartAction(formData: FormD
     studentId: placement.student_id,
     excludeYearId: placement.academic_year_id,
   });
-  if (
-    otherStudentsAfterDelete !== otherStudentsBefore ||
-    otherYearsAfterDelete !== otherYearsBefore
-  ) {
-    return { error: "נמצאה פגיעה בשיבוץ שאינו של התלמידה בשנה הזו. השיבוץ החדש לא נכתב. בדקי את המסד." };
-  }
-
   const restorePrevious = async () => {
     if (existing.length === 0) return true;
     const { error: restoreError } = await supabase.from("student_assignments").insert(
@@ -2351,6 +2338,18 @@ export async function rewriteStudentPlacementFromYearStartAction(formData: FormD
     );
     return !restoreError;
   };
+
+  if (
+    otherStudentsAfterDelete !== otherStudentsBefore ||
+    otherYearsAfterDelete !== otherYearsBefore
+  ) {
+    const restored = await restorePrevious();
+    return {
+      error: restored
+        ? "מספר השיבוצים האחרים השתנה בזמן הפעולה. השיבוץ הקודם של התלמידה הוחזר. נסי שוב."
+        : "מספר השיבוצים האחרים השתנה, והשיבוץ הקודם של התלמידה לא הוחזר. בדקי את הכרטיס מיד.",
+    };
+  }
 
   const { data: saved, error: insertError } = await supabase
     .from("student_assignments")
@@ -2403,25 +2402,61 @@ export async function rewriteStudentPlacementFromYearStartAction(formData: FormD
     return { error: "השיבוץ נכתב, אבל נמצאה פגיעה בשיבוץ אחר. בדקי את המסד." };
   }
 
-  let closedLessonIds: string[] = [];
+  const refreshScreens = () => {
+    revalidatePath(`/students/${placement.student_id}`);
+    revalidatePath("/attendance");
+    revalidatePath("/lessons");
+    revalidatePath("/reports");
+    revalidatePath("/students");
+    revalidatePath("/makeup");
+  };
+
+  const nextPlacement = {
+    grade_id: placement.grade_id,
+    class_id: placement.class_id,
+    track_id: placement.track_id,
+    specialization_id: placement.specialization_id,
+    secondary_specialization_id: placement.secondary_specialization_id,
+    is_psychology: placement.is_psychology,
+  };
+  let deletedAttendance = 0;
+  let removedLessonLinks = 0;
   try {
-    const refresh = await refreshAutomaticLessonAssignmentsForStudent(
+    await refreshAutomaticLessonAssignmentsForStudent(
       placement.student_id,
       placement.academic_year_id,
-      {
-        grade_id: placement.grade_id,
-        class_id: placement.class_id,
-        track_id: placement.track_id,
-        specialization_id: placement.specialization_id,
-        secondary_specialization_id: placement.secondary_specialization_id,
-        is_psychology: placement.is_psychology,
-      },
+      nextPlacement,
       yearStart,
       supabase,
       { clearExclusionsForMatches: true }
     );
-    closedLessonIds = refresh.closedLessonIds ?? [];
+    const plan = await planYearStartLessonLinkCleanup(
+      placement.student_id,
+      placement.academic_year_id,
+      nextPlacement,
+      yearStart,
+      supabase
+    );
+    // Scrub before unlinking, so a retry still finds these lessons.
+    if (plan.scrubLessonIds.length > 0) {
+      const scrub = await deleteStudentAttendanceOnLessons(
+        supabase,
+        placement.student_id,
+        plan.scrubLessonIds
+      );
+      if (scrub.error) {
+        refreshScreens();
+        return {
+          error:
+            "השיבוץ נכתב, אבל מחיקת הנוכחות בשיעורים הישנים מתחילת השנה נכשלה. נסי שוב.",
+        };
+      }
+      deletedAttendance = scrub.deleted;
+    }
+    await applyYearStartLessonLinkCleanup(placement.student_id, plan, supabase);
+    removedLessonLinks = plan.removeIds.length;
   } catch (error) {
+    refreshScreens();
     return {
       error: thrownHebrew(
         error,
@@ -2430,29 +2465,14 @@ export async function rewriteStudentPlacementFromYearStartAction(formData: FormD
     };
   }
 
-  let deletedAttendance = 0;
-  if (closedLessonIds.length > 0) {
-    const scrub = await deleteStudentAttendanceOnLessons(
-      supabase,
-      placement.student_id,
-      closedLessonIds,
-      { fromDate: yearStart }
-    );
-    if (scrub.error) {
-      return {
-        error:
-          "השיבוץ נכתב, אבל מחיקת הנוכחות בשיעורים הישנים מתחילת השנה נכשלה. נסי שוב.",
-      };
-    }
-    deletedAttendance = scrub.deleted;
-  }
-
-  revalidatePath(`/students/${placement.student_id}`);
-  revalidatePath("/attendance");
-  revalidatePath("/lessons");
-  revalidatePath("/reports");
-  revalidatePath("/students");
-  return { success: true, deletedAssignments: ids.length, deletedAttendance, yearStart };
+  refreshScreens();
+  return {
+    success: true,
+    deletedAssignments: ids.length,
+    deletedAttendance,
+    removedLessonLinks,
+    yearStart,
+  };
 }
 
 // --- Teachers ---

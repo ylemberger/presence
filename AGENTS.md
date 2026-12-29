@@ -51,6 +51,7 @@
 - **זירוז קריאה בלי לפגוע בנתונים:** בלי prefetch לדוחות, מבחני השלמה ושיעורים; דוח מסונן שולף רק את השיעורים שבסינון; שיבוצים בדפדוף; כיסוי שיוך גם ברשימת היום. פירוט: [`.cursor/rules/speed-read-scope.mdc`](.cursor/rules/speed-read-scope.mdc).
 - **חיסכון בזמן השרת:** קישורים בלי טעינה מראש, פחות פניות למסד, ופונקציות קריאה בלבד עם חזרה לדרך הרגילה. פירוט: [`.cursor/rules/vercel-usage-reads.mdc`](.cursor/rules/vercel-usage-reads.mdc).
 - **שיבוץ מתחילת השנה:** ליד ההעברה הרגילה אפשר לשבץ תלמידה מחדש מתחילת השנה. נמחקים רק שיבוצי השנה הפעילה שלה, אחרי אזהרה. פירוט: [`.cursor/rules/year-start-placement-rewrite.mdc`](.cursor/rules/year-start-placement-rewrite.mdc).
+- **ניקוי שיוכים מתחילת השנה:** «שבצי מתחילת השנה» נמצא מתחת ל«בצע העברה» ומוחק גם שיוכי שיעור אוטומטיים ישנים שלא מתאימים. פירוט: [`.cursor/rules/year-start-placement-lesson-cleanup.mdc`](.cursor/rules/year-start-placement-lesson-cleanup.mdc).
 - **הדפסת דוחות:** שולי צד צרים. שם שיעור בלי יום/שעה, עם שם מורה. בכרטיס תלמידה אפשר לבחור אם להדפיס הערה אישית. פירוט: [`.cursor/rules/reports-print.mdc`](.cursor/rules/reports-print.mdc).
 - **עיצוב הדפסה:** טבלה ברורה ברוחב הדף, קיבוץ עם צירופים מיושרים, שוליים צרים. פירוט: [`.cursor/rules/print-design.mdc`](.cursor/rules/print-design.mdc) ו-[`.cursor/skills/print-design/SKILL.md`](.cursor/skills/print-design/SKILL.md).
 - **דוח רגיל מודפס:** לוגו גדול יותר, הערה בלי המילה «הערה», קיבוץ בלי שם מורה, אחוז וסטטוס כתא טבלה. דוח מפורט לפי שם שיעור ואז תאריך. פירוט: [`.cursor/rules/report-print-regular-layout.mdc`](.cursor/rules/report-print-regular-layout.mdc).
@@ -86,6 +87,8 @@
 3. האם יש RLS/policy? שמור על `app_access_emails` + JWT email בלבד. אין גישה לאנונימי.
 
 ## פריסה
+
+- **העלאה לגיטאב:** אחרי כל שינוי שהושלם ונבדק מעלים ל־GitHub בלי לשאול. פירוט: [`.cursor/rules/auto-push-github.mdc`](.cursor/rules/auto-push-github.mdc).
 
 - `.env.local` (נוכחות): `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY`.
 - `.env.local` (שכר, קריאה בלבד): `SALARY_SUPABASE_URL`, `SALARY_SUPABASE_ANON_KEY` — מ-Supabase של השכר → Settings → API (anon, בלי `NEXT_PUBLIC_`).

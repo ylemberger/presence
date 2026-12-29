@@ -6,7 +6,12 @@ import { ActionSubmitButton } from "@/components/ui/ActionSubmitButton";
 import { Combobox } from "@/components/ui/Combobox";
 import { HebrewDateInput } from "@/components/ui/HebrewDateInput";
 import { transferStudentAction } from "../../actions";
-import { YearStartPlacementForm } from "@/components/students/YearStartPlacementForm";
+import { Button } from "@/components/ui/Button";
+import {
+  YEAR_START_WARNING,
+  submitYearStartPlacement,
+  validateYearStartPlacement,
+} from "@/components/students/YearStartPlacementForm";
 import { todayIso } from "@/lib/dates/hebrew";
 import type {
   AcademicYear,
@@ -47,6 +52,8 @@ export function StudentDetailForms({ studentId, yearData, current }: Props) {
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const [saved, setSaved] = useState(false);
+  const [yearStartBusy, setYearStartBusy] = useState(false);
+  const [yearStartDone, setYearStartDone] = useState<string | null>(null);
   const [gradeId, setGradeId] = useState(current?.grade_id ?? "");
   const [classId, setClassId] = useState(current?.class_id ?? "");
   const [trackId, setTrackId] = useState(current?.track_id ?? "");
@@ -91,11 +98,46 @@ export function StudentDetailForms({ studentId, yearData, current }: Props) {
       }));
   }, [yearData.classes, gradeId, gradeNameById]);
 
+  async function handleYearStart(form: HTMLFormElement | null, intro?: string) {
+    setError(null);
+    setSaved(false);
+    setYearStartDone(null);
+    const placement = {
+      grade_id: gradeId,
+      class_id: classId,
+      track_id: trackId,
+      specialization_id: specId || null,
+      secondary_specialization_id: secondarySpecId || null,
+      is_psychology: psychology,
+    };
+    const invalid = validateYearStartPlacement(placement);
+    if (invalid) {
+      setError(invalid);
+      return;
+    }
+    const warning = intro ? `${intro}\n\n${YEAR_START_WARNING}` : YEAR_START_WARNING;
+    if (!window.confirm(warning)) {
+      if (intro) setError("לא בוצע שינוי.");
+      return;
+    }
+    const requested = form ? String(new FormData(form).get("transfer_date") ?? "").slice(0, 10) : "";
+    setYearStartBusy(true);
+    const result = await submitYearStartPlacement(studentId, yearData.year.id, placement, requested);
+    setYearStartBusy(false);
+    if ("error" in result) {
+      setError(result.error);
+      return;
+    }
+    setYearStartDone(result.message);
+    router.refresh();
+  }
+
   async function handleTransfer(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
     const form = e.currentTarget;
     setError(null);
     setSaved(false);
+    setYearStartDone(null);
     if (!gradeId || !classId || !trackId) {
       setError("יש לבחור שכבה, כיתה ומסלול");
       return;
@@ -125,6 +167,14 @@ export function StudentDetailForms({ studentId, yearData, current }: Props) {
       if (psychology) fd.set("is_psychology", "on");
       else fd.delete("is_psychology");
       const result = await transferStudentAction(fd);
+      if (result && "code" in result && result.code === "unchanged") {
+        setLoading(false);
+        await handleYearStart(
+          form,
+          "השיבוץ הזה כבר רשום מתאריך ההעברה. אפשר לשבץ מחדש מתחילת השנה ולנקות שיבוצים ושיוכים ישנים."
+        );
+        return;
+      }
       if (result && "error" in result && result.error) {
         setError(result.error);
         return;
@@ -244,21 +294,29 @@ export function StudentDetailForms({ studentId, yearData, current }: Props) {
           savedLabel="נשמר"
           idleIcon="move_up"
         />
+        <Button
+          type="button"
+          variant="outline"
+          className="w-full"
+          disabled={yearStartBusy || loading}
+          onClick={(e) => void handleYearStart(e.currentTarget.form)}
+        >
+          {yearStartBusy ? "מבצעת…" : "שבצי מתחילת השנה"}
+        </Button>
+        <p className="font-caption text-caption text-on-surface-variant">
+          «שבצי מתחילת השנה» משתמש בשיבוץ שנבחר למעלה, מוחק את שאר השיבוצים ואת שיוכי השיעורים הישנים של התלמידה בשנה הזו.
+        </p>
       </form>
+      {yearStartDone && (
+        <p className="mt-3 rounded-lg bg-attendance-present/10 px-3 py-2 font-body-sm text-body-sm text-attendance-present">
+          {yearStartDone}
+        </p>
+      )}
       {error && (
         <p className="mt-3 rounded-lg bg-error-container/60 px-3 py-2 font-body-sm text-body-sm text-on-error-container">
           {error}
         </p>
       )}
-      <YearStartPlacementForm
-        studentId={studentId}
-        yearId={yearData.year.id}
-        grades={yearData.grades}
-        classes={yearData.classes}
-        tracks={yearData.tracks}
-        specializations={yearData.specializations}
-        current={current}
-      />
     </div>
   );
 }
