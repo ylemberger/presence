@@ -24,6 +24,7 @@ import { calcUnitForLesson, fetchAttendancePools } from "@/lib/attendance/pools"
 import { LeaveStudentButton } from "./LeaveStudentButton";
 import { StudentEditDetails } from "./StudentEditDetails";
 import { StudentDetailForms } from "./StudentDetailForms";
+import { reportReturnHref } from "@/lib/ui/report-return";
 import { StudentLessonAssignments } from "./StudentLessonAssignments";
 import { StudentPersonalNote } from "./StudentPersonalNote";
 import { FillAttendanceTarget } from "./FillAttendanceTarget";
@@ -54,6 +55,7 @@ interface Props {
     hideFields?: string;
     hideSections?: string;
     hideLessons?: string;
+    fromReport?: string;
   };
 }
 
@@ -116,6 +118,7 @@ export default async function StudentDetailPage({ params, searchParams }: Props)
   }
 
   const { id } = params;
+  const backToReport = reportReturnHref(searchParams?.fromReport);
 
   const [{ data: student }, { data: assignmentRows }] = await Promise.all([
     supabase.from("students").select("*").eq("id", id).single(),
@@ -862,11 +865,11 @@ export default async function StudentDetailPage({ params, searchParams }: Props)
         }
       >
       <Link
-        href="/students"
+        href={backToReport ?? "/students"}
         className="print:hidden inline-flex w-fit items-center gap-1 font-label-md text-label-md text-primary hover:underline"
       >
         <Icon name="arrow_back" className="text-[18px]" />
-        חזרה לתלמידות
+        {backToReport ? "חזרה לדוח" : "חזרה לתלמידות"}
       </Link>
       {/* Student Header Profile Card — bento hero with top accent */}
       <section

@@ -10,6 +10,7 @@ import { Icon } from "@/components/ui/Icon";
 import { UserAvatar } from "@/components/layout/UserAvatar";
 import { useWorkspace } from "@/components/layout/WorkspaceTabs";
 import { openWorkspaceWindow } from "@/lib/ui/workspace-tabs";
+import { isStudentCardFromReport } from "@/lib/ui/report-return";
 
 interface SidebarProps {
   activeYearName?: string;
@@ -62,6 +63,11 @@ export function Sidebar({
   const pathname = usePathname();
   const router = useRouter();
   const workspace = useWorkspace();
+  const activeTabHref = workspace?.tabs.find((tab) => tab.id === workspace.activeId)?.href ?? "";
+  const activePath =
+    activeTabHref.split("?")[0] === pathname && isStudentCardFromReport(activeTabHref)
+      ? "/reports"
+      : pathname;
   const [pendingHref, setPendingHref] = useState<string | null>(null);
   const [collapsed, setCollapsed] = useState(false);
 
@@ -145,7 +151,7 @@ export function Sidebar({
           viewOnly ? item.href === "/students" || item.href === "/teachers" : true
         ).map((item) => {
           const isActive =
-            item.href === "/" ? pathname === "/" : pathname.startsWith(item.href);
+            item.href === "/" ? activePath === "/" : activePath.startsWith(item.href);
           const isPending = pendingHref === item.href;
           const iconName = ICON_MAP[item.icon] ?? "circle";
           return (

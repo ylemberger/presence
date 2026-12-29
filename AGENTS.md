@@ -61,6 +61,7 @@
 - **הסתרת פרטים בדוח:** בחירה אחת בחוץ חלה על כל התלמידות בסינון, ונשארת גם בהדפסה של כל תלמידה אחר כך. פירוט: [`.cursor/rules/report-shared-detail-hide.mdc`](.cursor/rules/report-shared-detail-hide.mdc).
 - **דוח מפורט משורה:** אותו דוח מפורט שבתוך ההדפסה, רק לתלמידה של השורה, מהנתונים שכבר נטענו. פירוט: [`.cursor/rules/report-row-detail-same-as-inside.mdc`](.cursor/rules/report-row-detail-same-as-inside.mdc).
 - **טבלת דוח מפורט:** ההדפסה היא טבלה של שיעור, מורה, תאריך וסטטוס, על עמודים רגילים. פירוט: [`.cursor/rules/report-detail-print-table.mdc`](.cursor/rules/report-detail-print-table.mdc).
+- **חזרה לדוח:** כרטיס תלמידה שנפתח מדוח חוזר לאותו דוח, ו«הדפסת דוח» נראה ככפתור. פירוט: [`.cursor/rules/report-student-card-back.mdc`](.cursor/rules/report-student-card-back.mdc).
 - **דוח לתלמידה:** בראש ההדפסה לא מופיע כמה תלמידות יש. פירוט: [`.cursor/rules/report-student-print-no-count.mdc`](.cursor/rules/report-student-print-no-count.mdc).
 - **הדפסה מהשורה:** נשארים בדוחות, בלי קפיצה לנוכחות. פירוט: [`.cursor/rules/report-print-stays-on-reports.mdc`](.cursor/rules/report-print-stays-on-reports.mdc).
 - **מסגרת הדפסה:** כרטיס התלמידה להדפסה מהשורה נטען רק מאותו אתר. פירוט: [`.cursor/rules/report-print-same-origin-frame.mdc`](.cursor/rules/report-print-same-origin-frame.mdc).

@@ -169,24 +169,26 @@ export function ReportPrintOptions({
       <style media="print">{css}</style>
       <div className="print:hidden rounded-xl border border-outline-variant/40 bg-secondary-container/20 shadow-tactile-sm">
         <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2">
-          <button
-            type="button"
-            className="inline-flex min-w-0 flex-1 items-center gap-2 text-start font-label-md text-label-md text-primary"
-            aria-expanded={panelOpen}
-            onClick={() => setPanelOpen((v) => !v)}
-          >
-            <Icon name="print" className="shrink-0 text-[18px]" />
-            <span>הדפסת דוח</span>
+          <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2">
+            <button
+              type="button"
+              className="inline-flex items-center gap-1.5 rounded-lg bg-primary px-3 py-1.5 font-label-md text-label-md font-semibold text-white shadow-tactile-sm transition-colors hover:bg-primary-container active:translate-y-px"
+              aria-expanded={panelOpen}
+              onClick={() => setPanelOpen((v) => !v)}
+            >
+              <Icon name="print" className="shrink-0 text-[18px]" />
+              <span>הדפסת דוח</span>
+              <Icon
+                name={panelOpen ? "expand_less" : "expand_more"}
+                className="shrink-0 text-[20px]"
+              />
+            </button>
             {selectedLabel ? (
               <span className="truncate font-caption text-caption font-normal text-on-surface-variant">
-                · {selectedLabel}
+                {selectedLabel}
               </span>
             ) : null}
-            <Icon
-              name={panelOpen ? "expand_less" : "expand_more"}
-              className="ms-auto shrink-0 text-[20px] text-on-surface-variant"
-            />
-          </button>
+          </div>
           <div className="flex flex-wrap items-center gap-2">
             {selectedLessonIds.length > 0 ? (
               <button

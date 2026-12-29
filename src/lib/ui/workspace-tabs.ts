@@ -1,4 +1,5 @@
 import { NAV_ITEMS } from "@/lib/constants";
+import { isStudentCardFromReport } from "@/lib/ui/report-return";
 
 export const WORKSPACE_STORAGE_KEY = "presence-workspace-tabs";
 export const WORKSPACE_TAB_LIMIT = 8;
@@ -21,6 +22,7 @@ export function workspaceHref(pathname: string, search: string): string {
 }
 
 export function workspaceSection(href: string): string {
+  if (isStudentCardFromReport(href)) return "/reports";
   const path = (href.split("?")[0] || "/").replace(/\/+$/, "") || "/";
   if (path === "/") return "/";
   const first = path.split("/").filter(Boolean)[0];
@@ -29,6 +31,7 @@ export function workspaceSection(href: string): string {
 
 export function workspaceTitle(href: string): string {
   const path = href.split("?")[0] || "/";
+  if (isStudentCardFromReport(href)) return `${workspaceTitle("/reports")} · כרטיס תלמידה`;
   if (/^\/students\/[^/]+$/.test(path)) return "כרטיס תלמידה";
   if (/^\/teachers\/[^/]+$/.test(path)) return "כרטיס מורה";
   const section = workspaceSection(path);
