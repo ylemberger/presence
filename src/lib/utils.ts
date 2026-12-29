@@ -44,7 +44,7 @@ export async function setActiveAcademicYear(yearId: string) {
 
 /** Static year catalog — deduped per request across attendance/reports/dashboard. */
 export const getYearCatalog = cache(async (academicYearId: string) => {
-  const cacheKey = `year-catalog:${academicYearId}`;
+  const cacheKey = `year-catalog:v2:${academicYearId}`;
   const cached = readShellCache<
     Awaited<ReturnType<typeof loadYearCatalog>>
   >(cacheKey);
@@ -56,7 +56,7 @@ export const getYearCatalog = cache(async (academicYearId: string) => {
 async function loadYearCatalog(academicYearId: string) {
   const supabase = await createClient();
   const [classes, tracks, specializations, teachers, rules, grades] = await Promise.all([
-    supabase.from("classes").select("id, name").eq("academic_year_id", academicYearId).order("name"),
+    supabase.from("classes").select("id, name, grade_id").eq("academic_year_id", academicYearId).order("name"),
     supabase.from("tracks").select("id, name").eq("academic_year_id", academicYearId).order("name"),
     supabase
       .from("specializations")

@@ -38,6 +38,10 @@ import { formatLessonHours } from "@/lib/lessons/hours";
 import { teacherIdsSharingName } from "@/lib/teachers/name-group";
 import { DAY_OF_WEEK_LABELS } from "@/lib/constants";
 import { AbsenceNoteField } from "./AbsenceNoteField";
+import {
+  YearStartPlacementForm,
+  type YearStartPlacement,
+} from "@/components/students/YearStartPlacementForm";
 import { Icon } from "@/components/ui/Icon";
 import { PrintButton } from "@/components/ui/PrintButton";
 import { compareByFamilyName } from "@/lib/students/sort";
@@ -129,9 +133,11 @@ interface Props {
   subject?: string;
   studentId?: string;
   lessonId?: string;
-  classes: Option[];
+  classes: Array<Option & { grade_id?: string | null }>;
+  grades?: Option[];
   tracks: Option[];
   specializations: Option[];
+  studentPlacement?: YearStartPlacement | null;
   teachers: Option[];
   subjects: string[];
   lessons?: Array<{
@@ -291,8 +297,10 @@ export function AttendanceBoard({
   studentId,
   lessonId,
   classes,
+  grades = [],
   tracks,
   specializations,
+  studentPlacement = null,
   teachers,
   subjects,
   lessons = [],
@@ -2395,6 +2403,17 @@ export function AttendanceBoard({
                       : "החזר את כל היום"}
                   </Button>
                 </div>
+              ) : null}
+              {studentId && canWrite ? (
+                <YearStartPlacementForm
+                  studentId={studentId}
+                  yearId={yearId}
+                  grades={grades}
+                  classes={classes}
+                  tracks={tracks}
+                  specializations={specializations}
+                  current={studentPlacement}
+                />
               ) : null}
               {studentId && canWrite ? (
                 <div className="mb-2 flex flex-wrap items-center gap-1.5 rounded-md border border-primary/20 bg-primary/5 px-2.5 py-2">

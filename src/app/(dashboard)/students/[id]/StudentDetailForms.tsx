@@ -6,6 +6,7 @@ import { ActionSubmitButton } from "@/components/ui/ActionSubmitButton";
 import { Combobox } from "@/components/ui/Combobox";
 import { HebrewDateInput } from "@/components/ui/HebrewDateInput";
 import { transferStudentAction } from "../../actions";
+import { YearStartPlacementForm } from "@/components/students/YearStartPlacementForm";
 import { todayIso } from "@/lib/dates/hebrew";
 import type {
   AcademicYear,
@@ -249,6 +250,15 @@ export function StudentDetailForms({ studentId, yearData, current }: Props) {
           {error}
         </p>
       )}
+      <YearStartPlacementForm
+        studentId={studentId}
+        yearId={yearData.year.id}
+        grades={yearData.grades}
+        classes={yearData.classes}
+        tracks={yearData.tracks}
+        specializations={yearData.specializations}
+        current={current}
+      />
     </div>
   );
 }

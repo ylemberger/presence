@@ -3,7 +3,7 @@
 ## עקרונות ליבה (אסור לשבור)
 
 1. **תלמידות (`students`)** — ישות קבועה. לעולם לא למחוק פיזית. רק `is_active = false`. אין כפתור/פעולת מחיקה באפליקציה. ל-`authenticated` אין הרשאת `DELETE` על `students`.
-2. **היסטוריה (`student_assignments`)** — כל שיבוץ עם `start_date`/`end_date`. העברה/קידום = סגירת שיבוץ ישן (יום לפני) + פתיחת חדש. כיתה/מסלול/התמחות תמיד לפי השיבוץ של השנה שנבחרה.
+2. **היסטוריה (`student_assignments`)** — כל שיבוץ עם `start_date`/`end_date`. העברה/קידום = סגירת שיבוץ ישן (יום לפני) + פתיחת חדש. כיתה/מסלול/התמחות תמיד לפי השיבוץ של השנה שנבחרה. חריג מפורש: «שבצי מתחילת השנה» מוחק רק את שיבוצי השנה הפעילה של אותה תלמידה וכותב שיבוץ אחד מתחילת השנה. פירוט: [`.cursor/rules/year-start-placement-rewrite.mdc`](.cursor/rules/year-start-placement-rewrite.mdc).
 3. **שנים אקדמיות** — עצמאיות. החלפת שנה פעילה (`is_active`) לא משנה נתונים היסטוריים.
 4. **קידום שנה** — א→ב (כיתה יג→יד), ב→ג (כולן לכיתה `שנה ג`), ג→ארכיון. בשכבה ג לא מציגים מסלול, התמחות או «חץ», ולא משייכים אוטומטית לשיעורי מסלול/התמחות. פירוט: [`.cursor/rules/year-promotion.mdc`](.cursor/rules/year-promotion.mdc).
 5. **שיעורים** — `lessons` = תבנית, `lesson_occurrences` = מופע. ביטול רק ברמת מופע. מחיקה מרוכזת: [`.cursor/rules/bulk-lesson-delete.mdc`](.cursor/rules/bulk-lesson-delete.mdc).
@@ -50,6 +50,7 @@
 - **מהירות קריאה:** מבחני השלמה ודוחות לא טוענים את כל הנוכחות בלי סינון; הסיידבר לא מרנדר מראש את כל הדפים. פירוט: [`.cursor/rules/app-speed-reads.mdc`](.cursor/rules/app-speed-reads.mdc).
 - **זירוז קריאה בלי לפגוע בנתונים:** בלי prefetch לדוחות, מבחני השלמה ושיעורים; דוח מסונן שולף רק את השיעורים שבסינון; שיבוצים בדפדוף; כיסוי שיוך גם ברשימת היום. פירוט: [`.cursor/rules/speed-read-scope.mdc`](.cursor/rules/speed-read-scope.mdc).
 - **חיסכון בזמן השרת:** קישורים בלי טעינה מראש, פחות פניות למסד, ופונקציות קריאה בלבד עם חזרה לדרך הרגילה. פירוט: [`.cursor/rules/vercel-usage-reads.mdc`](.cursor/rules/vercel-usage-reads.mdc).
+- **שיבוץ מתחילת השנה:** ליד ההעברה הרגילה אפשר לשבץ תלמידה מחדש מתחילת השנה. נמחקים רק שיבוצי השנה הפעילה שלה, אחרי אזהרה. פירוט: [`.cursor/rules/year-start-placement-rewrite.mdc`](.cursor/rules/year-start-placement-rewrite.mdc).
 - **הדפסת דוחות:** שולי צד צרים. שם שיעור בלי יום/שעה, עם שם מורה. בכרטיס תלמידה אפשר לבחור אם להדפיס הערה אישית. פירוט: [`.cursor/rules/reports-print.mdc`](.cursor/rules/reports-print.mdc).
 - **עיצוב הדפסה:** טבלה ברורה ברוחב הדף, קיבוץ עם צירופים מיושרים, שוליים צרים. פירוט: [`.cursor/rules/print-design.mdc`](.cursor/rules/print-design.mdc) ו-[`.cursor/skills/print-design/SKILL.md`](.cursor/skills/print-design/SKILL.md).
 - **דוח רגיל מודפס:** לוגו גדול יותר, הערה בלי המילה «הערה», קיבוץ בלי שם מורה, אחוז וסטטוס כתא טבלה. דוח מפורט לפי שם שיעור ואז תאריך. פירוט: [`.cursor/rules/report-print-regular-layout.mdc`](.cursor/rules/report-print-regular-layout.mdc).

@@ -1339,8 +1339,21 @@ export default async function AttendancePage({ searchParams }: Props) {
         studentId={params.studentId}
         lessonId={params.lessonId}
         classes={catalog.classes}
+        grades={catalog.grades}
         tracks={catalog.tracks}
         specializations={catalog.specializations}
+        studentPlacement={
+          studentPlacement
+            ? {
+                grade_id: studentPlacement.gradeId,
+                class_id: studentPlacement.classId,
+                track_id: studentPlacement.trackId,
+                specialization_id: studentPlacement.specializationId,
+                secondary_specialization_id: studentPlacement.secondarySpecializationId,
+                is_psychology: studentPlacement.isPsychology,
+              }
+            : null
+        }
         teachers={catalog.teachers}
         subjects={shell.subjects}
         lessons={shell.lessons.map((l) => {

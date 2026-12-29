@@ -1893,6 +1893,41 @@ function parsePlacementFields(formData: FormData) {
   };
 }
 
+function parsePlacementChoice(formData: FormData) {
+  const studentId = requireId(formData.get("student_id"), "תלמידה");
+  if (isError(studentId)) return studentId;
+  const yearId = requireId(formData.get("academic_year_id"), "שנה אקדמית");
+  if (isError(yearId)) return yearId;
+  const gradeId = requireId(formData.get("grade_id"), "שכבה");
+  if (isError(gradeId)) return gradeId;
+  const classId = requireId(formData.get("class_id"), "כיתה");
+  if (isError(classId)) return classId;
+  const trackId = requireId(formData.get("track_id"), "מסלול");
+  if (isError(trackId)) return trackId;
+  const specRaw = String(formData.get("specialization_id") ?? "").trim();
+  const specId = specRaw || null;
+  const secondarySpecId =
+    String(formData.get("secondary_specialization_id") ?? "").trim() || null;
+  if (secondarySpecId && specId && secondarySpecId === specId) {
+    return { error: "התמחות נוספת חייבת להיות שונה מההתמחות הראשית" };
+  }
+  if (secondarySpecId && !specId) {
+    return { error: "אי אפשר לבחור התמחות נוספת בלי התמחות ראשית" };
+  }
+  const isPsychology =
+    formData.get("is_psychology") === "on" || formData.get("is_psychology") === "1";
+  return {
+    student_id: studentId,
+    academic_year_id: yearId,
+    grade_id: gradeId,
+    class_id: classId,
+    track_id: trackId,
+    specialization_id: specId,
+    secondary_specialization_id: secondarySpecId,
+    is_psychology: isPsychology,
+  };
+}
+
 /**
  * When the transfer date moves into a past window that already has closed
  * assignment rows, shorten those rows (or remove ones wholly replaced) so the
@@ -2090,6 +2125,334 @@ export async function transferStudentAction(formData: FormData) {
   revalidatePath("/lessons");
   revalidatePath("/reports");
   return { success: true, deletedAttendance, closedLessons: closedLessonIds.length };
+}
+
+/**
+ * Rewrite one student's placement for the active year from the year start.
+ * Deletes only that student's assignment rows in that year, then writes one open row.
+ * Other students and other years are not touched.
+ */
+type YearAssignmentRow = {
+  id: string;
+  student_id: string;
+  academic_year_id: string;
+  grade_id: string;
+  class_id: string;
+  track_id: string;
+  specialization_id: string | null;
+  secondary_specialization_id: string | null;
+  is_psychology: boolean | null;
+  start_date: string;
+  end_date: string | null;
+};
+
+async function countStudentAssignments(
+  supabase: Awaited<ReturnType<typeof createClient>>,
+  filter: { studentId?: string; yearId?: string; excludeStudentId?: string; excludeYearId?: string }
+): Promise<number | null> {
+  let query = supabase.from("student_assignments").select("id", { count: "exact", head: true });
+  if (filter.studentId) query = query.eq("student_id", filter.studentId);
+  if (filter.yearId) query = query.eq("academic_year_id", filter.yearId);
+  if (filter.excludeStudentId) query = query.neq("student_id", filter.excludeStudentId);
+  if (filter.excludeYearId) query = query.neq("academic_year_id", filter.excludeYearId);
+  const { count, error } = await query;
+  if (error || count == null) return null;
+  return count;
+}
+
+export async function rewriteStudentPlacementFromYearStartAction(formData: FormData) {
+  const placement = parsePlacementChoice(formData);
+  if ("error" in placement) return placement;
+
+  const actionAuth = await createActionClient();
+  if ("error" in actionAuth) return { error: actionAuth.error };
+  const supabase = actionAuth.supabase;
+
+  const activeYear = await getActiveAcademicYear();
+  if (!activeYear || activeYear.id !== placement.academic_year_id) {
+    return { error: "אפשר לשנות שיבוץ רק בשנה הפעילה. לא נמחק." };
+  }
+
+  const { data: student, error: studentError } = await supabase
+    .from("students")
+    .select("id")
+    .eq("id", placement.student_id)
+    .maybeSingle();
+  if (studentError) return { error: hebrewDbError(studentError, "בדיקת התלמידה נכשלה. לא נמחק.") };
+  if (!student?.id) return { error: "התלמידה לא נמצאה. לא נמחק." };
+
+  const [{ data: grade, error: gradeError }, { data: klass, error: classError }, { data: track, error: trackError }] =
+    await Promise.all([
+      supabase
+        .from("grades")
+        .select("id, academic_year_id")
+        .eq("id", placement.grade_id)
+        .maybeSingle(),
+      supabase
+        .from("classes")
+        .select("id, grade_id, academic_year_id")
+        .eq("id", placement.class_id)
+        .maybeSingle(),
+      supabase
+        .from("tracks")
+        .select("id, academic_year_id")
+        .eq("id", placement.track_id)
+        .maybeSingle(),
+    ]);
+  if (gradeError || classError || trackError) {
+    return { error: "בדיקת השכבה, הכיתה או המסלול נכשלה. לא נמחק." };
+  }
+  if (
+    !grade ||
+    grade.academic_year_id !== placement.academic_year_id ||
+    !klass ||
+    klass.academic_year_id !== placement.academic_year_id ||
+    klass.grade_id !== placement.grade_id ||
+    !track ||
+    track.academic_year_id !== placement.academic_year_id
+  ) {
+    return { error: "השכבה, הכיתה או המסלול לא שייכים לשנה הפעילה. לא נמחק." };
+  }
+  for (const specId of [placement.specialization_id, placement.secondary_specialization_id]) {
+    if (!specId) continue;
+    const { data: spec, error: specError } = await supabase
+      .from("specializations")
+      .select("id, academic_year_id")
+      .eq("id", specId)
+      .maybeSingle();
+    if (specError) return { error: "בדיקת ההתמחות נכשלה. לא נמחק." };
+    if (!spec || spec.academic_year_id !== placement.academic_year_id) {
+      return { error: "ההתמחות לא שייכת לשנה הפעילה. לא נמחק." };
+    }
+  }
+
+  const schoolBounds = schoolYearIsoBounds(todayIso());
+  const ranges = await fetchAllPages<{ start_date: string }>(
+    (from, to) => supabase.from("activity_ranges").select("start_date").range(from, to),
+    { strict: true }
+  ).catch(() => null);
+  if (!ranges) return { error: "קריאת תחילת השנה נכשלה. לא נמחק." };
+  const rangeStarts = ranges
+    .map((row) => String(row.start_date ?? "").slice(0, 10))
+    .filter((day) => /^\d{4}-\d{2}-\d{2}$/.test(day) && day >= schoolBounds.start && day <= schoolBounds.end)
+    .sort();
+  const yearStart = rangeStarts[0] || schoolBounds.start;
+
+  const existing = await fetchAllPages<YearAssignmentRow>(
+    (from, to) =>
+      supabase
+        .from("student_assignments")
+        .select(
+          "id, student_id, academic_year_id, grade_id, class_id, track_id, specialization_id, secondary_specialization_id, is_psychology, start_date, end_date"
+        )
+        .eq("student_id", placement.student_id)
+        .eq("academic_year_id", placement.academic_year_id)
+        .order("id")
+        .range(from, to),
+    { strict: true }
+  ).catch(() => null);
+  if (!existing) return { error: "קריאת שיבוצי התלמידה נכשלה. לא נמחק." };
+  if (existing.some((row) => row.student_id !== placement.student_id || row.academic_year_id !== placement.academic_year_id)) {
+    return { error: "נמצאה שורת שיבוץ שלא שייכת לתלמידה הזו. לא נמחק." };
+  }
+
+  if (existing.length === 1) {
+    const only = existing[0];
+    const samePlacement =
+      only.grade_id === placement.grade_id &&
+      only.class_id === placement.class_id &&
+      only.track_id === placement.track_id &&
+      (only.specialization_id ?? null) === placement.specialization_id &&
+      (only.secondary_specialization_id ?? null) === placement.secondary_specialization_id &&
+      Boolean(only.is_psychology) === placement.is_psychology &&
+      String(only.start_date).slice(0, 10) === yearStart &&
+      !only.end_date;
+    if (samePlacement) {
+      return {
+        error:
+          "לא בוצע שינוי. השיבוץ כבר מתחילת השנה. בחרי כיתה, מסלול, התמחות או פסיכולוגיה אחרים.",
+      };
+    }
+  }
+
+  const otherStudentsBefore = await countStudentAssignments(supabase, {
+    yearId: placement.academic_year_id,
+    excludeStudentId: placement.student_id,
+  });
+  const otherYearsBefore = await countStudentAssignments(supabase, {
+    studentId: placement.student_id,
+    excludeYearId: placement.academic_year_id,
+  });
+  if (otherStudentsBefore == null || otherYearsBefore == null) {
+    return { error: "בדיקת שאר השיבוצים נכשלה. לא נמחק." };
+  }
+
+  const ids = existing.map((row) => row.id);
+  if (ids.length > 0) {
+    const { error: deleteError } = await supabase
+      .from("student_assignments")
+      .delete()
+      .eq("student_id", placement.student_id)
+      .eq("academic_year_id", placement.academic_year_id)
+      .in("id", ids);
+    if (deleteError) {
+      return { error: hebrewDbError(deleteError, "מחיקת שיבוצי השנה נכשלה. השיבוץ לא שונה.") };
+    }
+  }
+
+  const leftover = await fetchAllPages<{ id: string }>(
+    (from, to) =>
+      supabase
+        .from("student_assignments")
+        .select("id")
+        .eq("student_id", placement.student_id)
+        .eq("academic_year_id", placement.academic_year_id)
+        .range(from, to),
+    { strict: true }
+  ).catch(() => null);
+  if (!leftover) {
+    return { error: "המחיקה רצה, אבל לא ניתן לוודא ששיבוצי השנה ירדו. רענני את הכרטיס." };
+  }
+  if (leftover.length > 0) {
+    return { error: "שיבוצי השנה של התלמידה עדיין במסד. השיבוץ החדש לא נכתב." };
+  }
+
+  const otherStudentsAfterDelete = await countStudentAssignments(supabase, {
+    yearId: placement.academic_year_id,
+    excludeStudentId: placement.student_id,
+  });
+  const otherYearsAfterDelete = await countStudentAssignments(supabase, {
+    studentId: placement.student_id,
+    excludeYearId: placement.academic_year_id,
+  });
+  if (
+    otherStudentsAfterDelete !== otherStudentsBefore ||
+    otherYearsAfterDelete !== otherYearsBefore
+  ) {
+    return { error: "נמצאה פגיעה בשיבוץ שאינו של התלמידה בשנה הזו. השיבוץ החדש לא נכתב. בדקי את המסד." };
+  }
+
+  const restorePrevious = async () => {
+    if (existing.length === 0) return true;
+    const { error: restoreError } = await supabase.from("student_assignments").insert(
+      existing.map((row) => ({
+        id: row.id,
+        student_id: row.student_id,
+        academic_year_id: row.academic_year_id,
+        grade_id: row.grade_id,
+        class_id: row.class_id,
+        track_id: row.track_id,
+        specialization_id: row.specialization_id,
+        secondary_specialization_id: row.secondary_specialization_id,
+        is_psychology: Boolean(row.is_psychology),
+        start_date: String(row.start_date).slice(0, 10),
+        end_date: row.end_date ? String(row.end_date).slice(0, 10) : null,
+      }))
+    );
+    return !restoreError;
+  };
+
+  const { data: saved, error: insertError } = await supabase
+    .from("student_assignments")
+    .insert({
+      student_id: placement.student_id,
+      academic_year_id: placement.academic_year_id,
+      grade_id: placement.grade_id,
+      class_id: placement.class_id,
+      track_id: placement.track_id,
+      specialization_id: placement.specialization_id,
+      secondary_specialization_id: placement.secondary_specialization_id,
+      is_psychology: placement.is_psychology,
+      start_date: yearStart,
+      end_date: null,
+    })
+    .select("id")
+    .maybeSingle();
+  if (insertError || !saved?.id) {
+    const restored = await restorePrevious();
+    return {
+      error: restored
+        ? hebrewDbError(insertError, "השיבוץ החדש לא נשמר. השיבוצים הקודמים של התלמידה הוחזרו.")
+        : "השיבוץ החדש לא נשמר, והשיבוצים הקודמים של התלמידה לא הוחזרו. בדקי את הכרטיס מיד.",
+    };
+  }
+
+  const after = await fetchAllPages<{ id: string }>(
+    (from, to) =>
+      supabase
+        .from("student_assignments")
+        .select("id")
+        .eq("student_id", placement.student_id)
+        .eq("academic_year_id", placement.academic_year_id)
+        .range(from, to),
+    { strict: true }
+  ).catch(() => null);
+  if (!after || after.length !== 1 || after[0]?.id !== saved.id) {
+    return { error: "השיבוץ החדש לא נשמר לבד. בדקי את כרטיס התלמידה." };
+  }
+
+  const otherStudentsAfter = await countStudentAssignments(supabase, {
+    yearId: placement.academic_year_id,
+    excludeStudentId: placement.student_id,
+  });
+  const otherYearsAfter = await countStudentAssignments(supabase, {
+    studentId: placement.student_id,
+    excludeYearId: placement.academic_year_id,
+  });
+  if (otherStudentsAfter !== otherStudentsBefore || otherYearsAfter !== otherYearsBefore) {
+    return { error: "השיבוץ נכתב, אבל נמצאה פגיעה בשיבוץ אחר. בדקי את המסד." };
+  }
+
+  let closedLessonIds: string[] = [];
+  try {
+    const refresh = await refreshAutomaticLessonAssignmentsForStudent(
+      placement.student_id,
+      placement.academic_year_id,
+      {
+        grade_id: placement.grade_id,
+        class_id: placement.class_id,
+        track_id: placement.track_id,
+        specialization_id: placement.specialization_id,
+        secondary_specialization_id: placement.secondary_specialization_id,
+        is_psychology: placement.is_psychology,
+      },
+      yearStart,
+      supabase,
+      { clearExclusionsForMatches: true }
+    );
+    closedLessonIds = refresh.closedLessonIds ?? [];
+  } catch (error) {
+    return {
+      error: thrownHebrew(
+        error,
+        "השיבוץ נכתב מתחילת השנה, אבל עדכון השיעורים של התלמידה נכשל. נסי שוב."
+      ),
+    };
+  }
+
+  let deletedAttendance = 0;
+  if (closedLessonIds.length > 0) {
+    const scrub = await deleteStudentAttendanceOnLessons(
+      supabase,
+      placement.student_id,
+      closedLessonIds,
+      { fromDate: yearStart }
+    );
+    if (scrub.error) {
+      return {
+        error:
+          "השיבוץ נכתב, אבל מחיקת הנוכחות בשיעורים הישנים מתחילת השנה נכשלה. נסי שוב.",
+      };
+    }
+    deletedAttendance = scrub.deleted;
+  }
+
+  revalidatePath(`/students/${placement.student_id}`);
+  revalidatePath("/attendance");
+  revalidatePath("/lessons");
+  revalidatePath("/reports");
+  revalidatePath("/students");
+  return { success: true, deletedAssignments: ids.length, deletedAttendance, yearStart };
 }
 
 // --- Teachers ---
