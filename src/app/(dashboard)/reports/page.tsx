@@ -910,6 +910,8 @@ export default async function ReportsPage({ searchParams }: Props) {
             );
             const pooled = summarizeAttendance(memberRows);
             lesson.poolSummary = `סיכום · ${unit.poolName || "קיבוץ נוכחות"} · ${pooled.absencePercent}% חיסורים`;
+            lesson.poolId = `pool:${unit.poolId}`;
+            lesson.poolMemberIds = [...new Set(memberRows.map((row) => row.lessonId))];
           }
           const blockedLessons: PrintBlockedLesson[] = [];
           for (const unitRows of byUnit.values()) {
@@ -1146,9 +1148,19 @@ export default async function ReportsPage({ searchParams }: Props) {
     });
   }
 
+  const printPoolMembers = new Map<string, string[]>();
+  for (const row of lessonRows) {
+    const unit = calcUnitForLesson(row.lessonId, poolCatalog.byLesson);
+    if (!unit.poolId) continue;
+    const key = `pool:${unit.poolId}`;
+    printPoolMembers.set(key, [...(printPoolMembers.get(key) ?? []), row.lessonId]);
+  }
+  const printPools = [...printPoolMembers].map(([id, memberIds]) => ({ id, memberIds }));
+
   return (
     <ReportCardPrintProvider
       initialPrintMode={params.printMode === "detail" ? "detail" : "regular"}
+      printPools={printPools}
     >
     <div className="print-sheet flex flex-col gap-stack_lg print:gap-3">
       {canPrint && (
@@ -1619,15 +1631,21 @@ export default async function ReportsPage({ searchParams }: Props) {
                       {row.poolMember ? (
                         <span className="text-on-surface-variant">—</span>
                       ) : row.makeupAction ? (
-                        <StatusPill
-                          tone={
-                            row.makeupTier === "blocked" || row.makeupTier === "tier2"
-                              ? "danger"
-                              : "warn"
+                        <span
+                          data-print-makeup-pool={
+                            row.lessonId.startsWith("pool:") ? row.lessonId : undefined
                           }
                         >
-                          {row.makeupAction}
-                        </StatusPill>
+                          <StatusPill
+                            tone={
+                              row.makeupTier === "blocked" || row.makeupTier === "tier2"
+                                ? "danger"
+                                : "warn"
+                            }
+                          >
+                            {row.makeupAction}
+                          </StatusPill>
+                        </span>
                       ) : (
                         <span className="text-on-surface-variant">—</span>
                       )}

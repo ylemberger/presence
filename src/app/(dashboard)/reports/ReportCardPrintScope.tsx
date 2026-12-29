@@ -7,6 +7,8 @@ import {
   type CardDetailFieldId,
   type CardDetailSectionId,
   cardPrintQuery,
+  expandHiddenPrintLessons,
+  type PrintPoolGroup,
   defaultCardFields,
   defaultCardSections,
   readReportPrintChoice,
@@ -20,6 +22,9 @@ type CardPrintScope = {
   setSection: (id: CardDetailSectionId, on: boolean) => void;
   hiddenLessonIds: string[];
   setHiddenLessonIds: (ids: string[] | ((prev: string[]) => string[])) => void;
+  hiddenDetailLessonIds: string[];
+  setHiddenDetailLessonIds: (ids: string[] | ((prev: string[]) => string[])) => void;
+  printPools: PrintPoolGroup[];
   noteId: string;
   setNoteId: (noteId: string) => void;
   query: string;
@@ -34,13 +39,18 @@ type CardPrintScope = {
 
 const CardPrintContext = createContext<CardPrintScope | null>(null);
 
+const NO_POOLS: PrintPoolGroup[] = [];
+
 export function ReportCardPrintProvider({
   children,
   initialPrintMode = "regular",
+  printPools = NO_POOLS,
 }: {
   children: ReactNode;
   initialPrintMode?: "regular" | "detail";
+  printPools?: PrintPoolGroup[];
 }) {
+  const [hiddenDetailLessonIds, setHiddenDetailLessonIds] = useState<string[]>([]);
   const [fields, setFields] = useState(defaultCardFields);
   const [sections, setSections] = useState(defaultCardSections);
   const [hiddenLessonIds, setHiddenLessonIdsState] = useState<string[]>([]);
@@ -103,9 +113,17 @@ export function ReportCardPrintProvider({
       hiddenLessonIds,
       setHiddenLessonIds: (ids) =>
         setHiddenLessonIdsState((prev) => (typeof ids === "function" ? ids(prev) : ids)),
+      hiddenDetailLessonIds,
+      setHiddenDetailLessonIds,
+      printPools,
       noteId,
       setNoteId,
-      query: cardPrintQuery(fields, sections, hiddenLessonIds, noteId),
+      query: cardPrintQuery(
+        fields,
+        sections,
+        expandHiddenPrintLessons(hiddenLessonIds, printPools),
+        noteId
+      ),
       printMode,
       setPrintMode,
       printStudentId,
@@ -120,7 +138,17 @@ export function ReportCardPrintProvider({
         setFilterStudent((prev) => ({ id, name, nonce: (prev?.nonce ?? 0) + 1 })),
       closeStudentFilter: () => setFilterStudent(null),
     }),
-    [fields, sections, hiddenLessonIds, noteId, printMode, printStudentId, filterStudent]
+    [
+      fields,
+      sections,
+      hiddenLessonIds,
+      hiddenDetailLessonIds,
+      printPools,
+      noteId,
+      printMode,
+      printStudentId,
+      filterStudent,
+    ]
   );
   return <CardPrintContext.Provider value={value}>{children}</CardPrintContext.Provider>;
 }

@@ -70,6 +70,42 @@ export function parseSafeIdList(value: string | undefined): string[] {
     .filter((id) => isSafePrintId(id));
 }
 
+export type PrintPoolGroup = {
+  id: string;
+  memberIds: string[];
+};
+
+/**
+ * Expand the lessons hidden from print so a pool and its members stay consistent:
+ * hiding a pool hides its members, and hiding every member hides the pool.
+ */
+export function expandHiddenPrintLessons(
+  hiddenIds: readonly string[],
+  pools: readonly PrintPoolGroup[]
+): string[] {
+  const hidden = new Set(hiddenIds);
+  for (const pool of pools) {
+    if (pool.memberIds.length === 0) continue;
+    if (hidden.has(pool.id)) {
+      for (const id of pool.memberIds) hidden.add(id);
+    } else if (pool.memberIds.every((id) => hidden.has(id))) {
+      hidden.add(pool.id);
+    }
+  }
+  return [...hidden];
+}
+
+/** Pools whose makeup requirement includes a lesson hidden from print. */
+export function poolsWithHiddenMembers(
+  hiddenIds: readonly string[],
+  pools: readonly PrintPoolGroup[]
+): string[] {
+  const hidden = new Set(hiddenIds);
+  return pools
+    .filter((pool) => hidden.has(pool.id) || pool.memberIds.some((id) => hidden.has(id)))
+    .map((pool) => pool.id);
+}
+
 export const REPORT_PRINT_CHOICE_KEY = "presence-report-print-choice";
 
 export type ReportPrintChoice = {

@@ -34,8 +34,11 @@ import { PrintBlockedLessons } from "@/components/print/PrintBlockedLessons";
 import {
   CARD_DETAIL_FIELDS,
   CARD_DETAIL_SECTIONS,
+  expandHiddenPrintLessons,
   parseHiddenList,
   parseSafeIdList,
+  poolsWithHiddenMembers,
+  type PrintPoolGroup,
 } from "@/lib/print/card-details";
 import type { AttendanceStatus, ReportPrintNote } from "@/types/database";
 import { cn } from "@/lib/cn";
@@ -308,6 +311,7 @@ export default async function StudentDetailPage({ params, searchParams }: Props)
     printPoolName: string;
     poolMembers: Array<{ lessonId: string; subject: string; teacherName: string }>;
   }> = [];
+  const printPools: PrintPoolGroup[] = [];
   let changeLog: Array<{
     id: string;
     changed_at: string;
@@ -681,6 +685,12 @@ export default async function StudentDetailPage({ params, searchParams }: Props)
         list.push(row);
         poolBuckets.set(unit.poolId, list);
       }
+      for (const [poolId, members] of poolBuckets) {
+        printPools.push({
+          id: `pool:${poolId}`,
+          memberIds: members.map((member) => member.lessonId),
+        });
+      }
       const emittedPools = new Set<string>();
       const displayStats: typeof lessonStats = [];
       for (const row of lessonStats) {
@@ -839,6 +849,12 @@ export default async function StudentDetailPage({ params, searchParams }: Props)
     : activeYear?.name;
 
   const backToReport = reportReturnHref(searchParams?.fromReport);
+  const hiddenPrintLessons =
+    searchParams?.cardPrint === "1"
+      ? expandHiddenPrintLessons(parseSafeIdList(searchParams.hideLessons), printPools)
+      : [];
+  const hiddenPrintLessonSet = new Set(hiddenPrintLessons);
+  const hiddenMakeupPools = new Set(poolsWithHiddenMembers(hiddenPrintLessons, printPools));
 
   return (
     <div className="print-sheet flex flex-col gap-gutter print:gap-2">
@@ -859,11 +875,7 @@ export default async function StudentDetailPage({ params, searchParams }: Props)
             ? parseHiddenList(searchParams.hideSections ?? "", CARD_DETAIL_SECTIONS)
             : undefined
         }
-        hiddenLessonIds={
-          searchParams?.cardPrint === "1"
-            ? parseSafeIdList(searchParams.hideLessons)
-            : undefined
-        }
+        hiddenLessonIds={searchParams?.cardPrint === "1" ? hiddenPrintLessons : undefined}
       >
       <Link
         href={backToReport ?? "/students"}
@@ -1000,10 +1012,8 @@ export default async function StudentDetailPage({ params, searchParams }: Props)
                   (row) =>
                     !row.poolMember &&
                     row.makeupTier === "blocked" &&
-                    !(
-                      searchParams?.cardPrint === "1" &&
-                      parseSafeIdList(searchParams.hideLessons).includes(row.lessonId || row.unitKey)
-                    )
+                    !hiddenPrintLessonSet.has(row.lessonId || row.unitKey) &&
+                    !hiddenMakeupPools.has(row.unitKey)
                 )
                 .map((row) => ({
                   id: row.lessonId || row.unitKey,
@@ -1134,17 +1144,19 @@ export default async function StudentDetailPage({ params, searchParams }: Props)
                       {row.poolMember ? (
                         <span className="text-on-surface-variant">—</span>
                       ) : row.makeupAction ? (
-                        <StatusPill
-                          tone={
-                            row.makeupTier === "blocked"
-                              ? "danger"
-                              : row.makeupTier === "tier2"
+                        <span className={hiddenMakeupPools.has(row.unitKey) ? "print:hidden" : undefined}>
+                          <StatusPill
+                            tone={
+                              row.makeupTier === "blocked"
                                 ? "danger"
-                                : "warn"
-                          }
-                        >
-                          {row.makeupAction}
-                        </StatusPill>
+                                : row.makeupTier === "tier2"
+                                  ? "danger"
+                                  : "warn"
+                            }
+                          >
+                            {row.makeupAction}
+                          </StatusPill>
+                        </span>
                       ) : (
                         <span className="text-on-surface-variant">—</span>
                       )}

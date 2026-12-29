@@ -3,6 +3,7 @@
 import { useMemo, useState } from "react";
 import { PrintBlockedLessons, type PrintBlockedLesson } from "@/components/print/PrintBlockedLessons";
 import { useReportCardPrint } from "./ReportCardPrintScope";
+import { expandHiddenPrintLessons } from "@/lib/print/card-details";
 
 export type ReportDetailDate = {
   key: string;
@@ -18,6 +19,8 @@ export type ReportDetailLesson = {
   teacherName: string;
   dates: ReportDetailDate[];
   poolSummary?: string;
+  poolId?: string;
+  poolMemberIds?: string[];
 };
 
 export type ReportDetailStudent = {
@@ -31,18 +34,40 @@ function cssAttrValue(value: string): string {
   return value.replace(/\\/g, "\\\\").replace(/"/g, '\\"');
 }
 
-export function ReportBlockedLessons({ lessons }: { lessons: PrintBlockedLesson[] }) {
+export function ReportBlockedLessons({
+  lessons,
+  detailed = false,
+}: {
+  lessons: PrintBlockedLesson[];
+  detailed?: boolean;
+}) {
   const cardPrint = useReportCardPrint();
   if (cardPrint?.sections.makeup === false) return null;
-  const hiddenLessons = new Set(cardPrint?.hiddenLessonIds ?? []);
-  return <PrintBlockedLessons lessons={lessons.filter((lesson) => !hiddenLessons.has(lesson.id))} />;
+  const hiddenLessons = new Set([
+    ...expandHiddenPrintLessons(cardPrint?.hiddenLessonIds ?? [], cardPrint?.printPools ?? []),
+    ...(detailed ? cardPrint?.hiddenDetailLessonIds ?? [] : []),
+  ]);
+  return (
+    <PrintBlockedLessons
+      lessons={lessons.filter(
+        (lesson) =>
+          !hiddenLessons.has(lesson.id) &&
+          !(lesson.poolMembers ?? []).some((member) => hiddenLessons.has(member.lessonId))
+      )}
+    />
+  );
 }
 
 export function ReportDetailPrint({ students }: { students: ReportDetailStudent[] }) {
   const [open, setOpen] = useState(false);
   const [hiddenDateKeys, setHiddenDateKeys] = useState<string[]>([]);
   const hidden = useMemo(() => new Set(hiddenDateKeys), [hiddenDateKeys]);
-  const focusStudentId = useReportCardPrint()?.printStudentId ?? null;
+  const cardPrint = useReportCardPrint();
+  const focusStudentId = cardPrint?.printStudentId ?? null;
+  const hiddenLessons = new Set([
+    ...expandHiddenPrintLessons(cardPrint?.hiddenLessonIds ?? [], cardPrint?.printPools ?? []),
+    ...(cardPrint?.hiddenDetailLessonIds ?? []),
+  ]);
   const visibleStudents = focusStudentId
     ? students.filter((student) => student.studentId === focusStudentId)
     : students;
@@ -161,7 +186,7 @@ export function ReportDetailPrint({ students }: { students: ReportDetailStudent[
             className="detail-print-student"
           >
             <p className="detail-print-name">{student.studentName}</p>
-            <ReportBlockedLessons lessons={student.blockedLessons ?? []} />
+            <ReportBlockedLessons lessons={student.blockedLessons ?? []} detailed />
             <table className="detail-print-table">
               <thead>
                 <tr>
@@ -198,7 +223,12 @@ export function ReportDetailPrint({ students }: { students: ReportDetailStudent[
                     </tr>
                   ))}
                 {student.lessons
-                  .filter((lesson) => lesson.poolSummary)
+                  .filter(
+                    (lesson) =>
+                      lesson.poolSummary &&
+                      !hiddenLessons.has(lesson.poolId ?? lesson.lessonId) &&
+                      !(lesson.poolMemberIds ?? [lesson.lessonId]).some((id) => hiddenLessons.has(id))
+                  )
                   .map((lesson) => (
                     <tr
                       key={`${student.studentId}-${lesson.lessonId}-pool`}

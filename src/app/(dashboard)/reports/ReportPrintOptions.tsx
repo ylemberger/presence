@@ -12,6 +12,7 @@ import {
   CARD_DETAIL_SECTIONS,
   useReportCardPrint,
 } from "./ReportCardPrintScope";
+import { expandHiddenPrintLessons, poolsWithHiddenMembers } from "@/lib/print/card-details";
 
 export type PrintLessonOption = {
   id: string;
@@ -114,7 +115,11 @@ export function ReportPrintOptions({
   const [localPrintMode, setLocalPrintMode] = useState<"regular" | "detail">(initialPrintMode);
   const printMode = cardPrint?.printMode ?? localPrintMode;
   const setPrintMode = cardPrint?.setPrintMode ?? setLocalPrintMode;
-  const [hiddenDetailLessonIds, setHiddenDetailLessonIds] = useState<string[]>([]);
+  const [localHiddenDetailLessonIds, setLocalHiddenDetailLessonIds] = useState<string[]>([]);
+  const hiddenDetailLessonIds = cardPrint?.hiddenDetailLessonIds ?? localHiddenDetailLessonIds;
+  const setHiddenDetailLessonIds =
+    cardPrint?.setHiddenDetailLessonIds ?? setLocalHiddenDetailLessonIds;
+  const printPools = cardPrint?.printPools ?? [];
   const panelRef = useRef<HTMLDivElement>(null);
   const [studentPrinting, setStudentPrinting] = useState(false);
   const filterStudent = cardPrint?.filterStudent ?? null;
@@ -163,8 +168,11 @@ export function ReportPrintOptions({
     selectedNote
       ? ""
       : `[data-print-section="report-note"]{display:none!important}`,
-    ...hiddenLessonIds.map(
+    ...expandHiddenPrintLessons(hiddenLessonIds, printPools).map(
       (id) => `[data-print-lesson="${cssAttrValue(id)}"]{display:none!important}`
+    ),
+    ...poolsWithHiddenMembers(hiddenLessonIds, printPools).map(
+      (id) => `[data-print-makeup-pool="${cssAttrValue(id)}"]{display:none!important}`
     ),
     hideScopedStudents ? `[data-print-scope="selected-lesson"]{display:none!important}` : "",
     printMode === "detail"
@@ -480,7 +488,7 @@ export function ReportPrintOptions({
                   </div>
                 </div>
                 <p className="mb-2 font-caption text-caption text-on-surface-variant">
-                  הסירי סימון משיעור שלא יופיע בהדפסה. במסך הוא נשאר.
+                  הסירי סימון משיעור שלא יופיע בהדפסה. גם דרישת המבחן שלו לא תודפס. במסך הוא נשאר.
                 </p>
                 {lessons.length > 8 ? (
                   <input
