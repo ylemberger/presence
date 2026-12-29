@@ -8,6 +8,14 @@ import { fillAttendanceToTargetAction } from "../../actions";
 import { formatLessonOptionLabel } from "@/lib/lessons/hours";
 import { useAccess } from "@/components/auth/AccessProvider";
 import { Icon } from "@/components/ui/Icon";
+import { Input } from "@/components/ui/Input";
+
+function parseTargetPercent(value: string): number | null {
+  const trimmed = value.trim();
+  if (!/^\d{1,3}$/.test(trimmed)) return null;
+  const percent = Number(trimmed);
+  return percent >= 1 && percent <= 100 ? percent : null;
+}
 
 interface LessonOption {
   id: string;
@@ -34,6 +42,7 @@ export function FillAttendanceTarget({
   const { canWrite } = useAccess();
   const router = useRouter();
   const [lessonId, setLessonId] = useState("");
+  const [percentInput, setPercentInput] = useState("");
   const [pending, startTransition] = useTransition();
   const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -54,9 +63,15 @@ export function FillAttendanceTarget({
     [lessons, assignedLessonIds]
   );
 
-  function run(targetPercent: 80 | 100) {
+  function run() {
+    if (pending) return;
     if (!lessonId) {
       setError("יש לבחור שיעור");
+      return;
+    }
+    const targetPercent = parseTargetPercent(percentInput);
+    if (targetPercent === null) {
+      setError("יש להזין מספר שלם בין 1 ל־100");
       return;
     }
     const label = options.find((o) => o.value === lessonId)?.label ?? "השיעור";
@@ -101,7 +116,7 @@ export function FillAttendanceTarget({
   return (
     <div className="flex flex-col gap-3">
       <p className="font-caption text-caption text-on-surface-variant">
-        בוחרים שיעור ונותנים הוראה להשלים נוכחות ל־80% או 100% (מופעים עד היום בלבד).
+        בוחרים שיעור ומזינים אחוז נוכחות עד 100% (מופעים עד היום בלבד).
       </p>
       <Combobox
         label="שיעור"
@@ -110,21 +125,37 @@ export function FillAttendanceTarget({
         options={options}
         emptyLabel="בחרי שיעור"
       />
-      <div className="flex flex-wrap gap-2">
-        <Button
-          type="button"
-          variant="secondary"
-          disabled={pending || !lessonId}
-          onClick={() => run(80)}
-        >
+      <form
+        className="flex flex-wrap items-center gap-2"
+        noValidate
+        onSubmit={(e) => {
+          e.preventDefault();
+          run();
+        }}
+      >
+        <Button type="submit" disabled={pending || !lessonId}>
           <Icon name="tune" className="text-[18px]" />
-          {pending ? "מסדר…" : "סדר ל־80%"}
+          {pending ? "מסדר…" : "סדר ל־"}
         </Button>
-        <Button type="button" disabled={pending || !lessonId} onClick={() => run(100)}>
-          <Icon name="done_all" className="text-[18px]" />
-          {pending ? "מסדר…" : "סדר ל־100%"}
-        </Button>
-      </div>
+        <Input
+          type="number"
+          inputMode="numeric"
+          min={1}
+          max={100}
+          step={1}
+          placeholder="1–100"
+          aria-label="אחוז נוכחות בין 1 ל־100"
+          className="w-24 text-center"
+          dir="ltr"
+          value={percentInput}
+          disabled={pending}
+          onChange={(e) => {
+            setPercentInput(e.target.value);
+            setError(null);
+          }}
+        />
+        <span className="font-label-md text-label-md text-on-surface">%</span>
+      </form>
       {message && (
         <p className="rounded-lg bg-secondary-container/50 px-3 py-2 font-body-sm text-body-sm text-on-secondary-container">
           {message}

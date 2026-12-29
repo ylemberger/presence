@@ -6024,20 +6024,25 @@ export async function markOccurrenceRosterAction(payload: {
 }
 
 /**
- * Fill past attendance for one student+lesson so presence reaches 80% or 100%.
+ * Fill past attendance for one student+lesson so presence reaches the chosen percent (1–100).
  * Keeps present/late; fills unmarked first (oldest→newest); then converts absent if needed.
  */
 export async function fillAttendanceToTargetAction(
   studentId: string,
   lessonId: string,
-  targetPercent: 80 | 100
+  targetPercent: number
 ) {
   const actionAuth = await createActionClient();
   if ("error" in actionAuth) return { error: actionAuth.error };
   const supabase = actionAuth.supabase;
 
-  if (targetPercent !== 80 && targetPercent !== 100) {
-    return { error: "יעד לא תקין" };
+  if (
+    typeof targetPercent !== "number" ||
+    !Number.isInteger(targetPercent) ||
+    targetPercent < 1 ||
+    targetPercent > 100
+  ) {
+    return { error: "יש להזין מספר שלם בין 1 ל־100" };
   }
 
   const { data: link } = await supabase
@@ -6086,11 +6091,12 @@ export async function fillAttendanceToTargetAction(
   }
 
   const occIds = eligible.map((o) => o.id);
-  const { data: attendanceRows } = await supabase
+  const { data: attendanceRows, error: attendanceError } = await supabase
     .from("attendance")
     .select("lesson_occurrence_id, status")
     .eq("student_id", studentId)
     .in("lesson_occurrence_id", occIds);
+  if (attendanceError) return { error: "טעינת הנוכחות נכשלה" };
 
   const statusByOcc = new Map(
     (attendanceRows ?? []).map((r) => [r.lesson_occurrence_id, r.status as AttendanceStatus])
@@ -6153,10 +6159,13 @@ export async function fillAttendanceToTargetAction(
     reason: null as string | null,
   }));
 
-  const { error } = await supabase
+  const { data: saved, error } = await supabase
     .from("attendance")
-    .upsert(records, { onConflict: "student_id,lesson_occurrence_id" });
-  if (error) return { error: error.message };
+    .upsert(records, { onConflict: "student_id,lesson_occurrence_id" })
+    .select("id");
+  if (error || (saved ?? []).length !== records.length) {
+    return { error: "שמירת הנוכחות נכשלה" };
+  }
 
   for (const occId of [...new Set(updates.map((u) => u.occurrenceId))]) {
     await tryMarkOccurrenceComplete(supabase, occId);

@@ -286,6 +286,7 @@ export function StudentsDirectory({
   const [teacherIds, setTeacherIds] = useState<string[]>([]);
   const [psychology, setPsychology] = useState<"all" | "yes" | "no">("all");
   const [chetz, setChetz] = useState<"all" | "yes" | "no">("all");
+  const [noteFilter, setNoteFilter] = useState<"all" | "yes" | "no">("all");
   const [cities, setCities] = useState<string[]>([]);
   const [sortKey, setSortKey] = useState<SortKey>("name");
   const [sortDir, setSortDir] = useState<"asc" | "desc">("asc");
@@ -422,6 +423,11 @@ export function StudentsDirectory({
       if (psychology === "no" && s.isPsychology) return false;
       if (chetz === "yes" && !s.chetz_program) return false;
       if (chetz === "no" && s.chetz_program) return false;
+      if (!viewOnly && noteFilter !== "all") {
+        const hasNote = Boolean(s.personal_note?.trim());
+        if (noteFilter === "yes" && !hasNote) return false;
+        if (noteFilter === "no" && hasNote) return false;
+      }
       const assignedLessonIds = yearOptions?.assignedLessonIdsByStudent?.[s.id] ?? [];
       if (lessonIds.length > 0 && !lessonIds.some((id) => assignedLessonIds.includes(id))) {
         return false;
@@ -467,6 +473,8 @@ export function StudentsDirectory({
     cities,
     psychology,
     chetz,
+    noteFilter,
+    viewOnly,
     lessonIds,
     subjectKeys,
     teacherIds,
@@ -584,6 +592,8 @@ export function StudentsDirectory({
     if (psychology === "no") bits.push("לא פסיכולוגיה");
     if (chetz === "yes") bits.push("לומדת חץ");
     if (chetz === "no") bits.push("לא לומדת חץ");
+    if (!viewOnly && noteFilter === "yes") bits.push("יש הערה");
+    if (!viewOnly && noteFilter === "no") bits.push("אין הערה");
     if (query.trim()) bits.push(`חיפוש: ${query.trim()}`);
     bits.push(`${filtered.length} תלמידות`);
     return bits.filter(Boolean).join(" · ");
@@ -599,6 +609,8 @@ export function StudentsDirectory({
     lessonIds,
     psychology,
     chetz,
+    noteFilter,
+    viewOnly,
     query,
     filtered.length,
   ]);
@@ -616,7 +628,8 @@ export function StudentsDirectory({
       subjectKeys.length ||
       lessonIds.length ||
       psychology !== "all" ||
-      chetz !== "all"
+      chetz !== "all" ||
+      (!viewOnly && noteFilter !== "all")
   );
 
   return (
@@ -840,6 +853,18 @@ export function StudentsDirectory({
             { value: "no", label: "לא לומדת חץ" },
           ]}
         />
+        {!viewOnly && (
+          <Select
+            label="הערה אישית"
+            value={noteFilter}
+            onChange={(e) => setNoteFilter(e.target.value as typeof noteFilter)}
+            options={[
+              { value: "all", label: "הכל" },
+              { value: "yes", label: "יש הערה" },
+              { value: "no", label: "אין הערה" },
+            ]}
+          />
+        )}
         </div>
             </div>
           ) : null}
@@ -921,6 +946,7 @@ export function StudentsDirectory({
                   setLessonIds([]);
                   setPsychology("all");
                   setChetz("all");
+                  setNoteFilter("all");
                 }}
               >
                 <Icon name="filter_alt_off" className="text-[18px]" />
