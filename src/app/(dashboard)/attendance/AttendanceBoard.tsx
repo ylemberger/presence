@@ -174,6 +174,8 @@ interface Props {
     isManual?: boolean;
   }>;
   studentLessonIds?: string[];
+  /** Meetings of the selected day that the filtered student is assigned to. */
+  studentAssignedOccurrenceIds?: string[];
   prevWeekBlocked?: boolean;
   prevWeekIncomplete?: Array<{ id: string; date: string }>;
   lessonStudents: AttendanceStudent[];
@@ -309,6 +311,7 @@ export function AttendanceBoard({
   dayOccurrences: dayOccurrencesProp,
   selectedLessonOccurrences = [],
   studentLessonIds = [],
+  studentAssignedOccurrenceIds = [],
   lessonStudents,
   attendance,
   noteBody = "",
@@ -947,7 +950,7 @@ export function AttendanceBoard({
       occurrenceId: string,
       status: AttendanceStatus,
       reason?: string | null,
-      opts?: { quiet?: boolean; markComplete?: boolean }
+      opts?: { quiet?: boolean; markComplete?: boolean; onlyIds?: string[] }
     ) => {
       const k = keyOf(sid, occurrenceId);
       const previous = draftRef.current[k] ?? null;
@@ -969,7 +972,7 @@ export function AttendanceBoard({
       const block =
         dayOccurrencesRef.current.find((o) => o.id === occurrenceId) ||
         dayOccurrencesRef.current.find((o) => o.linkedOccurrenceIds?.includes(occurrenceId));
-      const ids = attendanceTargetIds(block, occurrenceId);
+      const ids = opts?.onlyIds ?? attendanceTargetIds(block, occurrenceId);
       if (ids.length === 0) {
         reportSaveFailure(
           [{ k, gen, sid, ids: [], previous, previousReason }],
@@ -1055,33 +1058,58 @@ export function AttendanceBoard({
     setMessage(`בוטל עבור ${item.label}`);
   }
 
-  /** Mark one student on every meeting shown for the selected calendar day (appeal / full day). */
+  /** Mark one student on every shown meeting she is assigned to on the selected day. */
   function markStudentWholeDay(status: AttendanceStatus) {
     if (!canWrite || !studentId || dayOccurrences.length === 0) return;
-    const occIds = [
-      ...new Set(
-        dayOccurrences
-          .filter((o) => o.status !== "cancelled")
-          .flatMap((o) =>
-            o.linkedOccurrenceIds?.length ? o.linkedOccurrenceIds : [o.id]
-          )
-      ),
-    ];
-    if (occIds.length === 0) return;
+    const assigned = new Set(studentAssignedOccurrenceIds);
+    const openCards = dayOccurrences
+      .filter((o) => o.status !== "cancelled")
+      .map((o) => ({ card: o, ids: [...new Set(linkedOccurrenceIds(o))] }));
+    const shownCount = new Set(openCards.flatMap(({ ids }) => ids)).size;
+    if (shownCount === 0) return;
+    const targets = openCards
+      .map(({ card, ids }) => ({
+        card,
+        all: ids,
+        ids: ids.filter((id) => assigned.has(id)),
+      }))
+      .filter(({ ids }) => ids.length > 0);
+    const occIds = [...new Set(targets.flatMap(({ ids }) => ids))];
     const studentName =
       allStudents.find((s) => s.id === studentId)?.full_name ?? "התלמידה";
     const statusLabel =
       status === "present" ? "נוכחת" : status === "absent" ? "נעדרה" : "איחור";
+    const dayLabel = formatHebrewDate(selectedDate);
+    if (occIds.length === 0) {
+      const none = `${studentName} לא משויכת לאף אחד מהשיעורים המוצגים ב־${dayLabel}. לא סומן דבר.`;
+      setMessage(none);
+      window.alert(none);
+      return;
+    }
+    const skipped = shownCount - occIds.length;
+    const skippedNote =
+      skipped > 0 ? `\n\n${skipped} שיעורים שהיא לא משויכת אליהם לא יסומנו.` : "";
     if (
       !confirm(
-        `לסמן ${statusLabel} ל${studentName} בכל ${occIds.length} השיעורים של ${formatHebrewDate(selectedDate)}?\n\nלחצי «ביטול» אם צריך לסמן רק חלק מהיום (שיעור־שיעור).`
+        `לסמן ${statusLabel} ל${studentName} בכל ${occIds.length} השיעורים שהיא משויכת אליהם ב־${dayLabel}?${skippedNote}\n\nלחצי «ביטול» אם צריך לסמן רק חלק מהיום (שיעור־שיעור).`
       )
     ) {
       return;
     }
 
-    for (const occId of occIds) {
-      pickStatus(studentId, occId, status, null, { quiet: true, markComplete: true });
+    for (const { card, all, ids } of targets) {
+      if (ids.length === all.length) {
+        for (const occId of ids) {
+          pickStatus(studentId, occId, status, null, { quiet: true, markComplete: true });
+        }
+      } else {
+        // Merged card: save only the meetings she is assigned to.
+        pickStatus(studentId, card.id, status, null, {
+          quiet: true,
+          markComplete: true,
+          onlyIds: ids,
+        });
+      }
     }
     setMessage(`${statusLabel} ב־${occIds.length} שיעורים — השמירה ממשיכה`);
   }

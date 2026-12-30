@@ -426,8 +426,10 @@ export default async function AttendancePage({ searchParams }: Props) {
     await mergeManualMeetings(yearSheetLessonIds);
   }
 
+  let linksBackfilled = false;
   if (coveredPromise) {
     const covered = await coveredPromise;
+    linksBackfilled = covered.backfilled > 0;
     if (covered.error) console.error("lesson links were not covered from the earliest meeting");
   }
 
@@ -949,6 +951,37 @@ export default async function AttendancePage({ searchParams }: Props) {
     }))
   );
 
+  // Whole-day marking for one student: only meetings of lessons she is assigned to that day,
+  // even when teacher + student shows every lesson of the teacher.
+  let studentAssignedOccurrenceIds: string[] = [];
+  if (params.studentId && dayOccurrences.length > 0) {
+    const filteredStudentId = params.studentId;
+    const loadedLinkLessons = new Set(linkLessonIds);
+    let ownLinks = keptStudentLinks;
+    if (
+      linksBackfilled &&
+      dayLessonIds.some((id) => studentLinkedLessonIds.has(id) && !loadedLinkLessons.has(id))
+    ) {
+      const fresh = await fetchAllPages<StudentLinkRow>((from, to) =>
+        supabase
+          .from("student_lesson_assignments")
+          .select("lesson_id, start_date, end_date, assignment_type")
+          .eq("student_id", filteredStudentId)
+          .range(from, to)
+      );
+      ownLinks = fresh.filter((link) => studentLinkedLessonIds.has(link.lesson_id));
+    }
+    studentAssignedOccurrenceIds = dayOccurrences
+      .filter(
+        (o) =>
+          rosterIds(o.lessonId, o.date).has(filteredStudentId) ||
+          ownLinks.some(
+            (la) => la.lesson_id === o.lessonId && linkCoversDate(la, o.date)
+          )
+      )
+      .map((o) => o.id);
+  }
+
   const wantedId = params.occurrenceId || selectedRaw?.id;
   const blockForWanted = wantedId
     ? dayBlocks.find(
@@ -1390,6 +1423,7 @@ export default async function AttendancePage({ searchParams }: Props) {
         allStudents={allStudents.map((s) => ({ id: s.id, full_name: s.full_name }))}
         monthOccurrences={openMonthOccurrences.map((o) => ({ id: o.id, date: o.date }))}
         studentLessonIds={[...studentLinkedLessonIds]}
+        studentAssignedOccurrenceIds={studentAssignedOccurrenceIds}
         dayOccurrences={dayBlocks.map((o) => {
           const multiLessonMerge = (o.linkedLessonIds?.length ?? 0) > 1;
           return {

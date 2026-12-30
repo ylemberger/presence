@@ -71,6 +71,7 @@
 - **שיעורים חסומים בהדפסה:** בהדפסת הדוח של כל תלמידה מופיעה טבלה של השיעורים שבהם היא חסומה. פירוט: [`.cursor/rules/student-print-blocked-lessons.mdc`](.cursor/rules/student-print-blocked-lessons.mdc).
 - **סינון לפי הערה ואחוז ידני:** ברשימת התלמידות אפשר לסנן לפי הערה אישית, ובכרטיס «סדר ל־» מקבל אחוז ידני עד 100. פירוט: [`.cursor/rules/students-note-filter-and-custom-attendance-target.mdc`](.cursor/rules/students-note-filter-and-custom-attendance-target.mdc).
 - **מבחן של שיעור מוסתר:** שיעור שהוסתר מההדפסה מסתיר גם את דרישת מבחן ההשלמה שלו, כולל בקיבוץ. פירוט: [`.cursor/rules/print-hidden-lesson-hides-makeup.mdc`](.cursor/rules/print-hidden-lesson-hides-makeup.mdc).
+- **סימון יום מלא לתלמידה:** רק בשיעורים שהיא משויכת אליהם, גם בסינון מורה + תלמידה, עם שאלה מתאימה. פירוט: [`.cursor/rules/attendance-whole-day-assigned-only.mdc`](.cursor/rules/attendance-whole-day-assigned-only.mdc).
 - כל שינוי נרשם ב-`attendance_change_log` (טריגר DB).
 
 ## קוד
