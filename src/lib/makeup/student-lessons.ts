@@ -11,6 +11,8 @@ export type MakeupLessonStat = {
   studentId: string;
   unitKey: string;
   lessonId: string;
+  /** Every lesson of this student inside the calc unit. */
+  memberLessonIds?: string[];
   subjectId: string;
   subject: string;
   classId: string | null;
@@ -185,6 +187,7 @@ export function computeStudentLessonStats(input: {
       studentId: g.studentId,
       unitKey: g.unitKey,
       lessonId: lesson.id,
+      memberLessonIds: [...lessonIds],
       subjectId: String(lesson.subject_id ?? ""),
       subject: unit.poolName || [...new Set(names)].join(" · "),
       classId: audience.class_ids[0] ?? null,

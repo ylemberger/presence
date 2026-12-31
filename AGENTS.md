@@ -72,6 +72,7 @@
 - **סינון לפי הערה ואחוז ידני:** ברשימת התלמידות אפשר לסנן לפי הערה אישית, ובכרטיס «סדר ל־» מקבל אחוז ידני עד 100. פירוט: [`.cursor/rules/students-note-filter-and-custom-attendance-target.mdc`](.cursor/rules/students-note-filter-and-custom-attendance-target.mdc).
 - **מבחן של שיעור מוסתר:** שיעור שהוסתר מההדפסה מסתיר גם את דרישת מבחן ההשלמה שלו, כולל בקיבוץ. פירוט: [`.cursor/rules/print-hidden-lesson-hides-makeup.mdc`](.cursor/rules/print-hidden-lesson-hides-makeup.mdc).
 - **סימון יום מלא לתלמידה:** רק בשיעורים שהיא משויכת אליהם, גם בסינון מורה + תלמידה, עם שאלה מתאימה. פירוט: [`.cursor/rules/attendance-whole-day-assigned-only.mdc`](.cursor/rules/attendance-whole-day-assigned-only.mdc).
+- **דוח חסימה:** במבחני השלמה יש דוח מתעדכן של כל מי שנשארו לה השלמות מעל 20%, עם סינון וחלוקה. פירוט: [`.cursor/rules/makeup-blocking-report.mdc`](.cursor/rules/makeup-blocking-report.mdc).
 - כל שינוי נרשם ב-`attendance_change_log` (טריגר DB).
 
 ## קוד

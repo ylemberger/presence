@@ -17,7 +17,9 @@ import { MakeupListFilters } from "./MakeupListFilters";
 import { formatSubjectLessonLabel } from "@/lib/lessons/subject-label";
 import { Icon } from "@/components/ui/Icon";
 import { compareByFamilyName } from "@/lib/students/sort";
-import { formatGregorianDate, formatHebrewDate } from "@/lib/dates/hebrew";
+import { formatGregorianDate, formatHebrewDate, todayIso } from "@/lib/dates/hebrew";
+import { assembleBlockingReport, loadBlockingInputs } from "@/lib/makeup/load-blocking-report";
+import { BlockingReport } from "./BlockingReport";
 import {
   MAKEUP_CATALOG_PATCH,
   formatMakeupPrice,
@@ -70,6 +72,7 @@ export default async function MakeupPage({ searchParams }: Props) {
     makeupDatesRes,
     makeupPricesRes,
     yearData,
+    blockingInputs,
   ] = await Promise.all([
     fetchAllPages<Record<string, unknown>>((from, to) =>
       supabase
@@ -115,6 +118,10 @@ export default async function MakeupPage({ searchParams }: Props) {
       .eq("academic_year_id", activeYear.id)
       .order("amount"),
     loadMakeupYearData(supabase, activeYear.id).catch(() => null),
+    loadBlockingInputs(supabase, activeYear.id).catch(() => {
+      console.error("blocking report load failed");
+      return null;
+    }),
   ]);
   if (!yearData) {
     return (
@@ -376,6 +383,11 @@ export default async function MakeupPage({ searchParams }: Props) {
         row.tier === "blocked"
     );
 
+  const blockingReport = blockingInputs
+    ? assembleBlockingReport({ data: blockingInputs, yearData, classes, tracks, specializations })
+    : null;
+  const today = todayIso();
+
   return (
     <div className="flex flex-col gap-stack_lg">
       <PageHeader
@@ -394,6 +406,12 @@ export default async function MakeupPage({ searchParams }: Props) {
           לא ניתן לטעון את רשימות התאריכים והמחירים. רענני את הדף. בלי הרשימות אפשר ליצור מבחן בלי תאריך, ואז לבחור תאריך בשורה אחרי שהרשימה נטענת.
         </p>
       ) : null}
+
+      <BlockingReport
+        report={blockingReport}
+        yearName={activeYear.name}
+        dateLabel={`${formatHebrewDate(today)} (${formatGregorianDate(today)})`}
+      />
 
       <div className="print:hidden">
         <MakeupFilters
